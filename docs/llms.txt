@@ -67,3 +67,7 @@ Devices are registered with the user ID, so `POST {base}/v1/users/42/notificatio
 ## Errors
 
 Errors look like `{"error": {"code": "invalid_input", "message": "…", "fields": [{"field": "title", "message": "is required"}]}}`. Unknown JSON fields are rejected with `400 bad_json`.
+
+## Site statistics
+
+Turn on `analytics.enabled` on the app (PATCH `/v1/apps/{id}`, admin). The browser SDK then sends page views by itself; `nc.event(name, props, value)` records events. Others can POST `{base}/v1/collect` with the public key: `{"user": "42", "userHash": "…", "events": [{"type": "pageview", "url": "https://…"}, {"type": "event", "name": "purchase", "value": 29}]}`. Read reports with `GET {base}/v1/analytics?app=shop&days=30` (scope manage): totals (visitors, pageviews, sessions, bounceRate), days, and top lists for page, entry, source, medium, campaign, device, browser, os, country and event. No cookies; signed-out visitors are a daily hash.

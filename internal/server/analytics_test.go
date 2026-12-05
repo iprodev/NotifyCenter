@@ -112,7 +112,7 @@ func TestCollectIdentity(t *testing.T) {
 		}
 	}
 	ev := []any{map[string]any{"type": "pageview", "url": "https://shop.example/"}}
-	send(map[string]any{"user": "42", "userHash": "forged", "events": ev})   // counted, but not as user 42
+	send(map[string]any{"user": "42", "userHash": "forged", "events": ev})     // counted, but not as user 42
 	send(map[string]any{"user": "anon-dev1", "anonymous": true, "events": ev}) // the site has consent
 	e.srv.collector.Flush(context.Background())
 	rep := e.admin("GET", "/v1/analytics?app=shop&days=1", nil).json(t)

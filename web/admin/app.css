@@ -95,7 +95,7 @@ code, .mono { font-family: var(--mono); font-size: .92em; }
 .main { padding: 4px 16px calc(var(--tabbar) + 32px + env(safe-area-inset-bottom)); max-width: 1120px; margin: 0 auto; }
 .tabbar {
   position: fixed; inset-inline: 0; bottom: 0; z-index: 30;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(5, 1fr);
   height: calc(var(--tabbar) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px);
@@ -400,3 +400,22 @@ pre.code {
 .table td.num { font-variant-numeric: tabular-nums; }
 .table td.bad { color: var(--error); font-weight: 650; }
 .table tr:last-child td { border-bottom: 0; }
+
+/* Site statistics */
+.an-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.an-head .seg { flex: 1; min-width: 0; overflow-x: auto; }
+.an-stats { grid-template-columns: repeat(2, 1fr); }
+@media (min-width: 700px) { .an-stats { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1000px) { .an-stats { grid-template-columns: repeat(6, 1fr); } }
+.stat .s.up { color: var(--success); font-weight: 650; }
+.stat .s.down { color: var(--error); font-weight: 650; }
+.toplist { display: flex; flex-direction: column; gap: 2px; }
+.tl-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--faint); font-weight: 600; padding: 0 8px 4px; }
+.tl-row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 8px; border-radius: 8px; font-size: 13.5px; overflow: hidden; }
+.tl-bar { position: absolute; inset-block: 0; inset-inline-start: 0; background: color-mix(in srgb, var(--accent) 11%, transparent); border-radius: 8px; }
+.tl-label { position: relative; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-sub { color: var(--muted); margin-inline-start: 8px; font-size: 12px; }
+.tl-row b { position: relative; font-variant-numeric: tabular-nums; font-weight: 650; }
+.an-users { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+.an-users b { display: block; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.an-users span { font-size: 12px; color: var(--muted); }

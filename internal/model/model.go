@@ -49,9 +49,9 @@ type App struct {
 	Appearance AppAppearance `json:"appearance"`
 	// Analytics holds the site statistics settings.
 	Analytics AppAnalytics `json:"analytics"`
-	CreatedAt  time.Time     `json:"createdAt"`
-	UpdatedAt  time.Time     `json:"updatedAt"`
-	Counts     AppCounts     `json:"counts"`
+	CreatedAt time.Time    `json:"createdAt"`
+	UpdatedAt time.Time    `json:"updatedAt"`
+	Counts    AppCounts    `json:"counts"`
 }
 
 // AppFCM describes the Firebase project an app sends FCM pushes with.

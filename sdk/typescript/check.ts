@@ -18,3 +18,7 @@ function describe(item: NotifyCenter.Item): string {
   return `${pos} ${a.size ?? 'medium'} ${secs}s after ${a.delay ?? 0}s`;
 }
 void describe;
+
+// Site statistics.
+const stats = NotifyCenter.init({ key: 'pk_x', analytics: true, trackAnonymous: false, respectDNT: true, hashRoutes: false });
+stats.event('purchase', { plan: 'pro' }, 29).pageview('/checkout/done');

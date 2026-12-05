@@ -333,7 +333,36 @@
     var self = this;
     this._onVisible = function () { if (doc.visibilityState === 'visible') self.refresh(); };
     this._onOnline = function () { self.refresh(); self._connect(); };
-    this._onHide = function () { self._flush(true); };
+    this._onHide = function () { self._flush(true); self._sendStats(true); };
+    // Site statistics: on when the app has them on (the inbox says so),
+    // unless the page turns them off or the visitor asks not to be tracked.
+    this._stats = {
+      on: null, queue: [], timer: null, last: '',
+      allowed: opts.analytics !== false && !(opts.respectDNT !== false && doNotTrack()),
+      anonymous: opts.trackAnonymous === true, hash: opts.hashRoutes === true
+    };
+    this._onRoute = function () { self._autoPageview(); };
+  }
+
+  function doNotTrack() {
+    var n = global.navigator || {};
+    return n.doNotTrack === '1' || global.doNotTrack === '1' || n.globalPrivacyControl === true;
+  }
+
+  // Single-page apps change the address with the History API; announce it.
+  var historyPatched = false;
+  function patchHistory() {
+    if (historyPatched || !global.history || !global.dispatchEvent) return;
+    historyPatched = true;
+    ['pushState', 'replaceState'].forEach(function (m) {
+      var orig = history[m];
+      if (typeof orig !== 'function') return;
+      history[m] = function () {
+        var r = orig.apply(this, arguments);
+        try { global.dispatchEvent(new Event('nc:route')); } catch (e) { /* old browsers */ }
+        return r;
+      };
+    });
   }
 
   Client.prototype.on = function (ev, fn) { (this._handlers[ev] = this._handlers[ev] || []).push(fn); return this; };
@@ -378,6 +407,78 @@
     doc.removeEventListener('visibilitychange', this._onVisible);
     global.removeEventListener('online', this._onOnline);
     global.removeEventListener('pagehide', this._onHide);
+    this._sendStats(true);
+    global.removeEventListener('nc:route', this._onRoute);
+    global.removeEventListener('popstate', this._onRoute);
+    global.removeEventListener('hashchange', this._onRoute);
+  };
+
+  // ---- Site statistics ----
+
+  Client.prototype._statsReady = function (on) {
+    var st = this._stats;
+    on = !!on && st.allowed;
+    if (st.on === on) return;
+    st.on = on;
+    if (!on) { st.queue = []; return; }
+    patchHistory();
+    global.addEventListener('nc:route', this._onRoute);
+    global.addEventListener('popstate', this._onRoute);
+    if (st.hash) global.addEventListener('hashchange', this._onRoute);
+    this._autoPageview(doc.referrer);
+    this._sendStats();
+  };
+
+  Client.prototype._pageKey = function () {
+    var l = global.location;
+    return l.pathname + l.search + (this._stats.hash ? l.hash : '');
+  };
+
+  Client.prototype._autoPageview = function (referrer) {
+    var key = this._pageKey(), st = this._stats;
+    if (key === st.last) return;
+    var prev = st.lastURL;
+    st.last = key;
+    st.lastURL = global.location.href;
+    var l = global.location;
+    var url = this._stats.hash && /^#\//.test(l.hash) ? l.origin + l.hash.slice(1) : l.href;
+    this._stat({ type: 'pageview', url: url, referrer: referrer != null ? referrer : prev });
+  };
+
+  /** Record a page view by hand, for example of a screen without its own address. */
+  Client.prototype.pageview = function (url) {
+    this._stat({ type: 'pageview', url: url ? new URL(url, global.location.href).href : global.location.href });
+  };
+
+  /** Record an event, such as "signup" or "purchase", with optional props and a value. */
+  Client.prototype.event = function (name, props, value) {
+    var ev = { type: 'event', name: String(name || '').slice(0, 80), url: global.location ? global.location.href : '' };
+    if (props && typeof props === 'object') ev.props = props;
+    if (typeof value === 'number' && isFinite(value)) ev.value = value;
+    this._stat(ev);
+  };
+
+  Client.prototype._stat = function (ev) {
+    var st = this._stats, self = this;
+    if (st.on === false || !st.allowed) return;
+    if (st.queue.length >= 200) st.queue.shift();
+    st.queue.push(ev);
+    if (st.on && !st.timer) st.timer = setTimeout(function () { self._sendStats(); }, 1500);
+  };
+
+  Client.prototype._sendStats = function (beacon) {
+    var st = this._stats, self = this;
+    clearTimeout(st.timer);
+    st.timer = null;
+    if (!st.on || !st.queue.length) return;
+    while (st.queue.length) {
+      var events = st.queue.splice(0, 50);
+      fetch(this._url('/v1/collect'), {
+        method: 'POST', keepalive: !!beacon, credentials: 'omit',
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify({ user: this.user, userHash: this.userHash || undefined, anonymous: st.anonymous || undefined, events: events })
+      }).catch(function (err) { self._emit('error', err); });
+    }
   };
 
   Client.prototype._schedule = function () {
@@ -436,6 +537,7 @@
     });
     this.items = data.items || [];
     this.loaded = true;
+    this._statsReady(data.analytics);
     this._recount();
     this._emit('change', { items: this.items, unread: this.unread, initial: first });
     for (var i = 0; i < fresh.length; i++) this._emit('notification', fresh[i]);
@@ -1293,6 +1395,10 @@
    * @param {string} [opts.accent]   CSS colour for buttons and highlights
    * @param {Function} [opts.onAction] called with (action, item); return false to stop navigation
    * @param {Function} [opts.onOpen]   called with (item) when a notification with a link is clicked; return false to stop navigation
+   * @param {boolean} [opts.analytics]  false never sends site statistics; by default they follow the app's setting
+   * @param {boolean} [opts.trackAnonymous] count signed-out visitors by device ID; only with their consent
+   * @param {boolean} [opts.respectDNT]  false ignores Do Not Track and Global Privacy Control
+   * @param {boolean} [opts.hashRoutes]  count #/routes as pages
    */
   function init(opts) {
     opts = opts || {};
@@ -1310,6 +1416,8 @@
       dismiss: function (id) { client.dismiss(id); },
       markAllRead: function () { return client.markAllRead(); },
       track: function (id, type) { client.track(id, type); },
+      event: function (name, props, value) { client.event(name, props, value); return api; },
+      pageview: function (url) { client.pageview(url); return api; },
       setUser: function (u, hash) { client.setUser(u, hash); },
       pushConfig: function () { return client.pushConfig(); },
       pushState: function () { return client.pushState(); },
