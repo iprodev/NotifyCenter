@@ -32,7 +32,7 @@ import (
 )
 
 // Version of this client.
-const Version = "1.2.0"
+const Version = "1.4.0"
 
 // Display types.
 const (

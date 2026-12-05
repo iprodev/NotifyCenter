@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 — 2026-12-06
+
+Display settings for toasts, banners and modals, and a dashboard and delivery reports that stay fast with any amount of data. Databases from 1.3 are upgraded on start.
 
 ### Display settings
 - Toasts, banners and modals have display settings: position, size, how long they stay and a delay before they appear. Set them per notification in the editor's new **Appearance** card or with `appearance` in the API, and per app on its page under **Display settings**. A notification's settings win over the app's, and the app's over the page's own SDK options.
 - Toasts can sit in any corner or centred at the top or bottom, banners at the top or bottom, and modals in the middle or as a top or bottom sheet, each in three sizes. A banner or modal with a duration closes by itself and is shown once, like a toast.
-- The browser SDK, the Flutter package and the Go SDK understand them; the preview in the editor shows the size and alignment.
+- The browser SDK, the Flutter package and the Go SDK (all 1.4.0) understand them; the preview in the editor shows the size and alignment. The PHP SDK and the WordPress plugin stay at 1.2.0.
 
 ### Faster dashboard and delivery reports
 - The dashboard and the app list read counters that triggers keep up to date, instead of scanning every notification and every user's state. With 100,000 notifications the dashboard takes under a millisecond (it took 136 ms, and 480 ms with 500,000).
