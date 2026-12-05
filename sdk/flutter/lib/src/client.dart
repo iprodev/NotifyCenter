@@ -1,0 +1,474 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import 'models.dart';
+import 'sse.dart';
+
+/// Talks to a NotifyCenter server for one user and keeps their live
+/// notifications up to date.
+///
+/// It is a [ChangeNotifier]: listeners run whenever [snapshot] changes.
+/// New notifications that arrive after the first fetch are also announced
+/// on [onNotification].
+///
+/// ```dart
+/// final nc = NotifyCenterClient(
+///   server: Uri.parse('https://notify.example.com'),
+///   publicKey: 'pk_…',
+///   user: currentUser.id,
+///   locale: 'fa',
+///   version: '1.4.0',
+/// );
+/// await nc.start();
+/// ```
+class NotifyCenterClient extends ChangeNotifier {
+  NotifyCenterClient({
+    required Uri server,
+    required this.publicKey,
+    required String user,
+    String? platform,
+    String? locale,
+    String version = '',
+    List<String> tags = const [],
+    bool? realtime,
+    http.Client? httpClient,
+    http.Client Function()? streamClientFactory,
+    this.requestTimeout = const Duration(seconds: 20),
+    this.flushDelay = const Duration(milliseconds: 600),
+  })  : assert(publicKey.startsWith('pk_'), 'publicKey must be an app public key (pk_…)'),
+        assert(user.isNotEmpty, 'user must not be empty'),
+        server = _trimServer(server),
+        _user = user,
+        _platform = platform ?? defaultPlatform(),
+        _locale = locale ?? PlatformDispatcher.instance.locale.toLanguageTag(),
+        _version = version,
+        _tags = List.unmodifiable(tags),
+        realtime = realtime ?? !kIsWeb,
+        _http = httpClient ?? http.Client(),
+        _ownsHttp = httpClient == null,
+        _streamClientFactory = streamClientFactory;
+
+  /// The NotifyCenter server, e.g. `https://notify.example.com`.
+  final Uri server;
+
+  /// The app's public key (`pk_…`).
+  final String publicKey;
+
+  /// Whether to keep a live stream open. Off on the web, where the
+  /// JavaScript SDK is the better fit.
+  final bool realtime;
+
+  final Duration requestTimeout;
+  final Duration flushDelay;
+
+  final http.Client _http;
+  final bool _ownsHttp;
+  final http.Client Function()? _streamClientFactory;
+
+  String _user;
+  String _platform;
+  String _locale;
+  String _version;
+  List<String> _tags;
+
+  String get user => _user;
+  String get platform => _platform;
+  String get locale => _locale;
+  String get version => _version;
+  List<String> get tags => _tags;
+
+  InboxSnapshot _snapshot = InboxSnapshot.empty;
+
+  /// The current live notifications.
+  InboxSnapshot get snapshot => _snapshot;
+  List<NotifyItem> get items => _snapshot.items;
+  int get unread => _snapshot.unread;
+  bool get loaded => _snapshot.loaded;
+
+  /// The last error, cleared by the next successful fetch.
+  Object? get lastError => _lastError;
+  Object? _lastError;
+
+  final _newController = StreamController<NotifyItem>.broadcast();
+  final _errorController = StreamController<Object>.broadcast();
+
+  /// Notifications that arrived after the first fetch.
+  Stream<NotifyItem> get onNotification => _newController.stream;
+
+  /// Network and server errors. The client keeps retrying by itself.
+  Stream<Object> get onError => _errorController.stream;
+
+  String? _etag;
+  final Set<String> _known = {};
+  Duration _pollAfter = const Duration(seconds: 60);
+  Timer? _pollTimer;
+  Timer? _flushTimer;
+  Future<void>? _inflight;
+  bool _again = false;
+  bool _active = false;
+  bool _disposed = false;
+  SseConnection? _sse;
+  final List<Map<String, String>> _queue = [];
+
+  /// Whether a live stream is open.
+  bool get streaming => _sse?.connected ?? false;
+
+  static Uri _trimServer(Uri u) {
+    var path = u.path;
+    while (path.endsWith('/')) {
+      path = path.substring(0, path.length - 1);
+    }
+    return Uri(
+      scheme: u.scheme,
+      userInfo: u.userInfo,
+      host: u.host,
+      port: u.hasPort ? u.port : null,
+      path: path,
+    );
+  }
+
+  /// The platform name sent for targeting: android, ios, web, windows,
+  /// macos, linux or fuchsia.
+  static String defaultPlatform() {
+    if (kIsWeb) return 'web';
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android => 'android',
+      TargetPlatform.iOS => 'ios',
+      TargetPlatform.macOS => 'macos',
+      TargetPlatform.windows => 'windows',
+      TargetPlatform.linux => 'linux',
+      TargetPlatform.fuchsia => 'fuchsia',
+    };
+  }
+
+  Uri _endpoint(String path, [Map<String, String>? query]) {
+    final q = <String, String>{...?query}..removeWhere((_, v) => v.isEmpty);
+    return server.replace(path: '${server.path}$path', queryParameters: q.isEmpty ? null : q);
+  }
+
+  Map<String, String> get _context => {
+        'user': _user,
+        'platform': _platform,
+        'locale': _locale,
+        'version': _version,
+        'tags': _tags.join(','),
+      };
+
+  /// Fetches the inbox and opens the live stream. Safe to call twice.
+  Future<void> start() {
+    if (_disposed) return Future.value();
+    _active = true;
+    _connect();
+    return refresh();
+  }
+
+  /// Stops polling and the live stream, for example while the app is in
+  /// the background. Pending events are sent first.
+  void pause() {
+    _active = false;
+    _pollTimer?.cancel();
+    _sse?.close();
+    _sse = null;
+    unawaited(flush());
+  }
+
+  /// Undoes [pause]: fetches again and reopens the stream.
+  Future<void> resume() => start();
+
+  /// Fetches the inbox now. Concurrent calls share one request.
+  Future<void> refresh() {
+    if (_disposed) return Future.value();
+    final inflight = _inflight;
+    if (inflight != null) {
+      _again = true;
+      return inflight;
+    }
+    final f = _fetch().whenComplete(() {
+      _inflight = null;
+      if (_disposed) return;
+      if (_again) {
+        _again = false;
+        unawaited(refresh());
+      } else {
+        _schedule();
+      }
+    });
+    _inflight = f;
+    return f;
+  }
+
+  Future<void> _fetch() async {
+    final headers = {'X-App-Key': publicKey, 'Accept': 'application/json'};
+    final etag = _etag;
+    if (etag != null) headers['If-None-Match'] = etag;
+    try {
+      final res = await _http.get(_endpoint('/v1/inbox', _context), headers: headers).timeout(requestTimeout);
+      if (_disposed) return;
+      if (res.statusCode == 304) {
+        _lastError = null;
+        return;
+      }
+      if (res.statusCode != 200) throw _errorFrom(res);
+      final body = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      _etag = res.headers['etag'];
+      _lastError = null;
+      _apply(body);
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
+  void _apply(Map<String, dynamic> body) {
+    final first = !_snapshot.loaded;
+    final poll = (body['pollAfter'] as num?)?.toInt() ?? 60;
+    _pollAfter = Duration(seconds: poll < 5 ? 5 : poll);
+    final items = [
+      for (final i in (body['items'] as List<dynamic>? ?? const []))
+        NotifyItem.fromJson(i as Map<String, dynamic>),
+    ];
+    // Keep local changes that were not sent yet.
+    final pending = <String, NotifyState>{};
+    for (final ev in _queue) {
+      final id = ev['id']!;
+      final current = pending[id] ?? _snapshot.find(id)?.state;
+      if (current != null) pending[id] = current;
+    }
+    final merged = [
+      for (final i in items)
+        if (pending[i.id] case final s?) i.copyWith(state: _union(i.state, s)) else i,
+    ];
+    final fresh = <NotifyItem>[];
+    for (final i in merged) {
+      if (_known.add(i.id) && !first) fresh.add(i);
+    }
+    _snapshot = InboxSnapshot(items: List.unmodifiable(merged), loaded: true);
+    notifyListeners();
+    for (final i in fresh) {
+      _newController.add(i);
+    }
+  }
+
+  static NotifyState _union(NotifyState server, NotifyState local) => NotifyState(
+        seen: server.seen || local.seen,
+        read: local.read,
+        clicked: server.clicked || local.clicked,
+        dismissed: server.dismissed || local.dismissed,
+      );
+
+  void _schedule() {
+    _pollTimer?.cancel();
+    if (!_active || _disposed) return;
+    final wait = streaming && _pollAfter < const Duration(minutes: 5) ? const Duration(minutes: 5) : _pollAfter;
+    _pollTimer = Timer(wait, () => unawaited(refresh()));
+  }
+
+  void _connect() {
+    if (!realtime || _sse != null || _disposed) return;
+    final sse = SseConnection(
+      uri: _endpoint('/v1/stream', {'key': publicKey, 'user': _user}),
+      clientFactory: _streamClientFactory,
+      onEvent: (ev) {
+        if (ev.event == 'changed' || ev.event == 'state') unawaited(refresh());
+      },
+      onConnected: _schedule,
+      onDisconnected: (error) {
+        if (error != null) _fail(error, quiet: true);
+        _schedule();
+      },
+    );
+    _sse = sse;
+    sse.start();
+  }
+
+  void _fail(Object error, {bool quiet = false}) {
+    if (_disposed) return;
+    _lastError = error;
+    if (!quiet) notifyListeners();
+    _errorController.add(error);
+  }
+
+  NotifyCenterException _errorFrom(http.Response res) {
+    try {
+      final body = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final err = body['error'] as Map<String, dynamic>;
+      return NotifyCenterException(
+        err['message'] as String? ?? 'HTTP ${res.statusCode}',
+        statusCode: res.statusCode,
+        code: err['code'] as String? ?? 'error',
+      );
+    } catch (_) {
+      return NotifyCenterException('HTTP ${res.statusCode}', statusCode: res.statusCode);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // State changes
+
+  /// Records that the user saw a notification.
+  void markSeen(String id) => _track(id, 'seen');
+
+  /// Marks a notification as read.
+  void markRead(String id) => _track(id, 'read');
+
+  /// Clears the read mark of a notification.
+  void markUnread(String id) => _track(id, 'unread');
+
+  /// Records a click on a notification or one of its buttons. A click also
+  /// counts as read.
+  void click(String id) => _track(id, 'click');
+
+  /// Hides a notification for this user for good.
+  void dismiss(String id) => _track(id, 'dismiss');
+
+  void _track(String id, String type) {
+    if (_disposed) return;
+    final item = _snapshot.find(id);
+    if (item != null) {
+      final s = item.state;
+      final next = switch (type) {
+        'seen' => s.copyWith(seen: true),
+        'read' => s.copyWith(seen: true, read: true),
+        'click' => s.copyWith(seen: true, read: true, clicked: true),
+        'dismiss' => s.copyWith(seen: true, dismissed: true),
+        'unread' => s.copyWith(read: false),
+        _ => s,
+      };
+      if (next == s) return;
+      _snapshot = InboxSnapshot(
+        items: List.unmodifiable([for (final i in _snapshot.items) i.id == id ? i.copyWith(state: next) : i]),
+        loaded: _snapshot.loaded,
+      );
+      notifyListeners();
+    }
+    _queue.add({'id': id, 'type': type});
+    _flushTimer?.cancel();
+    _flushTimer = Timer(flushDelay, () => unawaited(flush()));
+  }
+
+  /// Sends pending events now.
+  Future<void> flush() async {
+    _flushTimer?.cancel();
+    if (_queue.isEmpty) return;
+    final batch = _queue.take(100).toList();
+    _queue.removeRange(0, batch.length);
+    try {
+      final res = await _http
+          .post(
+            _endpoint('/v1/inbox/events', {'key': publicKey}),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'user': _user, 'events': batch}),
+          )
+          .timeout(requestTimeout);
+      if (res.statusCode >= 500 || res.statusCode == 429) throw _errorFrom(res);
+      if (res.statusCode != 200) _fail(_errorFrom(res), quiet: true);
+    } catch (e) {
+      // Put the events back to try again with the next batch.
+      if (_queue.length < 500) _queue.insertAll(0, batch);
+      _fail(e, quiet: true);
+      return;
+    }
+    if (_queue.isNotEmpty) await flush();
+  }
+
+  /// Marks every inbox notification as read.
+  Future<void> markAllRead() async {
+    if (_disposed) return;
+    _snapshot = InboxSnapshot(
+      items: List.unmodifiable([
+        for (final i in _snapshot.items)
+          i.inbox && !i.state.read ? i.copyWith(state: i.state.copyWith(seen: true, read: true)) : i,
+      ]),
+      loaded: _snapshot.loaded,
+    );
+    notifyListeners();
+    try {
+      final res = await _http
+          .post(
+            _endpoint('/v1/inbox/read-all', {'key': publicKey}),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'user': _user,
+              'platform': _platform,
+              'locale': _locale,
+              'version': _version,
+              'tags': _tags,
+            }),
+          )
+          .timeout(requestTimeout);
+      if (res.statusCode != 200) throw _errorFrom(res);
+    } catch (e) {
+      _fail(e, quiet: true);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Context changes
+
+  /// Switches to another user, for example after sign-in.
+  Future<void> setUser(String user) async {
+    if (user == _user) return;
+    await flush();
+    _user = user;
+    _reset();
+  }
+
+  /// Changes the language used for translations.
+  void setLocale(String locale) {
+    if (locale == _locale) return;
+    _locale = locale;
+    _reset();
+  }
+
+  /// Changes the tags used for targeting.
+  void setTags(List<String> tags) {
+    _tags = List.unmodifiable(tags);
+    _reset();
+  }
+
+  /// Changes the app version used for targeting.
+  void setVersion(String version) {
+    if (version == _version) return;
+    _version = version;
+    _reset();
+  }
+
+  /// Changes the platform used for targeting.
+  void setPlatform(String platform) {
+    if (platform == _platform) return;
+    _platform = platform;
+    _reset();
+  }
+
+  void _reset() {
+    _etag = null;
+    _known.clear();
+    _snapshot = InboxSnapshot.empty;
+    notifyListeners();
+    _sse?.close();
+    _sse = null;
+    if (_active) {
+      _connect();
+      unawaited(refresh());
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _active = false;
+    _pollTimer?.cancel();
+    _flushTimer?.cancel();
+    _sse?.close();
+    _sse = null;
+    unawaited(flush().whenComplete(() {
+      if (_ownsHttp) _http.close();
+    }));
+    _disposed = true;
+    unawaited(_newController.close());
+    unawaited(_errorController.close());
+    super.dispose();
+  }
+}

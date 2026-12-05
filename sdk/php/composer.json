@@ -1,0 +1,20 @@
+{
+    "name": "iprodev/notifycenter-php",
+    "description": "PHP client for NotifyCenter, a self-hosted in-app notification service",
+    "type": "library",
+    "license": "MIT",
+    "homepage": "https://github.com/iprodev/NotifyCenter",
+    "authors": [
+        { "name": "Hemin Chawroka Yekshava" }
+    ],
+    "require": {
+        "php": ">=8.1",
+        "ext-json": "*"
+    },
+    "suggest": {
+        "ext-curl": "Faster requests with connection reuse; PHP streams are used without it"
+    },
+    "autoload": {
+        "classmap": ["NotifyCenter.php"]
+    }
+}
