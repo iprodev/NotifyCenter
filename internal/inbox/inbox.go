@@ -25,6 +25,7 @@ type Item struct {
 	Locale      string          `json:"locale"`
 	Dir         string          `json:"dir"`
 	ImageURL    string          `json:"imageUrl,omitempty"`
+	URL         string          `json:"url,omitempty"`
 	Actions     []model.Action  `json:"actions"`
 	Data        json.RawMessage `json:"data"`
 	Priority    int             `json:"priority"`
@@ -132,6 +133,7 @@ func ToItem(n model.Notification, state model.UserState, locale string) Item {
 		Locale:      used,
 		Dir:         textfmt.Dir(title+" "+body, fallback),
 		ImageURL:    n.ImageURL,
+		URL:         n.URL,
 		Actions:     actions,
 		Data:        data,
 		Priority:    n.Priority,

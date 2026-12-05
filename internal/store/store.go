@@ -142,6 +142,75 @@ CREATE TABLE sessions (
   user_agent TEXT NOT NULL
 ) WITHOUT ROWID;
 `,
+	// 2: notification links and push, signed users, scoped keys, push delivery
+	`
+ALTER TABLE notifications ADD COLUMN url TEXT NOT NULL DEFAULT '';
+ALTER TABLE notifications ADD COLUMN push INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE notifications ADD COLUMN pushed_at INTEGER;
+ALTER TABLE notifications ADD COLUMN push_sent INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE notifications ADD COLUMN push_failed INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX idx_notifications_push ON notifications(starts_at) WHERE push = 1 AND pushed_at IS NULL;
+
+ALTER TABLE apps ADD COLUMN signing_secret TEXT NOT NULL DEFAULT '';
+ALTER TABLE apps ADD COLUMN require_signature INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE apps ADD COLUMN fcm_credentials TEXT NOT NULL DEFAULT '';
+UPDATE apps SET signing_secret = 'us_' || lower(hex(randomblob(24)));
+
+CREATE TABLE api_keys (
+  id           TEXT PRIMARY KEY,
+  app_id       TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  name         TEXT NOT NULL,
+  hash         TEXT NOT NULL UNIQUE,
+  hint         TEXT NOT NULL,
+  scopes       TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  expires_at   INTEGER,
+  last_used_at INTEGER,
+  revoked_at   INTEGER
+);
+CREATE INDEX idx_api_keys_app ON api_keys(app_id);
+
+CREATE TABLE push_subscriptions (
+  id              TEXT PRIMARY KEY,
+  app_id          TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  kind            TEXT NOT NULL,
+  address         TEXT NOT NULL,
+  keys            TEXT NOT NULL DEFAULT '',
+  user_id         TEXT NOT NULL DEFAULT '',
+  owner           INTEGER NOT NULL DEFAULT 0,
+  platform        TEXT NOT NULL DEFAULT '',
+  locale          TEXT NOT NULL DEFAULT '',
+  version         TEXT NOT NULL DEFAULT '',
+  tags            TEXT NOT NULL DEFAULT '[]',
+  label           TEXT NOT NULL DEFAULT '',
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL,
+  last_success_at INTEGER,
+  failures        INTEGER NOT NULL DEFAULT 0,
+  last_error      TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX idx_push_subs_address ON push_subscriptions(app_id, kind, address);
+CREATE INDEX idx_push_subs_user ON push_subscriptions(app_id, user_id);
+
+CREATE TABLE push_jobs (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  notification_id TEXT NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+  subscription_id TEXT NOT NULL REFERENCES push_subscriptions(id) ON DELETE CASCADE,
+  attempts        INTEGER NOT NULL DEFAULT 0,
+  next_at         INTEGER NOT NULL,
+  created_at      INTEGER NOT NULL
+);
+CREATE INDEX idx_push_jobs_next ON push_jobs(next_at);
+CREATE UNIQUE INDEX idx_push_jobs_unique ON push_jobs(notification_id, subscription_id);
+
+CREATE TABLE telegram_links (
+  code       TEXT PRIMARY KEY,
+  app_id     TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  user_id    TEXT NOT NULL,
+  locale     TEXT NOT NULL DEFAULT '',
+  expires_at INTEGER NOT NULL
+) WITHOUT ROWID;
+`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

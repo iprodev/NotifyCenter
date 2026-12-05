@@ -9,9 +9,11 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/iprodev/notifycenter/internal/config"
+	"github.com/iprodev/notifycenter/internal/model"
 	"github.com/iprodev/notifycenter/internal/store"
 )
 
@@ -28,6 +30,11 @@ type Server struct {
 	manageLimit *limiter
 	loginLimit  *limiter
 	guard       *loginGuard
+
+	keyTouchMu sync.Mutex
+	keyTouch   map[string]time.Time
+
+	pushKick chan struct{}
 }
 
 // New creates a server. web holds the admin panel under admin/ and the
@@ -48,6 +55,8 @@ func New(cfg config.Config, st *store.Store, log *slog.Logger, web fs.FS, versio
 		manageLimit: newLimiter(600, 120),
 		loginLimit:  newLimiter(10, 5),
 		guard:       newLoginGuard(),
+		keyTouch:    map[string]time.Time{},
+		pushKick:    make(chan struct{}, 1),
 	}, nil
 }
 
@@ -66,15 +75,16 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("OPTIONS "+p, s.handlePreflight)
 	}
 
-	// Management API: app secret key, admin token or admin session.
-	mux.Handle("GET /v1/notifications", s.manage(s.handleListNotifications))
-	mux.Handle("POST /v1/notifications", s.manage(s.handleCreateNotification))
-	mux.Handle("GET /v1/notifications/{id}", s.manage(s.handleGetNotification))
-	mux.Handle("PATCH /v1/notifications/{id}", s.manage(s.handleUpdateNotification))
-	mux.Handle("DELETE /v1/notifications/{id}", s.manage(s.handleDeleteNotification))
-	mux.Handle("POST /v1/notifications/{id}/archive", s.manage(s.handleArchive(true)))
-	mux.Handle("POST /v1/notifications/{id}/unarchive", s.manage(s.handleArchive(false)))
-	mux.Handle("POST /v1/preview", s.manage(s.handlePreview))
+	// Management API: app secret key, scoped keys, admin token or admin session.
+	mux.Handle("GET /v1/notifications", s.manage(model.ScopeManage, s.handleListNotifications))
+	mux.Handle("POST /v1/notifications", s.manage(model.ScopePublish, s.handleCreateNotification))
+	mux.Handle("POST /v1/notifications/broadcast", s.admin(s.handleBroadcast))
+	mux.Handle("GET /v1/notifications/{id}", s.manage(model.ScopeManage, s.handleGetNotification))
+	mux.Handle("PATCH /v1/notifications/{id}", s.manage(model.ScopeManage, s.handleUpdateNotification))
+	mux.Handle("DELETE /v1/notifications/{id}", s.manage(model.ScopeManage, s.handleDeleteNotification))
+	mux.Handle("POST /v1/notifications/{id}/archive", s.manage(model.ScopeManage, s.handleArchive(true)))
+	mux.Handle("POST /v1/notifications/{id}/unarchive", s.manage(model.ScopeManage, s.handleArchive(false)))
+	mux.Handle("POST /v1/preview", s.manage(model.ScopePublish, s.handlePreview))
 
 	// Admin API: admin token or admin session only.
 	mux.Handle("GET /v1/apps", s.admin(s.handleListApps))
@@ -84,6 +94,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /v1/apps/{id}", s.admin(s.handleDeleteApp))
 	mux.Handle("POST /v1/apps/{id}/rotate-secret", s.admin(s.handleRotateSecret))
 	mux.Handle("POST /v1/apps/{id}/rotate-public-key", s.admin(s.handleRotatePublicKey))
+	mux.Handle("POST /v1/apps/{id}/rotate-signing-secret", s.admin(s.handleRotateSigningSecret))
+	mux.Handle("GET /v1/apps/{id}/keys", s.admin(s.handleListKeys))
+	mux.Handle("POST /v1/apps/{id}/keys", s.admin(s.handleCreateKey))
+	mux.Handle("DELETE /v1/apps/{id}/keys/{key}", s.admin(s.handleRevokeKey))
 	mux.Handle("GET /v1/overview", s.admin(s.handleOverview))
 
 	// Admin sign-in.
@@ -254,4 +268,12 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// kickPush wakes the push worker without waiting.
+func (s *Server) kickPush() {
+	select {
+	case s.pushKick <- struct{}{}:
+	default:
+	}
 }

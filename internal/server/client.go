@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/iprodev/notifycenter/internal/ids"
 	"github.com/iprodev/notifycenter/internal/inbox"
 	"github.com/iprodev/notifycenter/internal/model"
 	"github.com/iprodev/notifycenter/internal/store"
@@ -22,7 +23,40 @@ type appKey struct{}
 
 func appFrom(ctx context.Context) model.App { return ctx.Value(appKey{}).(model.App) }
 
-const clientAllowHeaders = "Content-Type, X-App-Key, If-None-Match, Last-Event-ID"
+const clientAllowHeaders = "Content-Type, X-App-Key, X-User-Hash, If-None-Match, Last-Event-ID"
+
+// AnonymousPrefix marks user IDs of signed-out visitors. When an app requires
+// signed users, such IDs need no signature but never see notifications aimed
+// at specific users.
+const AnonymousPrefix = "anon-"
+
+var errUserHash = errors.New("this app requires signed user IDs: send userHash, the HMAC-SHA256 of the user ID with the app's signing secret, computed on your server")
+
+// userAccess checks the user signature when the app requires one. It
+// reports whether notifications aimed at specific users may be shown.
+func userAccess(app model.App, user, hash string) (targeted bool, err error) {
+	if !app.RequireSignedUsers {
+		return true, nil
+	}
+	if strings.HasPrefix(user, AnonymousPrefix) {
+		return false, nil
+	}
+	if hash == "" || !ids.Equal(strings.ToLower(strings.TrimSpace(hash)), ids.UserSignature(app.SigningSecret, user)) {
+		return false, errUserHash
+	}
+	return true, nil
+}
+
+func writeUserHashError(w http.ResponseWriter) {
+	writeError(w, http.StatusUnauthorized, "invalid_user_hash", errUserHash.Error())
+}
+
+func hashFromRequest(r *http.Request) string {
+	if h := r.Header.Get("X-User-Hash"); h != "" {
+		return h
+	}
+	return r.URL.Query().Get("userHash")
+}
 
 func (s *Server) handlePreflight(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
@@ -87,6 +121,7 @@ func (s *Server) client(next http.HandlerFunc) http.Handler {
 // clientQuery is the user and device context a client sends.
 type clientQuery struct {
 	User     string   `json:"user"`
+	UserHash string   `json:"userHash"`
 	Platform string   `json:"platform"`
 	Locale   string   `json:"locale"`
 	Version  string   `json:"version"`
@@ -143,8 +178,8 @@ type inboxResponse struct {
 	PollAfter int          `json:"pollAfter"`
 }
 
-func (s *Server) buildInbox(ctx context.Context, app string, c model.ClientContext, includeDismissed bool) ([]inbox.Item, int, error) {
-	cands, err := s.store.Candidates(ctx, app, c.User)
+func (s *Server) buildInbox(ctx context.Context, app string, c model.ClientContext, includeDismissed, targeted bool) ([]inbox.Item, int, error) {
+	cands, err := s.store.Candidates(ctx, app, c.User, targeted)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -160,8 +195,13 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_query", err.Error())
 		return
 	}
+	targeted, err := userAccess(app, c.User, hashFromRequest(r))
+	if err != nil {
+		writeUserHashError(w)
+		return
+	}
 	includeDismissed := r.URL.Query().Get("dismissed") == "1" || r.URL.Query().Get("dismissed") == "true"
-	items, unread, err := s.buildInbox(r.Context(), app.ID, c, includeDismissed)
+	items, unread, err := s.buildInbox(r.Context(), app.ID, c, includeDismissed, targeted)
 	if err != nil {
 		s.internal(w, err)
 		return
@@ -188,10 +228,11 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 }
 
 type eventsRequest struct {
-	User   string        `json:"user"`
-	ID     string        `json:"id"`
-	Type   string        `json:"type"`
-	Events []store.Event `json:"events"`
+	User     string        `json:"user"`
+	UserHash string        `json:"userHash"`
+	ID       string        `json:"id"`
+	Type     string        `json:"type"`
+	Events   []store.Event `json:"events"`
 }
 
 // handleEvents records seen, read, click, dismiss and unread events.
@@ -209,6 +250,13 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	user := strings.TrimSpace(req.User)
 	if user == "" || !model.ValidUserID(user) {
 		writeError(w, http.StatusBadRequest, "invalid_user", "user is required and must not contain commas.")
+		return
+	}
+	if req.UserHash == "" {
+		req.UserHash = hashFromRequest(r)
+	}
+	if _, err := userAccess(app, user, req.UserHash); err != nil {
+		writeUserHashError(w)
 		return
 	}
 	events := req.Events
@@ -259,7 +307,15 @@ func (s *Server) handleReadAll(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_query", err.Error())
 		return
 	}
-	items, _, err := s.buildInbox(r.Context(), app.ID, c, false)
+	if q.UserHash == "" {
+		q.UserHash = hashFromRequest(r)
+	}
+	targeted, err := userAccess(app, c.User, q.UserHash)
+	if err != nil {
+		writeUserHashError(w)
+		return
+	}
+	items, _, err := s.buildInbox(r.Context(), app.ID, c, false, targeted)
 	if err != nil {
 		s.internal(w, err)
 		return
@@ -288,6 +344,10 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	user := strings.TrimSpace(r.URL.Query().Get("user"))
 	if user == "" || !model.ValidUserID(user) {
 		writeError(w, http.StatusBadRequest, "invalid_user", "user is required and must not contain commas.")
+		return
+	}
+	if _, err := userAccess(app, user, hashFromRequest(r)); err != nil {
+		writeUserHashError(w)
 		return
 	}
 	sub, err := s.hub.subscribe(app.ID, user, clientIP(r, s.cfg.TrustProxy))

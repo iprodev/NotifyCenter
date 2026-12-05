@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/iprodev/notifycenter/internal/config"
+	"github.com/iprodev/notifycenter/internal/ids"
 	"github.com/iprodev/notifycenter/internal/store"
 )
 
@@ -714,5 +715,166 @@ func TestStaticAndHealth(t *testing.T) {
 	}
 	if r := e.do("GET", "/v1/unknown", nil); r.code != 404 {
 		t.Fatalf("unknown: %d", r.code)
+	}
+}
+
+func TestSignedUsers(t *testing.T) {
+	e := newEnv(t)
+	a := e.app("shop")
+	app := e.admin("PATCH", "/v1/apps/shop", map[string]any{"requireSignedUsers": true}).json(t)
+	secret := app["signingSecret"].(string)
+	if app["requireSignedUsers"] != true || !strings.HasPrefix(secret, "us_") {
+		t.Fatalf("app: %v", app)
+	}
+	e.publish(a, map[string]any{"title": "everyone"})
+	e.publish(a, map[string]any{"title": "private", "target": map[string]any{"users": []string{"42"}}})
+
+	if r := e.do("GET", "/v1/inbox?user=42", nil, "X-App-Key", a.pk); r.code != http.StatusUnauthorized {
+		t.Fatalf("no hash: %d", r.code)
+	}
+	if r := e.do("GET", "/v1/inbox?user=42&userHash=deadbeef", nil, "X-App-Key", a.pk); r.code != http.StatusUnauthorized {
+		t.Fatalf("bad hash: %d", r.code)
+	}
+	hash := ids.UserSignature(secret, "42")
+	r := e.do("GET", "/v1/inbox?user=42&userHash="+hash, nil, "X-App-Key", a.pk)
+	if r.code != 200 || !sameSet(titles(r.json(t)), []string{"everyone", "private"}) {
+		t.Fatalf("good hash: %d %s", r.code, r.body)
+	}
+	r = e.do("GET", "/v1/inbox?user=42", nil, "X-App-Key", a.pk, "X-User-Hash", strings.ToUpper(hash))
+	if r.code != 200 {
+		t.Fatalf("hash in header: %d", r.code)
+	}
+	// Anonymous visitors need no hash and only see notifications for everyone.
+	r = e.do("GET", "/v1/inbox?user=anon-abc", nil, "X-App-Key", a.pk)
+	if r.code != 200 || !equal(titles(r.json(t)), []string{"everyone"}) {
+		t.Fatalf("anonymous: %d %s", r.code, r.body)
+	}
+	// Writes and streams are protected too.
+	if r := e.do("POST", "/v1/inbox/events", map[string]any{"user": "42", "id": "x", "type": "read"}, "X-App-Key", a.pk); r.code != http.StatusUnauthorized {
+		t.Fatalf("events without hash: %d", r.code)
+	}
+	if r := e.do("POST", "/v1/inbox/events", map[string]any{"user": "42", "userHash": hash, "id": "x", "type": "read"}, "X-App-Key", a.pk); r.code != 200 {
+		t.Fatalf("events with hash: %d %s", r.code, r.body)
+	}
+	if r := e.do("POST", "/v1/inbox/read-all", map[string]any{"user": "42"}, "X-App-Key", a.pk); r.code != http.StatusUnauthorized {
+		t.Fatalf("read-all without hash: %d", r.code)
+	}
+	if r := e.do("GET", "/v1/stream?user=42", nil, "X-App-Key", a.pk); r.code != http.StatusUnauthorized {
+		t.Fatalf("stream without hash: %d", r.code)
+	}
+	// Rotating the secret invalidates old signatures.
+	rotated := e.admin("POST", "/v1/apps/shop/rotate-signing-secret", nil).json(t)
+	if rotated["signingSecret"] == secret {
+		t.Fatal("secret did not change")
+	}
+	if r := e.do("GET", "/v1/inbox?user=42&userHash="+hash, nil, "X-App-Key", a.pk); r.code != http.StatusUnauthorized {
+		t.Fatalf("old hash after rotation: %d", r.code)
+	}
+}
+
+func TestScopedKeys(t *testing.T) {
+	e := newEnv(t)
+	e.app("shop")
+	r := e.admin("POST", "/v1/apps/shop/keys", map[string]any{"name": "Order service", "scopes": []string{"publish"}, "expiresInDays": 30})
+	if r.code != http.StatusCreated {
+		t.Fatalf("create key: %d %s", r.code, r.body)
+	}
+	created := r.json(t)
+	pub := created["token"].(string)
+	keyID := created["key"].(map[string]any)["id"].(string)
+	mgr := e.admin("POST", "/v1/apps/shop/keys", map[string]any{"name": "Dashboard", "scopes": []string{"manage"}}).json(t)["token"].(string)
+
+	if r := e.do("POST", "/v1/notifications", map[string]any{"title": "x"}, "Authorization", "Bearer "+pub); r.code != http.StatusCreated {
+		t.Fatalf("publish key publishes: %d %s", r.code, r.body)
+	}
+	if r := e.do("GET", "/v1/notifications", nil, "Authorization", "Bearer "+pub); r.code != http.StatusForbidden {
+		t.Fatalf("publish key lists: %d", r.code)
+	}
+	if r := e.do("GET", "/v1/notifications", nil, "Authorization", "Bearer "+mgr); r.code != http.StatusOK {
+		t.Fatalf("manage key lists: %d", r.code)
+	}
+	if r := e.do("POST", "/v1/notifications", map[string]any{"title": "x"}, "Authorization", "Bearer "+mgr); r.code != http.StatusForbidden {
+		t.Fatalf("manage key publishes: %d", r.code)
+	}
+	if r := e.do("POST", "/v1/notifications", map[string]any{"app": "other", "title": "x"}, "Authorization", "Bearer "+pub); r.code != http.StatusForbidden {
+		t.Fatalf("key for another app: %d", r.code)
+	}
+	if r := e.do("GET", "/v1/apps", nil, "Authorization", "Bearer "+mgr); r.code != http.StatusForbidden {
+		t.Fatalf("keys are not admin: %d", r.code)
+	}
+	if r := e.admin("POST", "/v1/apps/shop/keys", map[string]any{"name": "x", "scopes": []string{"root"}}); r.code != http.StatusUnprocessableEntity {
+		t.Fatalf("bad scope: %d", r.code)
+	}
+	time.Sleep(10 * time.Millisecond)
+	list := e.admin("GET", "/v1/apps/shop/keys", nil).json(t)["items"].([]any)
+	if len(list) != 2 {
+		t.Fatalf("keys: %v", list)
+	}
+	for _, k := range list {
+		if _, leaked := k.(map[string]any)["token"]; leaked {
+			t.Fatal("tokens must never be listed")
+		}
+	}
+	// Expiry and revocation.
+	e.clock.Add(31 * 24 * time.Hour)
+	if r := e.do("POST", "/v1/notifications", map[string]any{"title": "x"}, "Authorization", "Bearer "+pub); r.code != http.StatusUnauthorized {
+		t.Fatalf("expired key: %d", r.code)
+	}
+	if r := e.admin("DELETE", "/v1/apps/shop/keys/"+keyID, nil); r.code != 200 || r.json(t)["revokedAt"] == nil {
+		t.Fatalf("revoke: %d %s", r.code, r.body)
+	}
+	revokedMgr := e.admin("GET", "/v1/apps/shop/keys", nil).json(t)["items"].([]any)[0].(map[string]any)["id"].(string)
+	e.admin("DELETE", "/v1/apps/shop/keys/"+revokedMgr, nil)
+	if r := e.do("GET", "/v1/notifications", nil, "Authorization", "Bearer "+mgr); r.code != http.StatusUnauthorized {
+		t.Fatalf("revoked key: %d", r.code)
+	}
+}
+
+func TestBroadcastAndURL(t *testing.T) {
+	e := newEnv(t)
+	a := e.app("shop")
+	b := e.app("blog")
+	e.app("wiki")
+	r := e.admin("POST", "/v1/notifications/broadcast", map[string]any{
+		"apps": []string{"shop", "blog", "shop"}, "title": "Maintenance", "display": "banner",
+		"url": "https://status.example.com", "translations": map[string]any{"fa": map[string]any{"title": "تعمیرات"}},
+	})
+	if r.code != http.StatusCreated {
+		t.Fatalf("broadcast: %d %s", r.code, r.body)
+	}
+	if n := len(r.json(t)["notifications"].([]any)); n != 2 {
+		t.Fatalf("created %d", n)
+	}
+	for _, app := range []testApp{a, b} {
+		items := e.inbox(app, "user=1&locale=fa")["items"].([]any)
+		it := items[0].(map[string]any)
+		if it["title"] != "تعمیرات" || it["url"] != "https://status.example.com" {
+			t.Fatalf("%s: %v", app.id, it)
+		}
+	}
+	r = e.admin("POST", "/v1/notifications/broadcast", map[string]any{"allApps": true, "title": "All"})
+	if n := len(r.json(t)["notifications"].([]any)); n != 3 {
+		t.Fatalf("allApps created %d", n)
+	}
+	for _, bad := range []map[string]any{
+		{"title": "x"},
+		{"apps": []string{"nope"}, "title": "x"},
+		{"apps": []string{"shop"}, "allApps": true, "title": "x"},
+		{"apps": []string{"shop"}, "title": ""},
+		{"apps": []string{"shop"}, "title": "x", "url": "javascript:alert(1)"},
+	} {
+		if r := e.admin("POST", "/v1/notifications/broadcast", bad); r.code != http.StatusUnprocessableEntity {
+			t.Errorf("%v: %d %s", bad, r.code, r.body)
+		}
+	}
+	if r := e.do("POST", "/v1/notifications/broadcast", map[string]any{"allApps": true, "title": "x"}, "Authorization", "Bearer "+a.sk); r.code != http.StatusForbidden {
+		t.Fatalf("app keys cannot broadcast: %d", r.code)
+	}
+	first := e.do("POST", "/v1/notifications/broadcast", map[string]any{"apps": []string{"shop"}, "title": "once"}, "Authorization", "Bearer "+adminToken, "Idempotency-Key", "k1").json(t)
+	second := e.do("POST", "/v1/notifications/broadcast", map[string]any{"apps": []string{"shop"}, "title": "twice"}, "Authorization", "Bearer "+adminToken, "Idempotency-Key", "k1").json(t)
+	id1 := first["notifications"].([]any)[0].(map[string]any)["id"]
+	id2 := second["notifications"].([]any)[0].(map[string]any)["id"]
+	if id1 != id2 {
+		t.Fatal("broadcast idempotency")
 	}
 }

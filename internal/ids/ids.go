@@ -2,6 +2,7 @@
 package ids
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -64,4 +65,13 @@ func Hash(token string) string {
 // Equal compares two strings in constant time.
 func Equal(a, b string) bool {
 	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+// UserSignature signs a user ID with an app's signing secret: the hex
+// HMAC-SHA256 of the user ID. Your backend computes the same value and
+// hands it to the client as userHash.
+func UserSignature(secret, user string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(user))
+	return hex.EncodeToString(mac.Sum(nil))
 }

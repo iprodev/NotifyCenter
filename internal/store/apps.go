@@ -11,26 +11,37 @@ import (
 	"github.com/iprodev/notifycenter/internal/model"
 )
 
-const appCols = `id, name, public_key, secret_hint, allowed_origins, created_at, updated_at`
+const appCols = `id, name, public_key, secret_hint, allowed_origins, signing_secret, require_signature, fcm_credentials, created_at, updated_at`
 
-func newPublicKey() string { return ids.Token("pk_", 24) }
-func newSecretKey() string { return ids.Token("sk_", 40) }
+func newPublicKey() string     { return ids.Token("pk_", 24) }
+func newSecretKey() string     { return ids.Token("sk_", 40) }
+func newSigningSecret() string { return ids.Token("us_", 40) }
 
 func hint(secret string) string { return secret[len(secret)-4:] }
 
 func scanApp(row interface{ Scan(...any) error }) (model.App, error) {
 	var a model.App
-	var origins string
+	var origins, fcm string
+	var requireSig int
 	var created, updated int64
-	if err := row.Scan(&a.ID, &a.Name, &a.PublicKey, &a.SecretHint, &origins, &created, &updated); err != nil {
+	if err := row.Scan(&a.ID, &a.Name, &a.PublicKey, &a.SecretHint, &origins, &a.SigningSecret, &requireSig, &fcm, &created, &updated); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return a, ErrNotFound
 		}
 		return a, err
 	}
 	a.CreatedAt, a.UpdatedAt = fromMS(created), fromMS(updated)
+	a.RequireSignedUsers = requireSig == 1
 	if err := json.Unmarshal([]byte(origins), &a.AllowedOrigins); err != nil || a.AllowedOrigins == nil {
 		a.AllowedOrigins = []string{}
+	}
+	if fcm != "" {
+		var info struct {
+			ProjectID   string `json:"project_id"`
+			ClientEmail string `json:"client_email"`
+		}
+		_ = json.Unmarshal([]byte(fcm), &info)
+		a.FCM = model.AppFCM{Configured: true, ProjectID: info.ProjectID, ClientEmail: info.ClientEmail}
 	}
 	return a, nil
 }
@@ -41,10 +52,11 @@ func (s *Store) CreateApp(ctx context.Context, in model.AppInput) (model.App, st
 	now := ms(s.Now())
 	secret := newSecretKey()
 	origins, _ := json.Marshal(in.AllowedOrigins)
+	requireSig := in.RequireSignedUsers != nil && *in.RequireSignedUsers
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO apps(id, name, public_key, secret_hash, secret_hint, allowed_origins, created_at, updated_at)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
-		in.ID, in.Name, newPublicKey(), ids.Hash(secret), hint(secret), string(origins), now, now)
+		`INSERT INTO apps(id, name, public_key, secret_hash, secret_hint, allowed_origins, signing_secret, require_signature, created_at, updated_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		in.ID, in.Name, newPublicKey(), ids.Hash(secret), hint(secret), string(origins), newSigningSecret(), boolInt(requireSig), now, now)
 	if err != nil {
 		if isUnique(err) {
 			return model.App{}, "", ErrConflict
@@ -136,8 +148,8 @@ FROM notifications GROUP BY app_id`, now)
 func (s *Store) UpdateApp(ctx context.Context, id string, in model.AppInput) (model.App, error) {
 	origins, _ := json.Marshal(in.AllowedOrigins)
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE apps SET name = ?, allowed_origins = ?, updated_at = ? WHERE id = ?`,
-		in.Name, string(origins), ms(s.Now()), id)
+		`UPDATE apps SET name = ?, allowed_origins = ?, require_signature = COALESCE(?, require_signature), updated_at = ? WHERE id = ?`,
+		in.Name, string(origins), boolPtr(in.RequireSignedUsers), ms(s.Now()), id)
 	if err != nil {
 		return model.App{}, err
 	}
@@ -199,4 +211,49 @@ func (s *Store) DeleteApp(ctx context.Context, id string) error {
 
 func isUnique(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
+}
+
+func boolPtr(b *bool) any {
+	if b == nil {
+		return nil
+	}
+	return boolInt(*b)
+}
+
+// RotateSigningSecret replaces the secret your backend signs user IDs
+// with. Signatures made with the old secret stop working.
+func (s *Store) RotateSigningSecret(ctx context.Context, id string) (model.App, error) {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE apps SET signing_secret = ?, updated_at = ? WHERE id = ?`, newSigningSecret(), ms(s.Now()), id)
+	if err != nil {
+		return model.App{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return model.App{}, ErrNotFound
+	}
+	return s.GetApp(ctx, id)
+}
+
+// SetFCMCredentials stores the Firebase service account JSON of an app,
+// or removes it when credentials is empty.
+func (s *Store) SetFCMCredentials(ctx context.Context, id, credentials string) (model.App, error) {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE apps SET fcm_credentials = ?, updated_at = ? WHERE id = ?`, credentials, ms(s.Now()), id)
+	if err != nil {
+		return model.App{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return model.App{}, ErrNotFound
+	}
+	return s.GetApp(ctx, id)
+}
+
+// FCMCredentials returns the stored service account JSON of an app, or "".
+func (s *Store) FCMCredentials(ctx context.Context, id string) (string, error) {
+	var c string
+	err := s.db.QueryRowContext(ctx, `SELECT fcm_credentials FROM apps WHERE id = ?`, id).Scan(&c)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return c, err
 }

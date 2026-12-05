@@ -115,14 +115,18 @@ type NotificationInput struct {
 	Format       string                 `json:"format"`
 	Translations map[string]Translation `json:"translations"`
 	ImageURL     string                 `json:"imageUrl"`
+	URL          string                 `json:"url"`
 	Actions      []Action               `json:"actions"`
 	Data         json.RawMessage        `json:"data"`
 	Priority     int                    `json:"priority"`
 	Dismissible  *bool                  `json:"dismissible"`
 	Inbox        *bool                  `json:"inbox"`
-	Target       Target                 `json:"target"`
-	StartsAt     *time.Time             `json:"startsAt"`
-	EndsAt       *time.Time             `json:"endsAt"`
+	// Push also delivers the notification as a push message (Web Push,
+	// FCM and Telegram) when it starts.
+	Push     bool       `json:"push"`
+	Target   Target     `json:"target"`
+	StartsAt *time.Time `json:"startsAt"`
+	EndsAt   *time.Time `json:"endsAt"`
 	// TTL is a shortcut for EndsAt, in seconds after StartsAt.
 	TTL   int  `json:"ttl,omitempty"`
 	Draft bool `json:"draft"`
@@ -178,6 +182,11 @@ func (in *NotificationInput) Normalize(now time.Time) error {
 		if u, err := url.Parse(in.ImageURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || len(in.ImageURL) > MaxURL {
 			ve.add("imageUrl", "must be an http or https URL")
 		}
+	}
+
+	in.URL = strings.TrimSpace(in.URL)
+	if in.URL != "" && !SafeLinkURL(in.URL) {
+		ve.add("url", "is not an allowed link")
 	}
 
 	if len(in.Actions) > MaxActions {
@@ -411,9 +420,10 @@ func SafeLinkURL(u string) bool {
 
 // AppInput is the body of an app create or update request.
 type AppInput struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name"`
-	AllowedOrigins []string `json:"allowedOrigins"`
+	ID                 string   `json:"id"`
+	Name               string   `json:"name"`
+	AllowedOrigins     []string `json:"allowedOrigins"`
+	RequireSignedUsers *bool    `json:"requireSignedUsers"`
 }
 
 // Normalize validates an app input. When creating, the ID is required.
@@ -446,5 +456,35 @@ func (in *AppInput) Normalize(creating bool) error {
 	}
 	sort.Strings(origins)
 	in.AllowedOrigins = origins
+	return ve.orNil()
+}
+
+// KeyInput is the body of a key create request.
+type KeyInput struct {
+	Name          string   `json:"name"`
+	Scopes        []string `json:"scopes"`
+	ExpiresInDays int      `json:"expiresInDays"`
+}
+
+// Normalize validates a key input.
+func (in *KeyInput) Normalize() error {
+	ve := &ValidationError{}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > 80 {
+		ve.add("name", "is required and at most 80 characters")
+	}
+	in.Scopes = cleanList(in.Scopes, strings.ToLower)
+	if len(in.Scopes) == 0 {
+		ve.add("scopes", "choose at least one of %s", strings.Join(Scopes, ", "))
+	}
+	for _, sc := range in.Scopes {
+		if !slices.Contains(Scopes, sc) {
+			ve.add("scopes", "%q is not a scope; use %s", sc, strings.Join(Scopes, ", "))
+			break
+		}
+	}
+	if in.ExpiresInDays < 0 || in.ExpiresInDays > 3650 {
+		ve.add("expiresInDays", "must be between 0 (never) and 3650")
+	}
 	return ve.orNil()
 }
