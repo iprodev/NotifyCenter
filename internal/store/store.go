@@ -211,6 +211,40 @@ CREATE TABLE telegram_links (
   expires_at INTEGER NOT NULL
 ) WITHOUT ROWID;
 `,
+	// 3: delivery log (kept after sending, for reports), opens, webhooks
+	`
+CREATE TABLE push_deliveries (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  notification_id TEXT NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+  app_id          TEXT NOT NULL,
+  subscription_id TEXT NOT NULL,
+  kind            TEXT NOT NULL,
+  user_id         TEXT NOT NULL DEFAULT '',
+  owner           INTEGER NOT NULL DEFAULT 0,
+  label           TEXT NOT NULL DEFAULT '',
+  platform        TEXT NOT NULL DEFAULT '',
+  status          TEXT NOT NULL DEFAULT 'pending',
+  attempts        INTEGER NOT NULL DEFAULT 0,
+  next_at         INTEGER,
+  error           TEXT NOT NULL DEFAULT '',
+  created_at      INTEGER NOT NULL,
+  delivered_at    INTEGER,
+  opened_at       INTEGER
+);
+CREATE UNIQUE INDEX idx_push_deliveries_unique ON push_deliveries(notification_id, subscription_id);
+CREATE INDEX idx_push_deliveries_due ON push_deliveries(next_at) WHERE status = 'pending';
+CREATE INDEX idx_push_deliveries_app ON push_deliveries(app_id) WHERE status = 'pending';
+
+INSERT INTO push_deliveries(notification_id, app_id, subscription_id, kind, user_id, owner, label, platform, attempts, next_at, created_at)
+SELECT j.notification_id, p.app_id, j.subscription_id, p.kind, p.user_id, p.owner, p.label, p.platform, j.attempts, j.next_at, j.created_at
+FROM push_jobs j JOIN push_subscriptions p ON p.id = j.subscription_id;
+DROP TABLE push_jobs;
+
+ALTER TABLE notifications ADD COLUMN push_opened INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX idx_notifications_unpushed ON notifications(starts_at) WHERE pushed_at IS NULL;
+
+ALTER TABLE push_subscriptions ADD COLUMN all_notifications INTEGER NOT NULL DEFAULT 0;
+`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

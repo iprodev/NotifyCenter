@@ -156,6 +156,8 @@ type Stats struct {
 	// Push messages delivered and failed, counted per device or chat.
 	PushSent   int `json:"pushSent"`
 	PushFailed int `json:"pushFailed"`
+	// PushOpened counts push messages that were opened (clicked).
+	PushOpened int `json:"pushOpened"`
 }
 
 // StatusAt derives the status of n at time now.

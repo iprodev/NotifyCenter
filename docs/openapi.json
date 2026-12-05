@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NotifyCenter API",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Self-hosted in-app and push notifications. See /docs for the full reference and /llms.txt for a short guide.",
   "license": {
    "name": "MIT",
@@ -23,6 +23,9 @@
   },
   {
    "name": "Notifications"
+  },
+  {
+   "name": "Users"
   },
   {
    "name": "Apps"
@@ -622,6 +625,97 @@
     }
    }
   },
+  "/v1/push/opened": {
+   "post": {
+    "summary": "Count the open of a push message",
+    "tags": [
+     "Push"
+    ],
+    "responses": {
+     "204": {
+      "description": "Counted"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "delivery": {
+          "type": "string",
+          "description": "The delivery token from the push: delivery in Web Push, nc_delivery in FCM data"
+         }
+        },
+        "required": [
+         "delivery"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "description": "No key: the signed delivery token is the proof. Also records a click for the user."
+   }
+  },
+  "/v1/push/open/{token}": {
+   "parameters": [
+    {
+     "name": "token",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "a",
+     "in": "query",
+     "required": false,
+     "description": "Index of the button whose link to open",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "get": {
+    "summary": "Open link: counts the open and forwards to the notification's link",
+    "tags": [
+     "Push"
+    ],
+    "responses": {
+     "302": {
+      "description": "Forward to the link"
+     },
+     "200": {
+      "description": "A page with the notification when it has no web link"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": []
+   }
+  },
   "/v1/push/telegram/link": {
    "post": {
     "summary": "One-time t.me link that connects the user's Telegram",
@@ -1055,6 +1149,341 @@
     "responses": {
      "204": {
       "description": "Deleted"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Scope: manage."
+   }
+  },
+  "/v1/notifications/{id}/deliveries": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "Delivery report: where it was pushed, what arrived, failed and was opened",
+    "tags": [
+     "Notifications"
+    ],
+    "responses": {
+     "200": {
+      "description": "Report",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "notification": {
+           "type": "string"
+          },
+          "push": {
+           "type": "boolean"
+          },
+          "pushedAt": {
+           "type": [
+            "string",
+            "null"
+           ],
+           "format": "date-time"
+          },
+          "summary": {
+           "$ref": "#/components/schemas/DeliveryCounts"
+          },
+          "byKind": {
+           "type": "object",
+           "additionalProperties": {
+            "$ref": "#/components/schemas/DeliveryCounts"
+           }
+          },
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Delivery"
+           }
+          },
+          "nextCursor": {
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "description": "pending, delivered, failed or opened",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "kind",
+      "in": "query",
+      "required": false,
+      "description": "webpush, fcm, telegram or webhook",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "user",
+      "in": "query",
+      "required": false,
+      "description": "User ID",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "description": "1–200, default 50",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "description": "nextCursor of the previous page",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "description": "Scope: manage."
+   }
+  },
+  "/v1/users/{user}/notifications": {
+   "parameters": [
+    {
+     "name": "user",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "summary": "Send to one user: their inbox and, as a push, every device they registered",
+    "tags": [
+     "Users"
+    ],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Notification"
+        }
+       }
+      }
+     },
+     "200": {
+      "description": "Idempotent replay",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Notification"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NotificationInput"
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 200
+      }
+     },
+     {
+      "name": "app",
+      "in": "query",
+      "required": false,
+      "description": "App ID, with the admin token",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "description": "Scope: publish. target.users is set to this user; push is true unless the body says \"push\": false."
+   }
+  },
+  "/v1/users/{user}/devices": {
+   "parameters": [
+    {
+     "name": "user",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "app",
+     "in": "query",
+     "required": false,
+     "description": "App ID, with the admin token",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "A user's browsers, app installs and Telegram chats",
+    "tags": [
+     "Users"
+    ],
+    "responses": {
+     "200": {
+      "description": "Devices",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "app": {
+           "type": "string"
+          },
+          "user": {
+           "type": "string"
+          },
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/PushSubscription"
+           }
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Scope: manage."
+   },
+   "delete": {
+    "summary": "Remove every device of a user",
+    "tags": [
+     "Users"
+    ],
+    "responses": {
+     "200": {
+      "description": "Removed",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "removed": {
+           "type": "integer"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
      },
      "default": {
       "description": "Error",
@@ -1942,6 +2371,9 @@
          },
          "webPushContact": {
           "type": "string"
+         },
+         "publicUrl": {
+          "type": "string"
          }
         },
         "additionalProperties": false
@@ -2185,6 +2617,107 @@
       }
      }
     }
+   }
+  },
+  "/v1/apps/{id}/push/webhooks": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "summary": "Add a Discord, Slack or JSON webhook",
+    "tags": [
+     "Push administration"
+    ],
+    "responses": {
+     "201": {
+      "description": "Added; secret only for JSON webhooks, shown once",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "subscription": {
+           "$ref": "#/components/schemas/PushSubscription"
+          },
+          "secret": {
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "url": {
+          "type": "string",
+          "format": "uri"
+         },
+         "format": {
+          "type": "string",
+          "enum": [
+           "discord",
+           "slack",
+           "json"
+          ],
+          "description": "Detected from the URL when left out"
+         },
+         "label": {
+          "type": "string"
+         },
+         "locale": {
+          "type": "string"
+         },
+         "allNotifications": {
+          "type": "boolean",
+          "description": "Also notifications that are not pushed"
+         },
+         "targeted": {
+          "type": "boolean",
+          "description": "Also notifications for specific users"
+         }
+        },
+        "required": [
+         "url"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "description": "A test message is sent first; the webhook is only added when it is accepted."
    }
   },
   "/v1/apps/{id}/push/telegram": {
@@ -2857,6 +3390,101 @@
      },
      "pushFailed": {
       "type": "integer"
+     },
+     "pushOpened": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": false
+   },
+   "DeliveryCounts": {
+    "type": "object",
+    "properties": {
+     "total": {
+      "type": "integer"
+     },
+     "pending": {
+      "type": "integer"
+     },
+     "delivered": {
+      "type": "integer"
+     },
+     "failed": {
+      "type": "integer"
+     },
+     "opened": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": false
+   },
+   "Delivery": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "notification": {
+      "type": "string"
+     },
+     "app": {
+      "type": "string"
+     },
+     "subscription": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "webpush",
+       "fcm",
+       "telegram",
+       "webhook"
+      ]
+     },
+     "user": {
+      "type": "string"
+     },
+     "owner": {
+      "type": "boolean"
+     },
+     "label": {
+      "type": "string"
+     },
+     "platform": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "pending",
+       "delivered",
+       "failed"
+      ]
+     },
+     "attempts": {
+      "type": "integer"
+     },
+     "error": {
+      "type": "string"
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "deliveredAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "openedAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
      }
     },
     "additionalProperties": false
@@ -3410,7 +4038,8 @@
       "enum": [
        "webpush",
        "fcm",
-       "telegram"
+       "telegram",
+       "webhook"
       ]
      },
      "user": {
@@ -3420,7 +4049,8 @@
       "type": "boolean"
      },
      "platform": {
-      "type": "string"
+      "type": "string",
+      "description": "Device platform, or the format of a webhook"
      },
      "locale": {
       "type": "string"
@@ -3457,6 +4087,9 @@
      },
      "lastError": {
       "type": "string"
+     },
+     "allNotifications": {
+      "type": "boolean"
      }
     },
     "additionalProperties": false
@@ -3471,6 +4104,9 @@
       "type": "integer"
      },
      "telegram": {
+      "type": "integer"
+     },
+     "webhook": {
       "type": "integer"
      },
      "owner": {
@@ -3495,6 +4131,18 @@
         "type": "string"
        },
        "contact": {
+        "type": "string"
+       },
+       "managed": {
+        "type": "boolean"
+       }
+      },
+      "additionalProperties": false
+     },
+     "publicUrl": {
+      "type": "object",
+      "properties": {
+       "value": {
         "type": "string"
        },
        "managed": {

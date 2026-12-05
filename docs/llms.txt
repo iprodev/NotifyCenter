@@ -50,6 +50,14 @@ For push, the site serves `/nc-sw.js` containing: `self.NC_SERVER = '{base}'; im
 
 If the app requires signed users, every client request also carries `userHash = hex(HMAC-SHA256(signing secret, user ID))`, computed on your server, as the `userHash` query parameter or body field or the `X-User-Hash` header. IDs starting with `anon-` need no hash but only see notifications for everyone.
 
+## One user, every device
+
+Devices are registered with the user ID, so `POST {base}/v1/users/42/notifications` (secret key, body like a notification) reaches user 42's inbox and, as a push, every browser, phone and Telegram chat they registered. `GET`/`DELETE {base}/v1/users/42/devices` lists or removes them.
+
+## Delivery report and webhooks
+
+`GET {base}/v1/notifications/{id}/deliveries` shows per channel how many pushes were delivered, failed, are waiting and were opened, and each delivery with its error. Apps can also post notifications to Discord, Slack or a signed JSON webhook (`POST /v1/apps/{id}/push/webhooks`, admin).
+
 ## Push for mobile apps and Telegram
 
 - FCM: put the Firebase service account JSON on the app's page in the admin panel, then register each device: `POST /v1/push/subscriptions?key=pk_…` `{"user": "42", "type": "fcm", "token": "<FCM token>", "platform": "android", "locale": "fa"}`.

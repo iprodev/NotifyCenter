@@ -135,6 +135,18 @@ try {
 } catch (ApiException $e) {
     check($e->status === 403 || $e->status === 401, 'broadcastApps with an app key is refused');
 }
+// One user: their devices and the delivery report.
+$who = 'php-user-' . bin2hex(random_bytes(3));
+$sent = $nc->sendToUser($who, 'Only for you', 'Hello', ['url' => 'https://example.com/me']);
+check($sent['push'] === true && $sent['target']['users'] === [$who], 'sendToUser targets the user and pushes');
+$quiet = $nc->sendToUser($who, 'Inbox only', '', ['push' => false]);
+check($quiet['push'] === false, 'sendToUser without push');
+check($nc->devices($who) === [], 'a new user has no devices');
+check($nc->deleteDevices($who) === 0, 'deleteDevices with nothing to delete');
+$report = $nc->deliveries($sent['id']);
+check(isset($report['summary']['total'], $report['byKind']) && is_array($report['items']), 'deliveries report');
+check($nc->deliveries($sent['id'], ['status' => 'failed', 'limit' => 5])['items'] === [], 'deliveries filter');
+
 $admin = getenv('NC_E2E_ADMIN') ?: '';
 if ($admin !== '') {
     $root = new Client($server, $admin, ['timeout' => 5]);
@@ -143,6 +155,9 @@ if ($admin !== '') {
     $apps = array_column($created, 'app');
     $one = $root->broadcastApps([$apps[0]], ['title' => 'Only one']);
     check(count($one) === 1 && $one[0]['app'] === $apps[0], 'broadcastApps to listed apps');
+    $viaAdmin = $root->sendToUser('u1', 'From the admin', '', ['app' => $apps[0]]);
+    check($viaAdmin['app'] === $apps[0], 'sendToUser with the admin token and an app');
+    check($root->devices('u1', $apps[0]) === [], 'devices with the admin token');
 }
 
 echo "passed: $passed, failed: $failures\n";

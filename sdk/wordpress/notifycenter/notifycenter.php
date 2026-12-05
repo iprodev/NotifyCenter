@@ -3,7 +3,7 @@
  * Plugin Name:       NotifyCenter
  * Plugin URI:        https://github.com/iprodev/NotifyCenter
  * Description:       Shows NotifyCenter notifications on your site: a bell with an inbox, toasts, banners, modals and push notifications. Can announce new posts.
- * Version:           1.1.0
+ * Version:           1.2.0
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Author:            Hemin Chawroka Yekshava
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-const NOTIFYCENTER_PLUGIN_VERSION = '1.1.0';
+const NOTIFYCENTER_PLUGIN_VERSION = '1.2.0';
 const NOTIFYCENTER_OPTION = 'notifycenter_settings';
 
 /**
@@ -79,33 +79,7 @@ function notifycenter_locale(): string
  */
 function notifycenter_publish(array $notification, ?string $idempotency_key = null)
 {
-    $s = notifycenter_settings();
-    if (notifycenter_server() === '' || $s['secret_key'] === '') {
-        return new WP_Error('notifycenter_not_configured', __('Set the NotifyCenter server and secret key first.', 'notifycenter'));
-    }
-    $headers = [
-        'Authorization' => 'Bearer ' . $s['secret_key'],
-        'Content-Type'  => 'application/json',
-        'User-Agent'    => 'notifycenter-wordpress/' . NOTIFYCENTER_PLUGIN_VERSION,
-    ];
-    if ($idempotency_key !== null && $idempotency_key !== '') {
-        $headers['Idempotency-Key'] = $idempotency_key;
-    }
-    $res = wp_remote_post(notifycenter_server() . '/v1/notifications', [
-        'headers' => $headers,
-        'body'    => wp_json_encode($notification, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-        'timeout' => 10,
-    ]);
-    if (is_wp_error($res)) {
-        return $res;
-    }
-    $code = (int) wp_remote_retrieve_response_code($res);
-    $body = json_decode((string) wp_remote_retrieve_body($res), true);
-    if ($code >= 300) {
-        $message = is_array($body) && isset($body['error']['message']) ? (string) $body['error']['message'] : 'HTTP ' . $code;
-        return new WP_Error('notifycenter_' . ($body['error']['code'] ?? 'error'), $message, ['status' => $code, 'body' => $body]);
-    }
-    return is_array($body) ? $body : [];
+    return notifycenter_request('POST', '/v1/notifications', $notification, $idempotency_key);
 }
 
 /**
@@ -122,6 +96,69 @@ function notifycenter_send($user_ids, string $title, string $body = '', array $e
     $notification['target'] = ($extra['target'] ?? []) + ['users' => array_values($users)];
     return notifycenter_publish($notification, $idempotency_key);
 }
+
+/**
+ * Sends a notification to one WordPress user: their inbox and, unless
+ * $extra['push'] is false, every browser, phone and Telegram chat they
+ * registered.
+ *
+ * @param array<string, mixed> $extra
+ * @return array<string, mixed>|WP_Error
+ */
+function notifycenter_send_to_user(int $user_id, string $title, string $body = '', array $extra = [], ?string $idempotency_key = null)
+{
+    $id = (string) apply_filters('notifycenter_user_id', (string) $user_id, get_userdata($user_id) ?: null);
+    return notifycenter_request('POST', '/v1/users/' . rawurlencode($id) . '/notifications', ['title' => $title, 'body' => $body] + $extra, $idempotency_key);
+}
+
+/**
+ * Calls the NotifyCenter API with the secret key.
+ *
+ * @param array<string, mixed>|null $body
+ * @return array<string, mixed>|WP_Error
+ */
+function notifycenter_request(string $method, string $path, ?array $body = null, ?string $idempotency_key = null)
+{
+    $s = notifycenter_settings();
+    if (notifycenter_server() === '' || $s['secret_key'] === '') {
+        return new WP_Error('notifycenter_not_configured', __('Set the NotifyCenter server and secret key first.', 'notifycenter'));
+    }
+    $headers = [
+        'Authorization' => 'Bearer ' . $s['secret_key'],
+        'Content-Type'  => 'application/json',
+        'User-Agent'    => 'notifycenter-wordpress/' . NOTIFYCENTER_PLUGIN_VERSION,
+    ];
+    if ($idempotency_key !== null && $idempotency_key !== '') {
+        $headers['Idempotency-Key'] = $idempotency_key;
+    }
+    $args = ['method' => $method, 'headers' => $headers, 'timeout' => 10];
+    if ($body !== null) {
+        $args['body'] = wp_json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+    $res = wp_remote_request(notifycenter_server() . $path, $args);
+    if (is_wp_error($res)) {
+        return $res;
+    }
+    $code = (int) wp_remote_retrieve_response_code($res);
+    $data = json_decode((string) wp_remote_retrieve_body($res), true);
+    if ($code >= 300) {
+        $message = is_array($data) && isset($data['error']['message']) ? (string) $data['error']['message'] : 'HTTP ' . $code;
+        return new WP_Error('notifycenter_' . ($data['error']['code'] ?? 'error'), $message, ['status' => $code, 'body' => $data]);
+    }
+    return is_array($data) ? $data : [];
+}
+
+// A deleted account takes its devices and chats with it.
+add_action('delete_user', static function (int $user_id): void {
+    if (notifycenter_settings()['secret_key'] === '') {
+        return;
+    }
+    $id = (string) apply_filters('notifycenter_user_id', (string) $user_id, get_userdata($user_id) ?: null);
+    $res = notifycenter_request('DELETE', '/v1/users/' . rawurlencode($id) . '/devices');
+    if (is_wp_error($res)) {
+        error_log('NotifyCenter: ' . $res->get_error_message());
+    }
+});
 
 /** The userHash of a user, or '' when no signing secret is set. */
 function notifycenter_user_hash(string $user_id): string

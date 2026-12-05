@@ -36,6 +36,18 @@
     }).catch(function () { /* offline: nothing to do */ });
   }
 
+  // reportOpen counts the open in the notification's delivery report.
+  function reportOpen(data) {
+    if (!data.delivery) return Promise.resolve();
+    return fetch(SERVER + '/v1/push/opened', {
+      method: 'POST',
+      credentials: 'omit',
+      keepalive: true,
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ delivery: data.delivery })
+    }).catch(function () { /* offline: nothing to do */ });
+  }
+
   function resolve(url, base) {
     try { return new URL(url, base).href; } catch (e) { return url; }
   }
@@ -88,6 +100,6 @@
     } else {
       target = self.registration.scope;
     }
-    event.waitUntil(Promise.all([report(data, 'click'), focusOrOpen(target)]));
+    event.waitUntil(Promise.all([report(data, 'click'), reportOpen(data), focusOrOpen(target)]));
   });
 })();

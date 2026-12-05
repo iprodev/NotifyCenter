@@ -7,8 +7,9 @@ A running server also serves this reference at `/docs`, an OpenAPI 3.1 descripti
 - [Authentication](#authentication): keys, scoped API keys, signed users
 - [Errors](#errors)
 - [Client API](#client-api): inbox, events, read-all, live stream
-- [Push for clients](#push-for-clients): Web Push, FCM, Telegram
-- [Notifications](#notifications): create, send to several apps, list, get, update, archive, delete, preview
+- [Push for clients](#push-for-clients): Web Push, FCM, Telegram, opens
+- [Notifications](#notifications): create, send to several apps, list, get, update, archive, delete, preview, delivery report
+- [One user](#one-user): send to all of a user's devices, list and remove them
 - [Apps](#apps): settings, API keys
 - [Push administration](#push-administration)
 - [Overview](#overview)
@@ -53,7 +54,7 @@ Rate limits are per IP: 240 requests a minute for the client API (bursts up to 1
 
 | Status | Codes |
 |---|---|
-| 400 | `bad_json` (with unknown field names), `invalid_query`, `invalid_event`, `invalid_user`, `invalid_subscription`, `invalid_token`, `invalid_type`, `invalid_idempotency_key` |
+| 400 | `bad_json` (with unknown field names), `invalid_query`, `invalid_event`, `invalid_user`, `invalid_subscription`, `invalid_token`, `invalid_type`, `invalid_idempotency_key`, `invalid_delivery` |
 | 401 | `missing_key`, `invalid_key`, `unauthorized`, `wrong_password`, `invalid_user_hash` |
 | 403 | `forbidden`, `origin_not_allowed`, `csrf` |
 | 404 | `not_found` |
@@ -157,8 +158,9 @@ Notifications created with `"push": true` are also sent as push notifications wh
 | Web Push | Browsers, including installed web apps on iOS 16.4+ | Nothing: the server makes its VAPID key on first start. Your site serves a small service worker |
 | FCM | Android and iOS apps | The service account JSON of the app's Firebase project, set on the app's page |
 | Telegram | Anyone with Telegram | A bot token in the settings. The bot uses long polling, so the server needs no public address |
+| Webhooks | Discord, Slack, your own services | A webhook URL on the app's page. See [Webhooks](#webhooks) |
 
-Subscriptions of the app's owner (your own browser, a Telegram chat, group or channel) get every push of the app, whatever its target. Temporary failures are retried with backoff, up to six attempts over about 15 minutes. Subscriptions that the push service reports as gone are deleted, and so are ones it rejects five times.
+Every device is registered with the user ID it belongs to, so one user can have many browsers, phones and chats, and a notification aimed at that user reaches all of them. Subscriptions of the app's owner (your own browser, a Telegram chat, group or channel) get every push of the app, whatever its target. Temporary failures are retried with backoff, up to six attempts over about 15 minutes. Subscriptions that the push service reports as gone are deleted, and so are ones it rejects five times.
 
 These endpoints use the public key, like the client API, and accept `userHash`.
 
@@ -192,6 +194,14 @@ For FCM, send `"type": "fcm"` and `"token": "<registration token>"` instead of `
 
 `{ "user": "42", "userHash": "…", "locale": "fa" }` returns `201 { "url": "https://t.me/<bot>?start=<code>", "bot", "expiresAt" }`. The link works once, for 15 minutes. When the user opens it and taps **Start**, the chat is connected to that user. In the chat, `/stop` disconnects it, `/list` shows the connected apps and `/id` shows the chat ID. Without a bot the answer is `503 telegram_not_configured`.
 
+### `POST /v1/push/opened`
+
+`{ "delivery": "<token>" }` counts the open of a push message in its [delivery report](#get-v1notificationsiddeliveries) and records a click for the user. The token comes with each push: `delivery` in Web Push payloads, `nc_delivery` in FCM data. It is signed, so this endpoint needs no key and sends CORS headers for any origin. `/sdk/push-sw.js` and the Flutter client's `trackPushOpen()` call it. Returns `204`.
+
+### `GET /v1/push/open/{token}`
+
+An open link: it counts the open and forwards (`302`) to the notification's link, or with `?a=N` to the link of button `N`. Telegram buttons and webhook links use it when the server knows its public address (`NC_PUBLIC_URL`, the setting in the panel, or learned from the first admin sign-in); Telegram only when that address is HTTPS. Without one, they link straight to the target and opens are not counted.
+
 ### What a push contains
 
 A **Web Push** message is encrypted JSON (`aes128gcm`, RFC 8291) for the service worker:
@@ -201,10 +211,10 @@ A **Web Push** message is encrypted JSON (`aes128gcm`, RFC 8291) for the service
   "level": "info", "display": "toast", "dir": "rtl", "lang": "fa",
   "url": "https://…", "image": "https://…", "data": {},
   "actions": [{ "id": "track", "label": "Track", "url": "https://…" }],
-  "track": { "key": "pk_…", "user": "42", "hash": "…" } }
+  "track": { "key": "pk_…", "user": "42", "hash": "…" }, "delivery": "1a.Xk…" }
 ```
 
-`/sdk/push-sw.js` shows it and reports clicks with `track`. An **FCM** message has a `notification` with the title, body and image, and `data` with `nc_id`, `nc_app`, `nc_level`, `nc_display`, `nc_url` and `nc_data` (your data as JSON). A **Telegram** message has the title in bold, the text, and buttons for the link and the actions with web links. Text is in the subscriber's language.
+`/sdk/push-sw.js` shows it and reports clicks with `track`. An **FCM** message has a `notification` with the title, body and image, and `data` with `nc_id`, `nc_app`, `nc_level`, `nc_display`, `nc_url`, `nc_data` (your data as JSON) and `nc_delivery`. A **Telegram** message has the title in bold, the text, and buttons for the link and the actions with web links. Text is in the subscriber's language.
 
 ---
 
@@ -235,7 +245,7 @@ A **Web Push** message is encrypted JSON (`aes128gcm`, RFC 8291) for the service
 | `draft` | bool | `false` | Drafts are never delivered |
 | `push` | bool | `false` | Also send it as a push notification when it starts. See [Push for clients](#push-for-clients) |
 
-Read-only fields: `id`, `status` (`draft`, `scheduled`, `active`, `expired` or `archived`), `pushedAt`, `archivedAt`, `createdAt`, `updatedAt` and `stats` (`seen`, `read`, `clicked`, `dismissed`, counted in unique users, and `pushSent`, `pushFailed`, counted per device or chat).
+Read-only fields: `id`, `status` (`draft`, `scheduled`, `active`, `expired` or `archived`), `pushedAt`, `archivedAt`, `createdAt`, `updatedAt` and `stats` (`seen`, `read`, `clicked`, `dismissed`, counted in unique users, and `pushSent`, `pushFailed`, `pushOpened`, counted per device, chat or webhook).
 
 Unknown fields are rejected, so a typo such as `"titel"` returns `400` instead of being ignored.
 
@@ -275,9 +285,53 @@ Archived notifications stop being delivered and are deleted after the retention 
 
 Deletes the notification with its stats. Returns `204`.
 
+### `GET /v1/notifications/{id}/deliveries`
+
+The delivery report: every device, chat and webhook the notification was pushed to, what arrived, what failed and why, and what was opened.
+
+```json
+{ "notification": "01M93…", "push": true, "pushedAt": "2026-12-05T18:00:02Z",
+  "summary": { "total": 3, "delivered": 2, "failed": 1, "pending": 0, "opened": 1 },
+  "byKind": { "webpush": { "total": 2, "delivered": 1, "failed": 1, "pending": 0, "opened": 1 },
+              "fcm": { "total": 1, "delivered": 1, "failed": 0, "pending": 0, "opened": 0 } },
+  "items": [{ "id": 812, "kind": "webpush", "user": "42", "owner": false, "label": "", "platform": "web",
+              "status": "failed", "attempts": 1, "error": "push service answered 410", "createdAt": "…",
+              "deliveredAt": null, "openedAt": null }],
+  "nextCursor": "" }
+```
+
+| Query | |
+|---|---|
+| `status` | `pending`, `delivered`, `failed` or `opened` |
+| `kind` | `webpush`, `fcm`, `telegram` or `webhook` |
+| `user` | One user's deliveries |
+| `limit`, `cursor` | Up to 200 a page, default 50 |
+
+Opens are counted when the browser's service worker or the app reports them (`POST /v1/push/opened`), and when a Telegram or webhook link goes through `/v1/push/open/…`. An opened push also counts as a click of the user.
+
 ### `POST /v1/preview?locale=fa`
 
 Renders an unsaved notification body (same fields as create; `app` is optional) the way a client in that locale would receive it. The response is an inbox item.
+
+---
+
+## One user
+
+Each browser, app install and Telegram chat is registered with a user ID, so you never need a channel per user: send to the user, and it reaches every device they have.
+
+| Method | Path | Scope | |
+|---|---|---|---|
+| `POST` | `/v1/users/{user}/notifications` | publish | A notification for this user: their inbox and, unless the body says `"push": false`, every device and chat. The body is a [notification](#the-notification-object); `target.users` is set to this user. Accepts `Idempotency-Key` |
+| `GET` | `/v1/users/{user}/devices` | manage | `{ "app", "user", "items": [<subscription>] }`: the user's browsers, app installs and chats, with platform, language and last success |
+| `DELETE` | `/v1/users/{user}/devices` | manage | Removes them all, for example when the account is deleted. `{ "removed": n }` |
+
+With the admin token, add `?app=<app ID>`.
+
+```bash
+curl -X POST https://notify.example.com/v1/users/42/notifications \
+  -H "Authorization: Bearer sk_…" \
+  -d '{"title": "Your order shipped", "url": "https://shop.example/orders/1042"}'
+```
 
 ---
 
@@ -312,15 +366,30 @@ Admin token or session only.
 
 | Method | Path | |
 |---|---|---|
-| `GET` | `/v1/push/settings` | `{ "webPush": { "publicKey", "contact", "managed" }, "telegram": { "configured", "managed", "running", "bot", "error" } }` |
-| `PATCH` | `/v1/push/settings` | `{ "telegramBotToken": "123:ABC…", "webPushContact": "mailto:you@example.com" }`. The token is checked with Telegram first; `""` disconnects the bot. `409 managed` when set with `NC_TELEGRAM_BOT_TOKEN` or `NC_WEBPUSH_CONTACT` |
+| `GET` | `/v1/push/settings` | `{ "webPush": { "publicKey", "contact", "managed" }, "publicUrl": { "value", "managed" }, "telegram": { "configured", "managed", "running", "bot", "error" } }` |
+| `PATCH` | `/v1/push/settings` | `{ "telegramBotToken": "123:ABC…", "webPushContact": "mailto:you@example.com", "publicUrl": "https://notify.example.com" }`. The token is checked with Telegram first; `""` disconnects the bot. `409 managed` when set with `NC_TELEGRAM_BOT_TOKEN`, `NC_WEBPUSH_CONTACT` or `NC_PUBLIC_URL` |
 | `GET` | `/v1/apps/{id}/push` | `{ "fcm", "counts": { "webpush", "fcm", "telegram", "owner", "users", "pending" }, "subscriptions": [...] }` (latest 200) |
 | `PUT` | `/v1/apps/{id}/push/fcm` | `{ "credentials": <service account JSON, as an object or a string> }`. Checked by fetching an access token |
 | `DELETE` | `/v1/apps/{id}/push/fcm` | Removes the Firebase credentials |
 | `POST` | `/v1/apps/{id}/push/owner` | `{ "subscription": <PushSubscription>, "label" }` registers your own browser for every push of the app |
+| `POST` | `/v1/apps/{id}/push/webhooks` | Adds a [webhook](#webhooks) |
 | `POST` | `/v1/apps/{id}/push/telegram` | `{ "chatId": "-100…" or "@channel", "label" }` connects a chat, group or channel that gets every push of the app. The bot must be in it; a confirmation message is sent first |
 | `DELETE` | `/v1/apps/{id}/push/subscriptions/{sub}` | Removes a subscription |
 | `POST` | `/v1/apps/{id}/push/test` | Sends a test right away to the owner subscriptions, or to `{ "subscription": "<id>" }`. Returns `{ "results": [{ "id", "kind", "label", "result", "error" }] }` |
+
+### Webhooks
+
+`POST /v1/apps/{id}/push/webhooks` with `{ "url", "format", "label", "locale", "allNotifications", "targeted" }` posts the app's notifications to another service. A test message is sent first, and the webhook is only added when it is accepted.
+
+| `format` | Sends |
+|---|---|
+| `discord` | A Discord embed with the title, text, link, image and buttons as links, in the level's colour |
+| `slack` | Slack blocks with the title, text, image and link buttons |
+| `json` | `{ "event": "notification", "id", "app", "appName", "display", "level", "title", "text", "html", "locale", "dir", "url", "imageUrl", "buttons", "data", "targetUsers", "startsAt", "delivery" }`. A `ping` event is sent when it is added |
+
+`format` is detected from Discord and Slack URLs when left out. By default a webhook gets the notifications sent as push that are for everyone; `allNotifications` adds the ones without push (from when the webhook was added), and `targeted` adds the ones for specific users. `locale` picks the translation.
+
+JSON requests carry `X-NotifyCenter-Event`, `X-NotifyCenter-Delivery`, `X-NotifyCenter-Timestamp` and `X-NotifyCenter-Signature: sha256=<hex>`, the HMAC-SHA256 of `<timestamp>.<body>` with the secret returned once when the webhook is added (`whsec_…`). Check it, and reject old timestamps. A `2xx` answer counts as delivered; `410` (and `404` for Discord and Slack) removes the webhook; `429`, `408` and `5xx` are retried. Webhooks appear in the app's subscriptions with `kind: "webhook"`; remove one like any subscription.
 
 ## Overview
 

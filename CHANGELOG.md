@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.0 — 2026-12-05
+
+### Delivery reports
+- Every push is kept in a delivery log: which device, chat or webhook, its user, whether it was delivered, failed (with the error) or is waiting, and when it was opened.
+- `GET /v1/notifications/{id}/deliveries` reports totals and per channel, and lists deliveries with filters. The admin panel shows it on each pushed notification.
+- Opens are counted from the service worker and the Flutter client (`POST /v1/push/opened` with the signed delivery token), and from Telegram and webhook links that go through `/v1/push/open/…`. Stats have `pushOpened`, and an open counts as the user's click.
+- The server's public address for those links comes from `NC_PUBLIC_URL`, the settings, or the first admin sign-in.
+
+### Webhooks
+- Apps can post notifications to Discord, Slack or a JSON endpoint signed with HMAC-SHA256. Each webhook can also take notifications without push and ones for specific users, in a chosen language. Webhooks share the push queue, retries and reports.
+
+### One user
+- `POST /v1/users/{user}/notifications` sends to one user's inbox and every device and chat they registered. `GET` and `DELETE /v1/users/{user}/devices` list and remove their devices.
+- The admin panel finds a user's devices and opens the composer for them.
+
+### Client libraries
+- PHP: `sendToUser()`, `devices()`, `deleteDevices()`, `deliveries()`. Go: `SendToUser`, `Devices`, `DeleteDevices`, `Deliveries`. Flutter 1.2.0: `trackPushOpen()`. WordPress: `notifycenter_send_to_user()`, and deleted accounts lose their devices. The service worker reports opens.
+
 ## 1.1.0 — 2026-12-05
 
 ### Push notifications

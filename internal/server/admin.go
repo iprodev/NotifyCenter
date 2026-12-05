@@ -195,6 +195,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setSessionCookie(w, r, token, expires)
 	s.log.Info("admin signed in", "ip", ip)
+	// Learn the public address for open links the first time.
+	if s.cfg.PublicURL == "" {
+		if u, _ := s.store.GetMeta(r.Context(), metaPublicURL); u == "" {
+			_ = s.store.SetMeta(r.Context(), metaPublicURL, s.baseURL(r))
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "expiresAt": expires.UTC()})
 }
 

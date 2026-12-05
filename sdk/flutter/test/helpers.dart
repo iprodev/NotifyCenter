@@ -66,6 +66,8 @@ class FakeServer {
         }, 200);
       case '/v1/push/subscriptions':
         return _json({'id': 'sub_1', 'type': 'fcm', 'fcmConfigured': true}, 201);
+      case '/v1/push/opened':
+        return http.Response('', 204);
       case '/v1/push/unsubscribe':
         return _json({'removed': true}, 200);
       case '/v1/push/telegram/link':

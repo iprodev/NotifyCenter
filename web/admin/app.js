@@ -726,6 +726,7 @@ async function viewCompose(parts, query) {
   } else {
     f = blankForm(query.get('app') || (apps.length === 1 ? apps[0].id : store.get('nc-admin-last-app', '')));
     if (!apps.some((a) => a.id === f.app)) f.app = apps.length === 1 ? apps[0].id : '';
+    if (query.get('user')) { f.audience = 'users'; f.users = query.get('user'); f.push = true; }
   }
   setTop({ title: editId ? t('editNotification') : t('newNotification'), back: editId ? 'n/' + editId : 'notifications', nav: 'notifications' });
 
@@ -1049,6 +1050,7 @@ async function viewDetail(parts) {
         statBox(t('read'), s.read, 'check', s.seen),
         statBox(t('clicked'), s.clicked, 'click', s.seen),
         statBox(t('dismissed'), s.dismissed, 'x', s.seen)),
+      n.push || n.pushedAt ? deliveryCard(n) : null,
       h('div', { class: 'card pad' },
         h('dl', { class: 'kv' },
           h('dt', { text: t('id') }), h('dd', null, h('code', { class: 'ltr', text: n.id }), ' ', copyBtn(n.id)),
@@ -1064,6 +1066,82 @@ async function viewDetail(parts) {
             ? t('pushStat', { sent: num(s.pushSent || 0), failed: num(s.pushFailed || 0) }) : t('pushWaiting') }),
           Object.keys(n.translations).length ? [h('dt', { text: t('translations') }), h('dd', { dir: 'ltr', style: 'text-align:start', text: Object.keys(n.translations).join(', ') })] : null))),
     h('div', { class: 'preview-col' }, preview.node));
+}
+
+const KIND_LABEL = { webpush: 'Web Push', fcm: 'FCM', telegram: 'Telegram', webhook: 'Webhook' };
+
+function deliveryRow(d) {
+  const st = d.openedAt ? 'stOpened' : d.status === 'delivered' ? 'stDelivered' : d.status === 'failed' ? 'stFailed' : 'stPending';
+  const cls = d.openedAt || d.status === 'delivered' ? 'st-active' : d.status === 'failed' ? 'st-expired' : 'st-scheduled';
+  return h('div', { class: 'list-item static' },
+    h('div', { class: 'grow' },
+      h('div', { class: 'ttl', dir: 'auto', text: d.owner ? (d.label || t('you')) : t('userN', { u: d.user || '—' }) }),
+      h('div', { class: 'meta' },
+        h('span', { class: 'badge plain', text: KIND_LABEL[d.kind] || d.kind }),
+        h('span', { class: 'badge ' + cls, text: t(st) }),
+        d.platform ? h('span', { class: 'm ltr', text: d.platform }) : null,
+        h('span', { class: 'm', text: relTime(d.openedAt || d.deliveredAt || d.createdAt) })),
+      d.error && d.status !== 'delivered' ? h('div', { class: 'hint ltr', style: 'text-align:start;overflow-wrap:anywhere;margin-top:4px', text: d.error }) : null));
+}
+
+/** Delivery report of a pushed notification. */
+function deliveryCard(n) {
+  const body = h('div', { class: 'card-body' }, loading());
+  const path = `/v1/notifications/${encodeURIComponent(n.id)}/deliveries`;
+  const load = async () => {
+    let rep;
+    try { rep = await api('GET', path + '?limit=20'); } catch (err) { clear(body).appendChild(errorBox(err, load)); return; }
+    const s = rep.summary;
+    clear(body);
+    if (!s.total) { body.appendChild(h('div', { class: 'hint', text: n.pushedAt ? t('noDeliveries') : t('pushWaiting') })); return; }
+    const pct = s.delivered ? Math.round((s.opened / s.delivered) * 100) : 0;
+    const cell = (v, cls) => h('td', { class: 'num' + (cls ? ' ' + cls : ''), text: num(v) });
+    const kinds = Object.keys(rep.byKind).sort();
+    append(body, [
+      h('div', { class: 'chips', style: 'margin-bottom:12px' },
+        h('span', { class: 'badge plain', text: `${t('dTotal')} ${num(s.total)}` }),
+        h('span', { class: 'badge st-active', text: `${t('dDelivered')} ${num(s.delivered)}` }),
+        s.failed ? h('span', { class: 'badge st-expired', text: `${t('dFailed')} ${num(s.failed)}` }) : null,
+        s.pending ? h('span', { class: 'badge st-scheduled', text: `${t('dPending')} ${num(s.pending)}` }) : null,
+        h('span', { class: 'badge plain', text: `${t('dOpened')} ${num(s.opened)} (${num(pct)}%)` })),
+      h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
+        h('thead', null, h('tr', null, [t('channel'), t('dTotal'), t('dDelivered'), t('dFailed'), t('dPending'), t('dOpened')].map((x) => h('th', { text: x })))),
+        h('tbody', null, kinds.map((k) => {
+          const c = rep.byKind[k];
+          return h('tr', null, h('td', { text: KIND_LABEL[k] || k }), cell(c.total), cell(c.delivered), cell(c.failed, c.failed ? 'bad' : ''), cell(c.pending), cell(c.opened));
+        })))),
+    ]);
+    const listBox = h('div', { class: 'list flush' });
+    let next = '';
+    let status = s.failed ? 'failed' : '';
+    const more = h('button', { type: 'button', class: 'btn sm', hidden: true, onclick: () => page(false) }, t('loadMore'));
+    const page = async (reset) => {
+      const q = new URLSearchParams({ limit: '30' });
+      if (status) q.set('status', status);
+      if (!reset && next) q.set('cursor', next);
+      try {
+        const res = await api('GET', path + '?' + q);
+        if (reset) clear(listBox);
+        res.items.forEach((d) => listBox.appendChild(deliveryRow(d)));
+        next = res.nextCursor;
+        more.hidden = !next;
+      } catch (err) { showError(err); }
+    };
+    const tabs = h('div', { class: 'chips', style: 'margin-top:16px' }, [['failed', t('failures')], ['', t('allDeliveries')], ['opened', t('stOpened')]].map(([k, label]) =>
+      h('button', { type: 'button', class: 'chip' + (status === k ? ' on' : ''), onclick: (e) => {
+        status = k;
+        tabs.querySelectorAll('.chip').forEach((c) => c.classList.remove('on'));
+        e.currentTarget.classList.add('on');
+        page(true);
+      } }, label)));
+    append(body, [tabs, listBox, h('div', { style: 'margin-top:10px' }, more)]);
+    page(true);
+  };
+  load();
+  return h('div', { class: 'card' },
+    h('div', { class: 'card-head' }, icon('ring', 18), h('h2', { text: t('delivery') }),
+      h('button', { type: 'button', class: 'icon-btn', title: t('retry'), 'aria-label': t('retry'), onclick: load }, icon('refresh', 16))),
+    body);
 }
 
 // ---------------------------------------------------------------------------
@@ -1343,8 +1421,8 @@ function deviceLabel() {
   return os ? `${browser} · ${os}` : browser;
 }
 
-const KIND_ICON = { webpush: 'globe', fcm: 'phone', telegram: 'send' };
-const KIND_NAME = { webpush: 'Web Push', fcm: 'FCM', telegram: 'Telegram' };
+const KIND_ICON = { webpush: 'globe', fcm: 'phone', telegram: 'send', webhook: 'link' };
+const KIND_NAME = KIND_LABEL;
 
 function pushCard(app) {
   const appPath = `/v1/apps/${encodeURIComponent(app.id)}`;
@@ -1374,13 +1452,15 @@ function pushCard(app) {
       h('div', { class: 'meta' },
         h('span', { class: 'badge plain', text: KIND_NAME[sub.kind] || sub.kind }),
         sub.platform ? h('span', { class: 'm ltr', text: sub.platform }) : null,
+        sub.allNotifications ? h('span', { class: 'm', text: t('everyone') }) : null,
         sub.locale ? h('span', { class: 'm ltr', text: sub.locale }) : null,
         sub.failures ? h('span', { class: 'badge st-expired', title: sub.lastError, text: t('failuresN', { n: num(sub.failures) }) }) : null)),
     h('button', { type: 'button', class: 'icon-btn', title: t('remove'), 'aria-label': t('remove'), onclick: () => removeSub(sub) }, icon('trash', 16)));
 
   const draw = async () => {
     const c = info.counts;
-    const owners = info.subscriptions.filter((x) => x.owner);
+    const owners = info.subscriptions.filter((x) => x.owner && x.kind !== 'webhook');
+    const hooks = info.subscriptions.filter((x) => x.kind === 'webhook');
     const users = info.subscriptions.filter((x) => !x.owner);
     const bot = settings.telegram.bot;
 
@@ -1478,12 +1558,74 @@ function pushCard(app) {
       h('div', { style: 'margin-top:10px;display:flex;justify-content:flex-end' }, h('button', { type: 'submit', class: 'btn primary sm' }, t('fcmConnect'))));
     }
 
+    // Webhooks.
+    const hookUrl = h('input', { class: 'input mono', dir: 'ltr', type: 'url', inputmode: 'url', autocapitalize: 'off', spellcheck: 'false', placeholder: 'https://discord.com/api/webhooks/…' });
+    const hookFormat = h('select', { class: 'select' }, [['', t('formatAuto')], ['discord', 'Discord'], ['slack', 'Slack'], ['json', 'JSON']].map(([v, l]) => h('option', { value: v, text: l })));
+    const hookLabel = h('input', { class: 'input', dir: 'auto', maxlength: 80, placeholder: t('label') });
+    const hookLocale = h('input', { class: 'input mono', dir: 'ltr', maxlength: 20, placeholder: 'fa', autocapitalize: 'off' });
+    const hookAll = h('input', { type: 'checkbox' });
+    const hookTargeted = h('input', { type: 'checkbox' });
+    const hookErr = h('div', { class: 'err-text', hidden: true });
+    const hookForm = h('form', { onsubmit: async (e) => {
+      e.preventDefault();
+      hookErr.hidden = true;
+      const btn = e.currentTarget.querySelector('[type=submit]');
+      btn.disabled = true;
+      try {
+        const res = await api('POST', appPath + '/push/webhooks', { url: hookUrl.value.trim(), format: hookFormat.value, label: hookLabel.value.trim(),
+          locale: hookLocale.value.trim(), allNotifications: hookAll.checked, targeted: hookTargeted.checked });
+        snack(t('webhookAdded'));
+        if (res.secret) {
+          await dialog(() => ({ title: t('webhookSecretTitle'), text: t('webhookSecretText'),
+            body: h('div', { class: 'keybox' }, h('code', { text: res.secret }), copyBtn(res.secret)), actions: [{ label: t('done'), cls: 'primary', value: true }] }));
+        }
+        load();
+      } catch (ex) { hookErr.textContent = fieldErrors(ex); hookErr.hidden = false; btn.disabled = false; }
+    } },
+    h('div', { class: 'field' }, h('label', { class: 'label', text: t('webhookUrl') }), hookUrl),
+    h('div', { class: 'row stack-sm' },
+      h('div', { class: 'field' }, h('label', { class: 'label', text: t('webhookFormat') }), hookFormat),
+      h('div', { class: 'field' }, h('label', { class: 'label', text: t('webhookLocale') }), hookLocale)),
+    h('div', { class: 'field' }, h('label', { class: 'label', text: t('label') }), hookLabel),
+    h('label', { class: 'check', style: 'margin-top:10px' }, hookAll, h('span', { text: t('webhookAll') })),
+    h('label', { class: 'check', style: 'margin-top:6px' }, hookTargeted, h('span', { text: t('webhookTargeted') })),
+    hookErr,
+    h('div', { style: 'margin-top:10px;display:flex;justify-content:flex-end' }, h('button', { type: 'submit', class: 'btn sm' }, icon('plus', 14), t('addWebhook'))));
+
+    // One user.
+    const userInput = h('input', { class: 'input mono', dir: 'ltr', autocapitalize: 'off', spellcheck: 'false', placeholder: t('userIdPlaceholder') });
+    const userOut = h('div');
+    const findUser = async (e) => {
+      if (e) e.preventDefault();
+      const user = userInput.value.trim();
+      if (!user) return;
+      clear(userOut).appendChild(loading());
+      try {
+        const res = await api('GET', `/v1/users/${encodeURIComponent(user)}/devices?app=${encodeURIComponent(app.id)}`);
+        clear(userOut);
+        append(userOut, [
+          res.items.length ? h('div', { class: 'list flush' }, res.items.map(subRow)) : h('div', { class: 'hint', style: 'margin-top:8px', text: t('noDevices') }),
+          h('div', { class: 'actions-row', style: 'margin-top:10px' },
+            h('a', { class: 'btn sm primary', href: `#/compose?app=${encodeURIComponent(app.id)}&user=${encodeURIComponent(user)}` }, icon('send', 14), t('sendToUser')),
+            res.items.length ? h('button', { type: 'button', class: 'btn sm danger', onclick: async () => {
+              if (!(await confirmDialog({ title: t('removeAllDevices'), text: t('removeAllConfirm'), confirm: t('remove'), danger: true }))) return;
+              try {
+                const r = await api('DELETE', `/v1/users/${encodeURIComponent(user)}/devices?app=${encodeURIComponent(app.id)}`);
+                snack(t('devicesRemoved', { n: num(r.removed) }));
+                load();
+              } catch (err) { showError(err); }
+            } }, icon('trash', 14), t('removeAllDevices')) : null),
+        ]);
+      } catch (err) { clear(userOut); showError(err); }
+    };
+
     clear(body);
     append(body, [
       h('div', { class: 'chips' },
         h('span', { class: 'badge plain' }, icon('globe', 13), ` Web Push ${num(c.webpush)}`),
         h('span', { class: 'badge plain' }, icon('phone', 13), ` FCM ${num(c.fcm)}`),
         h('span', { class: 'badge plain' }, icon('send', 13), ` Telegram ${num(c.telegram)}`),
+        c.webhook ? h('span', { class: 'badge plain' }, icon('link', 13), ` Webhook ${num(c.webhook)}`) : null,
         c.pending ? h('span', { class: 'badge st-scheduled', text: `${num(c.pending)} ${t('pending')}` }) : null),
       h('h3', { class: 'sub-h', text: t('ownerDevices') }),
       h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('ownerDevicesHint') }),
@@ -1491,8 +1633,16 @@ function pushCard(app) {
       h('div', { class: 'field' }, h('span', { class: 'label' }, icon('send', 15), t('telegramChat')), tgBox),
       owners.length ? h('div', { class: 'list flush' }, owners.map(subRow)) : null,
       h('div', { style: 'margin-top:10px' }, h('button', { type: 'button', class: 'btn sm', onclick: test }, icon('send', 15), t('sendTest')), testOut),
+      h('h3', { class: 'sub-h' }, icon('link', 16), t('webhooks')),
+      h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('webhooksHint') }),
+      hooks.length ? h('div', { class: 'list flush', style: 'margin-bottom:12px' }, hooks.map(subRow)) : null,
+      h('details', { class: 'more', open: hooks.length ? null : true }, h('summary', null, icon('chevron', 16), t('addWebhook')), h('div', null, hookForm)),
       h('h3', { class: 'sub-h' }, icon('phone', 16), t('fcmTitle')),
       fcmBox,
+      h('h3', { class: 'sub-h' }, icon('users', 16), t('findUser')),
+      h('div', { class: 'hint', style: 'margin-bottom:8px', text: t('findUserHint') }),
+      h('form', { class: 'row stack-sm', onsubmit: findUser }, userInput, h('button', { type: 'submit', class: 'btn sm' }, icon('search', 14), t('find'))),
+      userOut,
       h('details', { class: 'more' },
         h('summary', null, icon('chevron', 16), `${t('subscribers')} (${num(c.users)})`),
         h('div', null, users.length ? h('div', { class: 'list flush' }, users.map(subRow)) : h('div', { class: 'hint', text: t('noSubscribers') }))),
@@ -1602,6 +1752,7 @@ async function viewApp(id) {
 function pushSettingsCards() {
   const tgBody = h('div', { class: 'card-body' }, loading());
   const wpBody = h('div', { class: 'card-body' }, loading());
+  const urlBody = h('div', { class: 'card-body' }, loading());
   const save = async (patch, errEl, btn) => {
     errEl.hidden = true;
     if (btn) btn.disabled = true;
@@ -1609,6 +1760,16 @@ function pushSettingsCards() {
     catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; if (btn) btn.disabled = false; }
   };
   const draw = (st) => {
+    const pu = st.publicUrl || { value: '', managed: false };
+    const puErr = h('div', { class: 'err-text', hidden: true });
+    const puInput = h('input', { class: 'input mono', dir: 'ltr', type: 'url', value: pu.value, disabled: pu.managed, placeholder: 'https://notify.example.com', autocapitalize: 'off' });
+    clear(urlBody);
+    append(urlBody, [
+      h('form', { onsubmit: (e) => { e.preventDefault(); save({ publicUrl: puInput.value.trim() }, puErr, e.currentTarget.querySelector('[type=submit]')); } },
+        h('div', { class: 'field' }, puInput, h('div', { class: 'hint', text: pu.managed ? t('managedBy', { v: 'NC_PUBLIC_URL' }) : t('publicUrlHint') })),
+        puErr,
+        pu.managed ? null : h('div', { style: 'margin-top:12px;display:flex;justify-content:flex-end' }, h('button', { type: 'submit', class: 'btn primary' }, t('save')))),
+    ]);
     const tg = st.telegram;
     const status = tg.bot
       ? h('div', { style: 'display:flex;gap:6px;align-items:center' }, icon('check', 16), t('botConnected', { bot: tg.bot }), ' ',
@@ -1644,10 +1805,11 @@ function pushSettingsCards() {
   };
   const load = async () => {
     try { draw(await api('GET', '/v1/push/settings')); }
-    catch (err) { clear(tgBody).appendChild(errorBox(err, load)); clear(wpBody); }
+    catch (err) { clear(tgBody).appendChild(errorBox(err, load)); clear(wpBody); clear(urlBody); }
   };
   load();
   return [
+    h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('globe', 18), h('h2', { text: t('publicUrl') })), urlBody),
     h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('send', 18), h('h2', { text: t('telegramBot') })), tgBody),
     h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('ring', 18), h('h2', { text: t('webPushTitle') })), wpBody),
   ];

@@ -2,10 +2,17 @@ package server
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +29,8 @@ const (
 	metaVAPID           = "vapid_private"
 	metaWebPushContact  = "webpush_contact"
 	metaTelegramToken   = "telegram_bot_token"
+	metaOpenKey         = "push_open_key"
+	metaPublicURL       = "public_url"
 	defaultPushContact  = "https://github.com/iprodev/NotifyCenter"
 	maxPushAttempts     = 6
 	maxPushFailures     = 5
@@ -36,6 +45,8 @@ type pushState struct {
 	longPoll    *http.Client // Telegram getUpdates
 	vapid       *push.VAPID
 	fcm         *push.FCM
+	hooks       *push.Webhooks
+	openKey     []byte // signs the delivery tokens in open links
 	hosts       []string
 	telegramAPI string
 
@@ -62,9 +73,22 @@ func (s *Server) initPush(ctx context.Context) error {
 	p.http = &http.Client{Timeout: 20 * time.Second}
 	p.longPoll = &http.Client{Timeout: telegramPollTimeout + 25*time.Second}
 	p.fcm = &push.FCM{Client: p.http}
+	p.hooks = &push.Webhooks{Client: p.http}
 	p.hosts = append(slices.Clone(push.DefaultPushHosts), s.cfg.PushHosts...)
 	p.saCache = map[string]cachedSA{}
 	p.logSeen = map[string]time.Time{}
+
+	key, err := s.store.GetMeta(ctx, metaOpenKey)
+	if err != nil {
+		return err
+	}
+	if p.openKey, _ = hex.DecodeString(key); len(p.openKey) < 32 {
+		p.openKey = make([]byte, 32)
+		rand.Read(p.openKey)
+		if err := s.store.SetMeta(ctx, metaOpenKey, hex.EncodeToString(p.openKey)); err != nil {
+			return err
+		}
+	}
 
 	stored, err := s.store.GetMeta(ctx, metaVAPID)
 	if err != nil {
@@ -142,6 +166,66 @@ func (s *Server) serviceAccount(ctx context.Context, app string) (*push.ServiceA
 	}
 	s.push.saCache[app] = cachedSA{raw: raw, sa: sa}
 	return sa, nil
+}
+
+// ---------------------------------------------------------------------------
+// Delivery tokens and open links
+
+// deliveryToken identifies one delivery in open links and reports. It is
+// signed, so it cannot be guessed or changed.
+func (s *Server) deliveryToken(id int64) string {
+	if id <= 0 {
+		return ""
+	}
+	n := strconv.FormatInt(id, 36)
+	m := hmac.New(sha256.New, s.push.openKey)
+	m.Write([]byte("delivery:" + n))
+	return n + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:12])
+}
+
+func (s *Server) parseDeliveryToken(tok string) (int64, bool) {
+	n, _, ok := strings.Cut(tok, ".")
+	if !ok || len(tok) > 64 {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(n, 36, 64)
+	if err != nil || id <= 0 || !hmac.Equal([]byte(s.deliveryToken(id)), []byte(tok)) {
+		return 0, false
+	}
+	return id, true
+}
+
+// publicURL is the address people reach this server at, used in open
+// links. It comes from NC_PUBLIC_URL, the push settings, or the address of
+// the first admin sign-in.
+func (s *Server) publicURL(ctx context.Context) string {
+	if s.cfg.PublicURL != "" {
+		return s.cfg.PublicURL
+	}
+	u, _ := s.store.GetMeta(ctx, metaPublicURL)
+	return u
+}
+
+// openLink returns a link that records the open of a delivery and then
+// goes to the notification's link (action -1) or a button's link. It is
+// empty when the server's public address is unknown or not usable for
+// the channel.
+func (s *Server) openLink(ctx context.Context, delivery int64, action int, httpsOnly bool) string {
+	base := s.publicURL(ctx)
+	if base == "" || delivery <= 0 {
+		return ""
+	}
+	if httpsOnly {
+		u, err := url.Parse(base)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" {
+			return ""
+		}
+	}
+	link := strings.TrimRight(base, "/") + "/v1/push/open/" + s.deliveryToken(delivery)
+	if action >= 0 {
+		link += "?a=" + strconv.Itoa(action)
+	}
+	return link
 }
 
 // ---------------------------------------------------------------------------
@@ -234,10 +318,17 @@ func (s *Server) enqueuePush(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		var targets []string
+		var targets []store.Subscription
 		for _, sub := range subs {
+			if sub.Kind == store.KindWebhook {
+				if !webhookWants(n, sub) {
+					continue
+				}
+			} else if !n.Push {
+				continue
+			}
 			if pushTargets(app, n, sub) {
-				targets = append(targets, sub.ID)
+				targets = append(targets, sub)
 			}
 		}
 		if err := s.store.EnqueuePush(ctx, n.ID, targets); err != nil {
@@ -248,6 +339,21 @@ func (s *Server) enqueuePush(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// webhookWants reports whether a webhook takes a notification: pushed
+// ones, or every one that started after it was added when it takes all,
+// and ones aimed at specific users only when it asked for them.
+func webhookWants(n model.Notification, sub store.Subscription) bool {
+	if !n.Push && !(sub.AllNotifications && !sub.CreatedAt.After(n.StartsAt)) {
+		return false
+	}
+	if len(n.Target.Users) > 0 {
+		var cfg push.WebhookConfig
+		_ = json.Unmarshal([]byte(sub.Keys), &cfg)
+		return cfg.Targeted
+	}
+	return true
 }
 
 // pushTargets reports whether a subscription should receive a notification.
@@ -274,8 +380,11 @@ func pushTargets(app model.App, n model.Notification, sub store.Subscription) bo
 
 func (s *Server) deliver(ctx context.Context, job store.PushJob, apps *appCache) {
 	n, err := s.store.GetNotification(ctx, job.NotificationID)
-	if errors.Is(err, store.ErrNotFound) || (err == nil && !n.LiveAt(s.store.Now())) {
-		_ = s.store.DropJob(ctx, job.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return // deleted together with its deliveries
+	}
+	if err == nil && !n.LiveAt(s.store.Now()) {
+		_ = s.store.DropJob(ctx, job, "the notification ended before it could be sent")
 		return
 	}
 	if err != nil {
@@ -284,7 +393,7 @@ func (s *Server) deliver(ctx context.Context, job store.PushJob, apps *appCache)
 	}
 	sub, err := s.store.GetSubscription(ctx, job.SubscriptionID)
 	if errors.Is(err, store.ErrNotFound) {
-		_ = s.store.DropJob(ctx, job.ID)
+		_ = s.store.DropJob(ctx, job, "the device, chat or webhook was removed")
 		return
 	}
 	if err != nil {
@@ -296,7 +405,7 @@ func (s *Server) deliver(ctx context.Context, job store.PushJob, apps *appCache)
 		s.warnOnce("deliver", "push delivery", "error", err)
 		return
 	}
-	o := s.sendPush(ctx, app, n, sub)
+	o := s.sendPush(ctx, app, n, sub, job.ID)
 	s.record(ctx, job, sub, o)
 }
 
@@ -311,7 +420,7 @@ func (s *Server) record(ctx context.Context, job store.PushJob, sub store.Subscr
 		err = s.store.JobDelivered(ctx, job)
 	case push.Gone:
 		s.log.Info("push subscription is gone; removed", "subscription", sub.ID, "kind", sub.Kind, "reason", errText)
-		err = s.store.JobGone(ctx, job)
+		err = s.store.JobGone(ctx, job, errText)
 	case push.Retry:
 		if o.MigrateTo != "" {
 			if err := s.store.MoveChat(ctx, sub.Address, o.MigrateTo); err != nil {
@@ -346,8 +455,9 @@ func (s *Server) record(ctx context.Context, job store.PushJob, sub store.Subscr
 	}
 }
 
-// sendPush delivers one notification to one subscription.
-func (s *Server) sendPush(ctx context.Context, app model.App, n model.Notification, sub store.Subscription) push.Outcome {
+// sendPush delivers one notification to one subscription. delivery is the
+// ID of the delivery, used in open links; 0 for tests.
+func (s *Server) sendPush(ctx context.Context, app model.App, n model.Notification, sub store.Subscription, delivery int64) push.Outcome {
 	item := inbox.ToItem(n, model.UserState{}, sub.Locale)
 	ttl := 28 * 24 * time.Hour
 	if n.EndsAt != nil {
@@ -363,7 +473,7 @@ func (s *Server) sendPush(ctx context.Context, app model.App, n model.Notificati
 			return push.Outcome{Result: push.Gone, Err: errors.New("stored keys are unreadable")}
 		}
 		p := &push.WebPusher{Client: s.push.http, VAPID: s.push.vapid, Subject: s.webPushContact(ctx), Now: s.store.Now}
-		return p.Send(ctx, ws, webPushPayload(app, n, item, sub), ttl, urgent)
+		return p.Send(ctx, ws, webPushPayload(app, n, item, sub, s.deliveryToken(delivery)), ttl, urgent)
 
 	case store.KindFCM:
 		sa, err := s.serviceAccount(ctx, app.ID)
@@ -378,6 +488,9 @@ func (s *Server) sendPush(ctx context.Context, app model.App, n model.Notificati
 			"nc_url":     item.URL,
 			"nc_data":    string(n.Data),
 		}
+		if tok := s.deliveryToken(delivery); tok != "" {
+			data["nc_delivery"] = tok
+		}
 		return s.push.fcm.Send(ctx, sa, push.FCMMessage{
 			Token: sub.Address, Title: push.Truncate(item.Title, 200), Body: push.Truncate(item.Text, 1000),
 			ImageURL: item.ImageURL, Data: data, Urgent: urgent, TTL: ttl,
@@ -388,17 +501,32 @@ func (s *Server) sendPush(ctx context.Context, app model.App, n model.Notificati
 		if token == "" {
 			return push.Outcome{Result: push.ConfigError, Err: errors.New("no Telegram bot is set up")}
 		}
+		// Links go through this server when it has a public HTTPS address,
+		// so opens are counted.
+		link := func(u string, action int) string {
+			if l := s.openLink(ctx, delivery, action, true); l != "" {
+				return l
+			}
+			return u
+		}
 		var buttons []push.TelegramButton
 		if isWebURL(item.URL) {
-			buttons = append(buttons, push.TelegramButton{Text: openLabel(sub.Locale), URL: item.URL})
+			buttons = append(buttons, push.TelegramButton{Text: openLabel(sub.Locale), URL: link(item.URL, -1)})
 		}
-		for _, a := range item.Actions {
+		for i, a := range item.Actions {
 			if isWebURL(a.URL) && a.URL != item.URL {
-				buttons = append(buttons, push.TelegramButton{Text: push.Truncate(a.Label, 60), URL: a.URL})
+				buttons = append(buttons, push.TelegramButton{Text: push.Truncate(a.Label, 60), URL: link(a.URL, i)})
 			}
 		}
 		text := push.TelegramText(n.Level, item.Title, item.Text, app.Name)
 		return s.telegram(token, false).SendMessage(ctx, sub.Address, text, buttons)
+
+	case store.KindWebhook:
+		var cfg push.WebhookConfig
+		if err := json.Unmarshal([]byte(sub.Keys), &cfg); err != nil {
+			return push.Outcome{Result: push.Gone, Err: errors.New("stored webhook settings are unreadable")}
+		}
+		return s.push.hooks.Send(ctx, sub.Address, cfg, s.webhookMessage(ctx, app, n, item, delivery))
 	}
 	return push.Outcome{Result: push.Gone, Err: errors.New("unknown subscription kind")}
 }
@@ -425,9 +553,36 @@ func openLabel(locale string) string {
 	return "Open"
 }
 
+// webhookMessage builds what a webhook receives. Links go through this
+// server when its address is known, so opens are counted.
+func (s *Server) webhookMessage(ctx context.Context, app model.App, n model.Notification, item inbox.Item, delivery int64) push.WebhookMessage {
+	link := func(u string, action int) string {
+		if isWebURL(u) {
+			if l := s.openLink(ctx, delivery, action, false); l != "" {
+				return l
+			}
+		}
+		return u
+	}
+	m := push.WebhookMessage{
+		Event: "notification", ID: n.ID, App: app.ID, AppName: app.Name, Display: n.Display, Level: n.Level,
+		Title: item.Title, Text: item.Text, HTML: item.HTML, Locale: item.Locale, Dir: item.Dir,
+		URL: link(item.URL, -1), ImageURL: item.ImageURL, TargetUsers: n.Target.Users, StartsAt: &n.StartsAt,
+		DeliveryID: s.deliveryToken(delivery),
+	}
+	if len(n.Data) > 2 {
+		m.Data = n.Data
+	}
+	for i, a := range item.Actions {
+		m.Buttons = append(m.Buttons, push.WebhookButton{Label: a.Label, URL: link(a.URL, i)})
+	}
+	return m
+}
+
 // webPushPayload builds the JSON a service worker receives. It includes
-// what the worker needs to report clicks for the user.
-func webPushPayload(app model.App, n model.Notification, item inbox.Item, sub store.Subscription) []byte {
+// what the worker needs to report clicks for the user, and the delivery
+// token to report the open.
+func webPushPayload(app model.App, n model.Notification, item inbox.Item, sub store.Subscription, token string) []byte {
 	p := map[string]any{
 		"nc":      1,
 		"id":      n.ID,
@@ -462,6 +617,9 @@ func webPushPayload(app model.App, n model.Notification, item inbox.Item, sub st
 	}
 	if sub.Owner {
 		p["owner"] = true
+	}
+	if token != "" {
+		p["delivery"] = token
 	}
 	if !sub.Owner && sub.User != "" {
 		track := map[string]string{"key": app.PublicKey, "user": sub.User}

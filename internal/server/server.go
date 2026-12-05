@@ -82,6 +82,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/push/subscriptions", s.client(s.handlePushSubscribe))
 	mux.Handle("POST /v1/push/unsubscribe", s.client(s.handlePushUnsubscribe))
 	mux.Handle("POST /v1/push/telegram/link", s.client(s.handleTelegramLink))
+	mux.HandleFunc("GET /v1/push/open/{token}", s.handlePushOpen)
+	mux.HandleFunc("POST /v1/push/opened", s.handlePushOpened)
+	mux.HandleFunc("OPTIONS /v1/push/opened", handlePreflight)
 	for _, p := range []string{"/v1/inbox", "/v1/inbox/events", "/v1/inbox/read-all", "/v1/stream",
 		"/v1/push/config", "/v1/push/subscriptions", "/v1/push/unsubscribe", "/v1/push/telegram/link"} {
 		mux.HandleFunc("OPTIONS "+p, s.handlePreflight)
@@ -97,6 +100,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/notifications/{id}/archive", s.manage(model.ScopeManage, s.handleArchive(true)))
 	mux.Handle("POST /v1/notifications/{id}/unarchive", s.manage(model.ScopeManage, s.handleArchive(false)))
 	mux.Handle("POST /v1/preview", s.manage(model.ScopePublish, s.handlePreview))
+	mux.Handle("GET /v1/notifications/{id}/deliveries", s.manage(model.ScopeManage, s.handleDeliveries))
+
+	// One user: their devices, and notifications to all of them.
+	mux.Handle("GET /v1/users/{user}/devices", s.manage(model.ScopeManage, s.handleUserDevices))
+	mux.Handle("DELETE /v1/users/{user}/devices", s.manage(model.ScopeManage, s.handleDeleteUserDevices))
+	mux.Handle("POST /v1/users/{user}/notifications", s.manage(model.ScopePublish, s.handleNotifyUser))
 
 	// Admin API: admin token or admin session only.
 	mux.Handle("GET /v1/apps", s.admin(s.handleListApps))
@@ -120,6 +129,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /v1/apps/{id}/push/fcm", s.admin(s.handleDeleteFCM))
 	mux.Handle("POST /v1/apps/{id}/push/telegram", s.admin(s.handleOwnerTelegram))
 	mux.Handle("POST /v1/apps/{id}/push/owner", s.admin(s.handleOwnerWebPush))
+	mux.Handle("POST /v1/apps/{id}/push/webhooks", s.admin(s.handleCreateWebhook))
 	mux.Handle("DELETE /v1/apps/{id}/push/subscriptions/{sub}", s.admin(s.handleDeleteSubscription))
 	mux.Handle("POST /v1/apps/{id}/push/test", s.admin(s.handlePushTest))
 

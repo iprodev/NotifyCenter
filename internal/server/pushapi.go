@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -202,6 +203,10 @@ func (s *Server) pushSettings(ctx context.Context) map[string]any {
 			"contact":   s.webPushContact(ctx),
 			"managed":   s.cfg.WebPushContact != "",
 		},
+		"publicUrl": map[string]any{
+			"value":   s.publicURL(ctx),
+			"managed": s.cfg.PublicURL != "",
+		},
 		"telegram": map[string]any{
 			"configured": s.telegramToken(ctx) != "",
 			"managed":    s.cfg.TelegramBotToken != "",
@@ -224,6 +229,7 @@ func (s *Server) handleUpdatePushSettings(w http.ResponseWriter, r *http.Request
 	var req struct {
 		TelegramBotToken *string `json:"telegramBotToken"`
 		WebPushContact   *string `json:"webPushContact"`
+		PublicURL        *string `json:"publicUrl"`
 	}
 	if err := decodeStrict(body, &req); err != nil {
 		badJSON(w, err)
@@ -241,6 +247,23 @@ func (s *Server) handleUpdatePushSettings(w http.ResponseWriter, r *http.Request
 			return
 		}
 		if err := s.store.SetMeta(ctx, metaWebPushContact, v); err != nil {
+			s.internal(w, err)
+			return
+		}
+	}
+	if u := req.PublicURL; u != nil {
+		v := strings.TrimRight(strings.TrimSpace(*u), "/")
+		if s.cfg.PublicURL != "" {
+			writeError(w, http.StatusConflict, "managed", "The public URL is set with NC_PUBLIC_URL on the server.")
+			return
+		}
+		if v != "" {
+			if pu, err := url.Parse(v); err != nil || (pu.Scheme != "https" && pu.Scheme != "http") || pu.Host == "" || pu.Path != "" || pu.RawQuery != "" {
+				writeValidation(w, &model.ValidationError{Fields: []model.FieldError{{Field: "publicUrl", Message: "use the address of this server, like https://notify.example.com"}}})
+				return
+			}
+		}
+		if err := s.store.SetMeta(ctx, metaPublicURL, v); err != nil {
 			s.internal(w, err)
 			return
 		}
@@ -502,7 +525,7 @@ func (s *Server) handlePushTest(w http.ResponseWriter, r *http.Request) {
 	}
 	results := []map[string]any{}
 	for _, sub := range targets {
-		o := s.sendPush(r.Context(), app, n, sub)
+		o := s.sendPush(r.Context(), app, n, sub, 0)
 		res := map[string]any{"id": sub.ID, "kind": sub.Kind, "label": sub.Label, "result": o.Result.String()}
 		if o.Err != nil {
 			res["error"] = o.Err.Error()

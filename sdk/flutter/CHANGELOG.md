@@ -1,3 +1,7 @@
+## 1.2.0
+
+- `trackPushOpen()` counts opened pushes in the delivery report.
+
 ## 1.1.0
 
 - Signed users: pass `userHash` to `NotifyCenterClient` and `setUser`.
