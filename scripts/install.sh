@@ -61,7 +61,7 @@ if ! id notifycenter >/dev/null 2>&1; then
 fi
 mkdir -p "$DATA_DIR"
 chown notifycenter: "$DATA_DIR"
-chmod 0750 "$DATA_DIR"
+chmod 0700 "$DATA_DIR"
 
 FIRST_INSTALL=0
 if [ ! -f "$ENV_FILE" ]; then
@@ -71,8 +71,9 @@ if [ ! -f "$ENV_FILE" ]; then
 NC_ADDR=:$PORT
 NC_DATA_DIR=$DATA_DIR
 # NC_ADMIN_PASSWORD=          # set to fix the admin password (8+ characters)
-# NC_ADMIN_TOKEN=             # optional bearer token with full API access
-# NC_TRUST_PROXY=true         # behind nginx, Caddy or Cloudflare Tunnel
+# NC_ADMIN_TOKEN=             # optional bearer token with full API access (16+ characters)
+# NC_TRUST_PROXY=true         # behind nginx, Caddy or Cloudflare Tunnel on this machine; or cloudflare, or proxy IPs/CIDRs
+# NC_PUBLIC_URL=https://notify.example.com
 # NC_RETENTION_DAYS=90
 # NC_PERSONAL_DAYS=180
 # NC_DELIVERY_DAYS=30
@@ -84,6 +85,9 @@ NC_DATA_DIR=$DATA_DIR
 EOF
   chmod 0640 "$ENV_FILE"
   chown root:notifycenter "$ENV_FILE"
+fi
+if [ -f "$DATA_DIR/notifycenter.db" ]; then
+  chmod 0600 "$DATA_DIR"/notifycenter.db* 2>/dev/null || true
 fi
 
 cat > "$UNIT" <<EOF
@@ -101,6 +105,7 @@ ExecStart=$BIN serve
 Restart=on-failure
 RestartSec=3
 LimitNOFILE=65536
+UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

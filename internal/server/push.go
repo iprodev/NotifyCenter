@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -72,8 +73,8 @@ type cachedSA struct {
 
 func (s *Server) initPush(ctx context.Context) error {
 	p := &s.push
-	p.http = &http.Client{Timeout: 20 * time.Second}
-	p.longPoll = &http.Client{Timeout: telegramPollTimeout + 25*time.Second}
+	p.http = push.NewHTTPClient(20 * time.Second)
+	p.longPoll = push.NewHTTPClient(telegramPollTimeout + 25*time.Second)
 	p.fcm = &push.FCM{Client: p.http}
 	p.hooks = &push.Webhooks{Client: p.http}
 	p.tgLimit = push.NewTelegramLimiter(time.Now)
@@ -210,6 +211,23 @@ func (s *Server) publicURL(ctx context.Context) string {
 	return u
 }
 
+// publicAddress reports whether base is an https address that people
+// outside this machine and its network can reach.
+func publicAddress(base string) bool {
+	u, err := url.Parse(base)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") || !strings.Contains(host, ".") && !strings.Contains(host, ":") {
+		return false
+	}
+	if a, err := netip.ParseAddr(host); err == nil {
+		return a.IsGlobalUnicast() && !a.IsPrivate()
+	}
+	return true
+}
+
 // openLink returns a link that records the open of a delivery and then
 // goes to the notification's link (action -1) or a button's link. It is
 // empty when the server's public address is unknown or not usable for
@@ -219,11 +237,8 @@ func (s *Server) openLink(ctx context.Context, delivery int64, action int, https
 	if base == "" || delivery <= 0 {
 		return ""
 	}
-	if httpsOnly {
-		u, err := url.Parse(base)
-		if err != nil || u.Scheme != "https" || u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" {
-			return ""
-		}
+	if httpsOnly && !publicAddress(base) {
+		return ""
 	}
 	link := strings.TrimRight(base, "/") + "/v1/push/open/" + s.deliveryToken(delivery)
 	if action >= 0 {

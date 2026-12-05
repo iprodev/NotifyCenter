@@ -48,7 +48,7 @@ For push, the site serves `/nc-sw.js` containing: `self.NC_SERVER = '{base}'; im
 
 ## Signed users
 
-If the app requires signed users, every client request also carries `userHash = hex(HMAC-SHA256(signing secret, user ID))`, computed on your server, as the `userHash` query parameter or body field or the `X-User-Hash` header. IDs starting with `anon-` need no hash but only see notifications for everyone.
+Apps require signed users by default (new apps have `requireSignedUsers: true`), so every client request also carries `userHash = hex(HMAC-SHA256(signing secret, user ID))`, computed on your server, as the `userHash` query parameter or body field or the `X-User-Hash` header. IDs starting with `anon-` need no hash but only see notifications for everyone.
 
 ## One user, every device
 

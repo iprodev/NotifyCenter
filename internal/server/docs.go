@@ -16,13 +16,8 @@ const docsCSP = "default-src 'none'; style-src 'unsafe-inline'; img-src https: d
 // baseURL is the server's own URL as the client reached it.
 func (s *Server) baseURL(r *http.Request) string {
 	scheme := "http"
-	if r.TLS != nil {
+	if s.px.isHTTPS(r) {
 		scheme = "https"
-	}
-	if s.cfg.TrustProxy {
-		if p := strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])); p == "https" || p == "http" {
-			scheme = p
-		}
 	}
 	host := r.Host
 	if host == "" || strings.ContainsAny(host, " /\\<>\"'") {
@@ -31,22 +26,37 @@ func (s *Server) baseURL(r *http.Request) string {
 	return scheme + "://" + host
 }
 
-func (s *Server) llmsText(r *http.Request) string {
-	return strings.ReplaceAll(docs.LLMs, "{base}", s.baseURL(r))
+// llmsText fills in the server's address: the configured public URL, or
+// else the Host the request used. The second is never cached by shared
+// caches, so a forged Host cannot end up in someone else's copy.
+func (s *Server) llmsText(r *http.Request) (text string, shared bool) {
+	base := s.publicURL(r.Context())
+	shared = base != ""
+	if !shared {
+		base = s.baseURL(r)
+	}
+	return strings.ReplaceAll(docs.LLMs, "{base}", base), shared
 }
 
 func (s *Server) handleLLMs(w http.ResponseWriter, r *http.Request) {
-	writeText(w, s.llmsText(r))
+	text, shared := s.llmsText(r)
+	writeText(w, text, shared)
 }
 
 func (s *Server) handleLLMsFull(w http.ResponseWriter, r *http.Request) {
-	writeText(w, s.llmsText(r)+"\n\n---\n\n"+docs.API)
+	text, shared := s.llmsText(r)
+	writeText(w, text+"\n\n---\n\n"+docs.API, shared)
 }
 
-func writeText(w http.ResponseWriter, text string) {
+func writeText(w http.ResponseWriter, text string, shared bool) {
 	h := w.Header()
 	h.Set("Content-Type", "text/plain; charset=utf-8")
-	h.Set("Cache-Control", "public, max-age=300")
+	if shared {
+		h.Set("Cache-Control", "public, max-age=300")
+	} else {
+		h.Set("Cache-Control", "private, max-age=300")
+		h.Set("Vary", "Host")
+	}
 	h.Set("Access-Control-Allow-Origin", "*")
 	w.Write([]byte(text))
 }

@@ -143,19 +143,20 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token 
 		Expires:  expires,
 		MaxAge:   int(time.Until(expires).Seconds()),
 		HttpOnly: true,
-		Secure:   isHTTPS(r, s.cfg.TrustProxy),
+		Secure:   s.px.isHTTPS(r),
 		SameSite: http.SameSiteStrictMode,
 	})
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	ip := clientIP(r, s.cfg.TrustProxy)
-	if left := s.guard.locked(ip); left > 0 {
+	ip := s.px.clientIP(r)
+	key := limitKey(ip)
+	if left := s.guard.locked(key); left > 0 {
 		retryAfter(w, left)
 		writeError(w, http.StatusTooManyRequests, "locked", "Too many failed attempts. Try again later.")
 		return
 	}
-	if ok, wait := s.loginLimit.allow(ip); !ok {
+	if ok, wait := s.loginLimit.allow(key); !ok {
 		retryAfter(w, wait)
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many attempts. Slow down.")
 		return
@@ -181,13 +182,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if hash == "" || req.Password == "" || len(req.Password) > 256 || !CheckPassword(hash, req.Password) {
-		locked := s.guard.fail(ip)
+		locked := s.guard.fail(key)
 		s.log.Warn("failed admin sign-in", "ip", ip, "locked", locked)
 		time.Sleep(300 * time.Millisecond)
 		writeError(w, http.StatusUnauthorized, "wrong_password", "The password is wrong.")
 		return
 	}
-	s.guard.succeed(ip)
+	s.guard.succeed(key)
 	token, expires, err := s.store.CreateSession(r.Context(), s.cfg.SessionTTL, r.UserAgent())
 	if err != nil {
 		s.internal(w, err)
@@ -195,10 +196,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setSessionCookie(w, r, token, expires)
 	s.log.Info("admin signed in", "ip", ip)
-	// Learn the public address for open links the first time.
+	// Learn the public address for open links from the first sign-in that
+	// uses one. Local and private addresses are skipped: links built from
+	// them would not work for anyone else.
 	if s.cfg.PublicURL == "" {
-		if u, _ := s.store.GetMeta(r.Context(), metaPublicURL); u == "" {
-			_ = s.store.SetMeta(r.Context(), metaPublicURL, s.baseURL(r))
+		if base := s.baseURL(r); publicAddress(base) {
+			if u, _ := s.store.GetMeta(r.Context(), metaPublicURL); u == "" {
+				_ = s.store.SetMeta(r.Context(), metaPublicURL, base)
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "expiresAt": expires.UTC()})
@@ -210,7 +215,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true,
-		Secure: isHTTPS(r, s.cfg.TrustProxy), SameSite: http.SameSiteStrictMode,
+		Secure: s.px.isHTTPS(r), SameSite: http.SameSiteStrictMode,
 	})
 	writeJSON(w, http.StatusOK, map[string]bool{"authenticated": false})
 }

@@ -87,6 +87,12 @@ func scanSubs(rows *sql.Rows) ([]Subscription, error) {
 	return out, rows.Err()
 }
 
+// MaxUserDevices is how many browsers, app installs or Telegram chats of
+// one kind a user can have. Registering one more removes the one that was
+// least recently refreshed, so a reinstall never locks anyone out and a
+// flood of fake tokens stays small.
+const MaxUserDevices = 10
+
 // UpsertSubscription creates a subscription, or updates the one with the
 // same app, kind and address (a device that signs in as another user, or
 // refreshes its keys).
@@ -106,6 +112,14 @@ ON CONFLICT(app_id, kind, address) DO UPDATE SET
 		sub.Locale, sub.Version, mustJSON(sub.Tags), sub.Label, now, now, boolInt(sub.AllNotifications))
 	if err != nil {
 		return Subscription{}, err
+	}
+	if sub.User != "" && !sub.Owner && sub.Kind != KindWebhook {
+		if _, err := s.db.ExecContext(ctx, `
+DELETE FROM push_subscriptions WHERE id IN (
+  SELECT id FROM push_subscriptions WHERE app_id = ? AND user_id = ? AND kind = ? AND owner = 0
+  ORDER BY updated_at DESC, id DESC LIMIT -1 OFFSET ?)`, sub.App, sub.User, sub.Kind, MaxUserDevices); err != nil {
+			return Subscription{}, err
+		}
 	}
 	return scanSub(s.db.QueryRowContext(ctx, `SELECT `+subCols+` FROM push_subscriptions WHERE app_id = ? AND kind = ? AND address = ?`,
 		sub.App, sub.Kind, sub.Address))

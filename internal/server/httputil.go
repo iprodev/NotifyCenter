@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"strings"
 
@@ -117,37 +116,6 @@ func jsonKind(k string) string {
 
 func badJSON(w http.ResponseWriter, err error) {
 	writeError(w, http.StatusBadRequest, "bad_json", err.Error())
-}
-
-// clientIP returns the address of the caller. Proxy headers are only
-// trusted when the server is configured to sit behind a proxy.
-func clientIP(r *http.Request, trustProxy bool) string {
-	if trustProxy {
-		for _, h := range []string{"CF-Connecting-IP", "X-Real-IP"} {
-			if v := strings.TrimSpace(r.Header.Get(h)); v != "" && net.ParseIP(v) != nil {
-				return v
-			}
-		}
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			first, _, _ := strings.Cut(xff, ",")
-			if ip := strings.TrimSpace(first); net.ParseIP(ip) != nil {
-				return ip
-			}
-		}
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
-// isHTTPS reports whether the client reached us over HTTPS.
-func isHTTPS(r *http.Request, trustProxy bool) bool {
-	if r.TLS != nil {
-		return true
-	}
-	return trustProxy && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
 // statusWriter records the response status for logging.

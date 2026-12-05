@@ -29,9 +29,12 @@ type Store struct {
 // Open opens or creates the database at path and migrates it.
 func Open(path string) (*Store, error) {
 	if dir := filepath.Dir(path); dir != "" {
-		if err := os.MkdirAll(dir, 0o750); err != nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, fmt.Errorf("create data directory: %w", err)
 		}
+	}
+	if err := private(path); err != nil {
+		return nil, err
 	}
 	q := url.Values{}
 	// WAL lets reads go on while one connection writes; NORMAL sync is safe
@@ -56,6 +59,25 @@ func Open(path string) (*Store, error) {
 	}
 	_ = s.Optimize(context.Background())
 	return s, nil
+}
+
+// private makes the database readable by its owner only: it holds the
+// secrets of every app, the Firebase keys and the bot token. SQLite gives
+// the -wal and -shm files the mode of the main file.
+func private(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	f.Close()
+	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		if st, err := os.Stat(p); err == nil && st.Mode().Perm()&0o077 != 0 {
+			if err := os.Chmod(p, 0o600); err != nil {
+				return fmt.Errorf("restrict database permissions: %w", err)
+			}
+		}
+	}
+	return nil
 }
 
 // Close closes the database.

@@ -203,7 +203,7 @@
   var ALLOWED = { P: 1, BR: 1, STRONG: 1, EM: 1, DEL: 1, CODE: 1, A: 1, UL: 1, OL: 1, LI: 1 };
   function safeHref(u) {
     u = String(u || '').trim();
-    if (/^[\/#?]/.test(u)) return u;
+    if (/^[\/#?]/.test(u)) return /^\/\/|\\/.test(u) ? null : u; // //host and /\host lead off-site
     var m = /^([a-z][a-z0-9+.-]*):/i.exec(u);
     if (!m) return null;
     return /^(javascript|data|vbscript|file|blob|about)$/i.test(m[1]) ? null : u;

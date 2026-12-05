@@ -33,7 +33,7 @@ Besides its secret key, an app can have any number of API keys, each with a name
 
 ### Signed users
 
-The public key is public: anyone who has it can ask for any user's inbox. To prevent that, turn on **Require signed user IDs** for the app (`requireSignedUsers: true`). Clients then send, next to the user ID,
+The public key is public: without signatures, anyone who has it could read any user's inbox, mark their notifications as read, or register a device under their ID and receive their push messages. So apps require signed user IDs (`requireSignedUsers: true`), which is the default for new apps. Clients send, next to the user ID,
 
 ```
 userHash = hex( HMAC-SHA256( key = app signing secret, message = user ID ) )
@@ -43,7 +43,7 @@ as the `userHash` query parameter, the `X-User-Hash` header or a `userHash` fiel
 
 User IDs that start with `anon-` (the browser SDK's anonymous device IDs) need no hash, but then only receive notifications for everyone, never ones aimed at specific users.
 
-Rate limits are per IP: 240 requests a minute for the client API (bursts up to 120) and 600 a minute for the management API. Over the limit, the response is `429` with a `Retry-After` header.
+Rate limits are per IP (per /64 for IPv6): 240 requests a minute for the client API (bursts up to 120), 600 a minute for the management API, and 20 device registrations or Telegram links a minute (bursts up to 10). Over the limit, the response is `429` with a `Retry-After` header. Behind a reverse proxy, set `NC_TRUST_PROXY` so the limits apply to the client's address.
 
 ## Errors
 
@@ -184,7 +184,7 @@ Registers a browser or an app install. Sending the same endpoint or token again 
   "platform": "web", "locale": "fa", "version": "", "tags": [] }
 ```
 
-For FCM, send `"type": "fcm"` and `"token": "<registration token>"` instead of `subscription`; `platform` defaults to `android`. Web Push endpoints must belong to a known push service (Google, Mozilla, Apple, Microsoft, or hosts in `NC_PUSH_ALLOWED_HOSTS`). Returns `201 { "id", "type", "fcmConfigured" }`.
+For FCM, send `"type": "fcm"` and `"token": "<registration token>"` instead of `subscription`; `platform` defaults to `android`. Tokens are 16–4096 letters, digits, `-`, `_`, `:` and `.`. Web Push endpoints must belong to a known push service (Google, Mozilla, Apple, Microsoft, or hosts in `NC_PUSH_ALLOWED_HOSTS`). A user keeps at most 10 devices of each type: registering an eleventh removes the one refreshed longest ago. Returns `201 { "id", "type", "fcmConfigured" }`.
 
 ### `POST /v1/push/unsubscribe`
 
@@ -344,7 +344,7 @@ These endpoints work with the admin token or a session only.
 | Method | Path | |
 |---|---|---|
 | `GET` | `/v1/apps` | List, with `counts` of active, scheduled, draft and total notifications |
-| `POST` | `/v1/apps` | `{ "id": "my-shop", "name": "My Shop", "allowedOrigins": [] }`. Returns the app with `secretKey`, shown only this once |
+| `POST` | `/v1/apps` | `{ "id": "my-shop", "name": "My Shop", "allowedOrigins": [], "requireSignedUsers": true }`. `requireSignedUsers` defaults to `true`. Returns the app with `secretKey`, shown only this once |
 | `GET` | `/v1/apps/{id}` | |
 | `PATCH` | `/v1/apps/{id}` | `{ "name", "allowedOrigins": ["https://shop.example"], "requireSignedUsers": true }` |
 | `POST` | `/v1/apps/{id}/rotate-secret` | New secret key (returned once); the old one stops working |

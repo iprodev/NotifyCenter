@@ -30,7 +30,9 @@ type Server struct {
 	clientLimit *limiter
 	manageLimit *limiter
 	loginLimit  *limiter
+	deviceLimit *limiter
 	guard       *loginGuard
+	px          proxies
 
 	keyTouchMu sync.Mutex
 	keyTouch   map[string]time.Time
@@ -57,7 +59,9 @@ func New(cfg config.Config, st *store.Store, log *slog.Logger, web fs.FS, versio
 		clientLimit: newLimiter(240, 120),
 		manageLimit: newLimiter(600, 120),
 		loginLimit:  newLimiter(10, 5),
+		deviceLimit: newLimiter(20, 10),
 		guard:       newLoginGuard(),
+		px:          proxies{nets: cfg.Proxies, header: cfg.ProxyHeader},
 		keyTouch:    map[string]time.Time{},
 		pushKick:    make(chan struct{}, 1),
 	}
@@ -189,7 +193,7 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			s.log.Log(r.Context(), level, "request",
 				"method", r.Method, "path", r.URL.Path, "status", sw.status,
 				"bytes", sw.bytes, "ms", time.Since(start).Milliseconds(),
-				"ip", clientIP(r, s.cfg.TrustProxy))
+				"ip", s.px.clientIP(r))
 		}()
 		next.ServeHTTP(sw, r)
 	})
@@ -205,9 +209,18 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": s.version, "streams": s.hub.count()})
 }
 
+// demoCSP guards the SDK demo page, which shares the admin panel's origin.
+const demoCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' https: data:; connect-src 'self'; worker-src 'self'; " +
+	"frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
+
 func (s *Server) handleSDK(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
+	if strings.HasSuffix(r.PathValue("file"), ".html") {
+		w.Header().Set("Content-Security-Policy", demoCSP)
+		w.Header().Set("X-Frame-Options", "DENY")
+	}
 	if !s.assets.serve(w, r, "/sdk/"+r.PathValue("file"), "public, max-age=300, stale-while-revalidate=86400") {
 		http.NotFound(w, r)
 	}
@@ -272,6 +285,7 @@ func (s *Server) Run(ctx context.Context) {
 			s.clientLimit.sweep()
 			s.manageLimit.sweep()
 			s.loginLimit.sweep()
+			s.deviceLimit.sweep()
 			s.guard.sweep()
 		case <-purge.C:
 			s.purge(ctx)

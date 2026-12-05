@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,7 +20,9 @@ type Config struct {
 	DataDir       string
 	AdminPassword string
 	AdminToken    string
-	TrustProxy    bool
+	TrustProxy    string         // the NC_TRUST_PROXY value as given
+	Proxies       []netip.Prefix // peers allowed to report the client's address
+	ProxyHeader   string         // header that carries it; empty means X-Forwarded-For
 	RetentionDays int
 	PersonalDays  int // notifications for specific users are deleted this long after they start
 	DeliveryDays  int // finished push deliveries are deleted this long after they were queued
@@ -57,15 +60,6 @@ func envInt(key string, def int) int {
 	return def
 }
 
-func envBool(key string, def bool) bool {
-	if v := env(key, ""); v != "" {
-		if b, err := strconv.ParseBool(v); err == nil {
-			return b
-		}
-	}
-	return def
-}
-
 func envDuration(key string, def time.Duration) time.Duration {
 	if v := env(key, ""); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
@@ -86,8 +80,8 @@ func Parse(name string, args []string) (Config, error) {
 	fs.StringVar(&c.Addr, "addr", env("NC_ADDR", ":8080"), "listen address (NC_ADDR)")
 	fs.StringVar(&c.DataDir, "data", env("NC_DATA_DIR", "./data"), "directory for the database (NC_DATA_DIR)")
 	fs.StringVar(&c.AdminPassword, "admin-password", env("NC_ADMIN_PASSWORD", ""), "admin panel password; set at every start when given (NC_ADMIN_PASSWORD)")
-	fs.StringVar(&c.AdminToken, "admin-token", env("NC_ADMIN_TOKEN", ""), "optional bearer token with full API access (NC_ADMIN_TOKEN)")
-	fs.BoolVar(&c.TrustProxy, "trust-proxy", envBool("NC_TRUST_PROXY", false), "read client IPs from proxy headers such as X-Forwarded-For (NC_TRUST_PROXY)")
+	fs.StringVar(&c.TrustProxy, "trust-proxy", env("NC_TRUST_PROXY", ""), "proxies allowed to report the client IP: true (this machine and private networks), cloudflare, or IPs and CIDRs, comma separated (NC_TRUST_PROXY)")
+	fs.StringVar(&c.ProxyHeader, "proxy-header", env("NC_PROXY_HEADER", ""), "header with the client IP: X-Forwarded-For (default), X-Real-IP or CF-Connecting-IP (NC_PROXY_HEADER)")
 	fs.IntVar(&c.RetentionDays, "retention-days", envInt("NC_RETENTION_DAYS", 90), "delete notifications this many days after they end or are archived; 0 keeps them (NC_RETENTION_DAYS)")
 	fs.IntVar(&c.PersonalDays, "personal-days", envInt("NC_PERSONAL_DAYS", 180), "delete notifications for specific users this many days after they start, even without an end; 0 keeps them (NC_PERSONAL_DAYS)")
 	fs.IntVar(&c.DeliveryDays, "delivery-days", envInt("NC_DELIVERY_DAYS", 30), "keep the per-device delivery log this many days; totals stay in the stats; 0 keeps it (NC_DELIVERY_DAYS)")
@@ -108,16 +102,40 @@ func Parse(name string, args []string) (Config, error) {
 	if fs.NArg() > 0 {
 		return c, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
+	c.AdminToken = env("NC_ADMIN_TOKEN", "")
+	if file := env("NC_ADMIN_TOKEN_FILE", ""); file != "" && c.AdminToken == "" {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return c, fmt.Errorf("NC_ADMIN_TOKEN_FILE: %w", err)
+		}
+		c.AdminToken = strings.TrimSpace(string(b))
+	}
 	for _, h := range strings.Split(*pushHosts, ",") {
 		if h = strings.TrimSpace(h); h != "" {
 			c.PushHosts = append(c.PushHosts, strings.ToLower(h))
 		}
 	}
-	return c, c.validate()
+	err := c.validate()
+	return c, err
 }
 
-func (c Config) validate() error {
+func (c *Config) validate() error {
 	var errs []error
+	proxies, err := ParseProxies(c.TrustProxy)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	c.Proxies = proxies
+	switch strings.ToLower(c.ProxyHeader) {
+	case "", "x-forwarded-for":
+		c.ProxyHeader = ""
+	case "x-real-ip":
+		c.ProxyHeader = "X-Real-IP"
+	case "cf-connecting-ip":
+		c.ProxyHeader = "CF-Connecting-IP"
+	default:
+		errs = append(errs, errors.New("NC_PROXY_HEADER must be X-Forwarded-For, X-Real-IP or CF-Connecting-IP"))
+	}
 	if c.AdminPassword != "" && len(c.AdminPassword) < 8 {
 		errs = append(errs, errors.New("NC_ADMIN_PASSWORD must be at least 8 characters"))
 	}
@@ -147,4 +165,52 @@ func (c Config) validate() error {
 		errs = append(errs, errors.New("NC_MAX_STREAMS must be at least 1"))
 	}
 	return errors.Join(errs...)
+}
+
+// privateNets are this machine and the private ranges a reverse proxy on the
+// same host, in Docker or on a LAN connects from.
+var privateNets = []string{
+	"127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7",
+}
+
+// cloudflareNets are Cloudflare's edge addresses, from cloudflare.com/ips.
+var cloudflareNets = []string{
+	"173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
+	"141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
+	"197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+	"104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+	"2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32",
+	"2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+}
+
+// ParseProxies reads NC_TRUST_PROXY: empty or false trusts nobody; true (or
+// private) trusts this machine and private networks; cloudflare trusts
+// Cloudflare's edge; anything else is a list of IPs and CIDRs. Words and
+// addresses can be mixed: "private,cloudflare,203.0.113.7".
+func ParseProxies(v string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	add := func(list []string) {
+		for _, n := range list {
+			out = append(out, netip.MustParsePrefix(n))
+		}
+	}
+	for _, part := range strings.Split(v, ",") {
+		part = strings.ToLower(strings.TrimSpace(part))
+		switch part {
+		case "", "false", "0", "no", "off":
+		case "true", "1", "yes", "on", "private":
+			add(privateNets)
+		case "cloudflare":
+			add(cloudflareNets)
+		default:
+			if p, err := netip.ParsePrefix(part); err == nil {
+				out = append(out, p.Masked())
+			} else if a, err := netip.ParseAddr(part); err == nil {
+				out = append(out, netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()))
+			} else {
+				return nil, fmt.Errorf("NC_TRUST_PROXY: %q is not true, cloudflare, an IP or a CIDR", part)
+			}
+		}
+	}
+	return out, nil
 }

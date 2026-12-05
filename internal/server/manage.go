@@ -105,8 +105,7 @@ func (s *Server) touchKey(id string) {
 
 func (s *Server) guardManage(adminOnly bool, scope string, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip := clientIP(r, s.cfg.TrustProxy)
-		if ok, wait := s.manageLimit.allow(ip); !ok {
+		if ok, wait := s.manageLimit.allow(limitKey(s.px.clientIP(r))); !ok {
 			retryAfter(w, wait)
 			writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests. Slow down.")
 			return

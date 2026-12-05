@@ -40,7 +40,7 @@ jobs:
             /tmp/notifycenter > /tmp/notifycenter.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/healthz && break; sleep 1; done
           app=$(curl -sf -X POST http://127.0.0.1:8080/v1/apps \
-            -H 'Authorization: Bearer ci-admin-token-0123456789' -d '{"id":"php-e2e","name":"PHP E2E"}')
+            -H 'Authorization: Bearer ci-admin-token-0123456789' -d '{"id":"php-e2e","name":"PHP E2E","requireSignedUsers":false}')
           echo "NC_E2E_SERVER=http://127.0.0.1:8080" >> "$GITHUB_ENV"
           echo "NC_E2E_KEY=$(echo "$app" | jq -r .publicKey)" >> "$GITHUB_ENV"
           echo "NC_E2E_SECRET=$(echo "$app" | jq -r .secretKey)" >> "$GITHUB_ENV"

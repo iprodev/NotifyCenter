@@ -276,7 +276,7 @@ func TestFCMDelivery(t *testing.T) {
 	if strings.Contains(string(e.admin("GET", "/v1/apps/shop", nil).body), "PRIVATE KEY") {
 		t.Fatal("the private key must never be returned")
 	}
-	r = e.do("POST", "/v1/push/subscriptions", map[string]any{"user": "u1", "type": "fcm", "token": "device-token-1", "platform": "android", "locale": "fa", "version": "2.0.0"}, "X-App-Key", a.pk)
+	r = e.do("POST", "/v1/push/subscriptions", map[string]any{"user": "u1", "type": "fcm", "token": "device-token-0001", "platform": "android", "locale": "fa", "version": "2.0.0"}, "X-App-Key", a.pk)
 	if r.code != http.StatusCreated || r.json(t)["fcmConfigured"] != true {
 		t.Fatalf("subscribe: %d %s", r.code, r.body)
 	}
@@ -293,7 +293,7 @@ func TestFCMDelivery(t *testing.T) {
 	m := messages[0]
 	mu.Unlock()
 	data := m["data"].(map[string]any)
-	if m["token"] != "device-token-1" || m["notification"].(map[string]any)["title"] != "به‌روزرسانی آماده است" ||
+	if m["token"] != "device-token-0001" || m["notification"].(map[string]any)["title"] != "به‌روزرسانی آماده است" ||
 		data["nc_id"] != n["id"] || data["nc_data"] != `{"screen":"update"}` || m["android"].(map[string]any)["priority"] != "HIGH" {
 		t.Fatalf("message: %v", m)
 	}
@@ -317,6 +317,7 @@ type fakeTelegram struct {
 	updates []map[string]any
 	sent    []map[string]any
 	nextID  int64
+	offsets []float64
 	srv     *httptest.Server
 }
 
@@ -336,6 +337,8 @@ func newFakeTelegram(t *testing.T) *fakeTelegram {
 		case "getUpdates":
 			time.Sleep(20 * time.Millisecond)
 			f.mu.Lock()
+			off, _ := body["offset"].(float64)
+			f.offsets = append(f.offsets, off)
 			ups := f.updates
 			f.updates = nil
 			f.mu.Unlock()
@@ -419,6 +422,11 @@ func TestTelegramDelivery(t *testing.T) {
 	if !strings.Contains(replies[0]["text"].(string), "SHOP") {
 		t.Fatalf("reply: %v", replies[0])
 	}
+	// The offset is saved so a restart does not handle the update again.
+	waitFor(t, "the saved offset", func() bool {
+		v, _ := e.st.GetMeta(context.Background(), "telegram_offset:shop_alerts_bot")
+		return v == "2"
+	})
 	// The same code cannot be used twice.
 	tg.say(556, "/start "+code, "en")
 	replies = nil
@@ -525,5 +533,34 @@ func TestRenderMarkdown(t *testing.T) {
 	}
 	if slug("`GET /v1/inbox`") != "get-v1inbox" || slug("Push for clients") != "push-for-clients" {
 		t.Fatal("slug")
+	}
+}
+
+func TestTelegramResumesFromSavedOffset(t *testing.T) {
+	e := newEnv(t)
+	tg := newFakeTelegram(t)
+	e.usePushHTTP(tg.srv.Client())
+	e.srv.push.longPoll = tg.srv.Client()
+	e.srv.push.telegramAPI = tg.srv.URL
+	if err := e.st.SetMeta(context.Background(), "telegram_offset:shop_alerts_bot", "41"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go e.srv.Run(ctx)
+	defer e.srv.Shutdown()
+	if r := e.admin("PATCH", "/v1/push/settings", map[string]any{"telegramBotToken": "123:ABC"}); r.code != 200 {
+		t.Fatalf("set token: %d %s", r.code, r.body)
+	}
+	waitFor(t, "the first getUpdates", func() bool {
+		tg.mu.Lock()
+		defer tg.mu.Unlock()
+		return len(tg.offsets) > 0
+	})
+	tg.mu.Lock()
+	first := tg.offsets[0]
+	tg.mu.Unlock()
+	if first != 41 {
+		t.Fatalf("polling started at offset %v, want the saved 41", first)
 	}
 }

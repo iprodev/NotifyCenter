@@ -48,7 +48,7 @@ Create an **app** for each project. Every app has two keys:
 
 The admin panel signs in with a password. It can also use an optional `NC_ADMIN_TOKEN` for scripts.
 
-**Signed users.** Anyone who has the public key could ask for any user's inbox. Turn on *Require signed user IDs* for an app, and clients must also send `userHash = HMAC-SHA256(signing secret, user ID)`, which your server computes. The app's page has code for PHP, Node.js, Go and Python.
+**Signed users.** The public key is public, so on its own it would let anyone read any user's inbox. New apps therefore *require signed user IDs*: next to the user ID, clients send `userHash = HMAC-SHA256(signing secret, user ID)`, which your server computes. The app's page has code for PHP, Node.js, Go and Python. IDs that start with `anon-` need no hash and only see notifications meant for everyone. You can turn the requirement off for a quick test; the panel then shows a warning.
 
 ## Run it
 
@@ -86,7 +86,7 @@ On first start without `NC_ADMIN_PASSWORD`, a random admin password is printed o
 ### No domain? No problem
 
 - Use `http://SERVER_IP:8080` directly. The session cookie is only marked `Secure` when the request came over HTTPS, so signing in over plain HTTP works.
-- For HTTPS without a domain, run a Cloudflare quick tunnel next to it: `cloudflared tunnel --url http://localhost:8080`. It gives you an `https://….trycloudflare.com` address. Set `NC_TRUST_PROXY=true` so client IPs and HTTPS are detected.
+- For HTTPS without a domain, run a Cloudflare quick tunnel next to it: `cloudflared tunnel --url http://localhost:8080`. It gives you an `https://….trycloudflare.com` address. Set `NC_TRUST_PROXY=true` so client IPs and HTTPS are detected (cloudflared runs on the same machine, so it counts as a local proxy).
 - With a domain later, put Caddy or nginx in front, or set `NC_TLS_CERT` and `NC_TLS_KEY`.
 
 ## Show notifications on a website
@@ -208,10 +208,12 @@ Every setting is a flag (`notifycenter serve -h`) or an environment variable:
 | `NC_ADDR` | `:8080` | Listen address |
 | `NC_DATA_DIR` | `./data` | Where `notifycenter.db` lives |
 | `NC_ADMIN_PASSWORD` | random, printed once | Admin password. When set, it is applied at every start and can't be changed in the panel |
-| `NC_ADMIN_TOKEN` | — | Optional bearer token with full API access (16+ characters) |
-| `NC_TRUST_PROXY` | `false` | Trust `X-Forwarded-For`, `CF-Connecting-IP` and `X-Forwarded-Proto` |
+| `NC_ADMIN_TOKEN` | — | Optional bearer token with full API access (16+ characters). Only an environment variable, so it never shows in the process list |
+| `NC_ADMIN_TOKEN_FILE` | — | Read the admin token from a file instead, such as a Docker secret |
+| `NC_TRUST_PROXY` | `false` | Which proxies may report the client's IP and HTTPS: `true` for a proxy on this machine or a private network (nginx, Caddy, cloudflared, Docker), `cloudflare` for Cloudflare's servers connecting directly, or IPs and CIDRs, comma separated. Requests from anyone else are taken at face value |
+| `NC_PROXY_HEADER` | `X-Forwarded-For` | Where the trusted proxy puts the client IP: `X-Forwarded-For` (read from the right), `X-Real-IP` or `CF-Connecting-IP` |
 | `NC_RETENTION_DAYS` | `90` | Delete notifications this long after they end or are archived; `0` keeps them |
-| `NC_PERSONAL_DAYS` | `180` | Delete notifications for specific users this long after they start, even without an end, so inboxes do not grow forever; `0` keeps them |
+| `NC_PERSONAL_DAYS` | `180` | Delete notifications for specific users this long after they start, so inboxes do not grow forever. One whose end is still ahead is kept; `0` keeps them all |
 | `NC_DELIVERY_DAYS` | `30` | Keep the per-device delivery log this long; the totals stay in the stats; `0` keeps it |
 | `NC_POLL_INTERVAL` | `60s` | How often clients without a live stream poll |
 | `NC_SESSION_TTL` | `168h` | Admin session lifetime |
@@ -220,7 +222,7 @@ Every setting is a flag (`notifycenter serve -h`) or an environment variable:
 | `NC_TELEGRAM_BOT_TOKEN` | — | Telegram bot for push. Can also be set in the panel |
 | `NC_WEBPUSH_CONTACT` | the project page | `mailto:` or `https://` contact that Web Push services see |
 | `NC_PUSH_ALLOWED_HOSTS` | — | Extra Web Push service hosts to accept, comma separated |
-| `NC_PUBLIC_URL` | learned at the first admin sign-in | The server's public address, for links in Telegram and webhooks that count opens. Can also be set in the panel |
+| `NC_PUBLIC_URL` | learned from the first admin sign-in over public HTTPS | The server's public address, for links in Telegram and webhooks that count opens. Can also be set in the panel |
 | `NC_LOG_LEVEL`, `NC_LOG_FORMAT` | `info`, `text` | `debug`…`error`; `text` or `json` |
 
 Back up by copying `notifycenter.db` (stop the service first, or use `sqlite3 notifycenter.db ".backup copy.db"`).
@@ -228,11 +230,14 @@ Back up by copying `notifycenter.db` (stop the service first, or use `sqlite3 no
 ## Security
 
 - Secret keys, API keys and session tokens are stored only as SHA-256 hashes. The admin password uses PBKDF2-SHA256 with 600,000 iterations.
-- Sign-in locks an IP out for 15 minutes after 5 failures, and every API has per-IP rate limits.
+- Sign-in locks an IP out for 15 minutes after 5 failures, and every API has per-IP rate limits. IPv6 clients are counted per /64. Proxy headers are only believed from the proxies in `NC_TRUST_PROXY`, and `X-Forwarded-For` is read from the right, so a client cannot pick its own address.
 - The admin session cookie is `HttpOnly` and `SameSite=Strict`. Changes made with it also need an `X-Requested-With` header, which blocks cross-site requests. The panel is served with a strict Content Security Policy and cannot be framed.
 - An app's **allowed websites** setting limits which origins can use its public key in browsers.
 - The live stream only says *that* something changed, never *what*. Content is fetched with the app key.
-- With signed users, a public key alone cannot read another user's inbox or subscribe them to push.
+- With signed users (the default for new apps), a public key alone cannot read another user's inbox or subscribe them to push.
+- A user keeps at most 10 devices of each kind; a new one replaces the one refreshed longest ago. One address can register 20 devices a minute.
+- The database holds every secret (Firebase keys, the bot token, signing secrets), so it is created readable by its owner only (`0600`, in a `0700` directory). The systemd service runs with `UMask=0077`.
+- Outgoing requests (Web Push, Firebase, Telegram, webhooks) cannot reach link-local addresses such as the cloud metadata service at `169.254.169.254`.
 - Web Push payloads are end-to-end encrypted (RFC 8291), and subscriptions are only accepted for known push services. Firebase private keys are never returned by the API.
 
 ## Development

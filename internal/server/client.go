@@ -84,8 +84,7 @@ func (s *Server) client(next http.HandlerFunc) http.Handler {
 			h.Set("Access-Control-Allow-Origin", "*")
 		}
 
-		ip := clientIP(r, s.cfg.TrustProxy)
-		if ok, wait := s.clientLimit.allow(ip); !ok {
+		if ok, wait := s.clientLimit.allow(limitKey(s.px.clientIP(r))); !ok {
 			retryAfter(w, wait)
 			writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests. Slow down.")
 			return
@@ -350,7 +349,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		writeUserHashError(w)
 		return
 	}
-	sub, err := s.hub.subscribe(app.ID, user, clientIP(r, s.cfg.TrustProxy))
+	sub, err := s.hub.subscribe(app.ID, user, limitKey(s.px.clientIP(r)))
 	if err != nil {
 		retryAfter(w, 30*time.Second)
 		writeError(w, http.StatusServiceUnavailable, "stream_unavailable", err.Error())
