@@ -376,3 +376,16 @@ pre.code {
 
 /* Grid children get their spacing from the grid gap, not sibling margins. */
 .stats > *, .grid > *, .composer > * { margin-top: 0 !important; }
+
+/* Lists inside card bodies, sub headings, checkboxes */
+.list.flush { margin: 10px -16px 0; border-top: 1px solid var(--border); }
+.list.flush .list-item { padding-inline: 16px; }
+.list-item.dim { opacity: .6; }
+.list-item .kind svg { display: block; }
+.sub-h { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 750; margin: 22px 0 6px; padding-top: 16px; border-top: 1px solid var(--border); }
+.card-body > .sub-h:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; cursor: pointer; }
+.check input { margin-top: 3px; accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+.badge svg { flex: none; }
+.row:has(> .btn) { grid-template-columns: 1.4fr 1fr auto; align-items: center; }
+@media (max-width: 520px) { .row.stack-sm:has(> .btn) { grid-template-columns: 1fr; } }

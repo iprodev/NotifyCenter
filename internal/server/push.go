@@ -429,6 +429,7 @@ func openLabel(locale string) string {
 // what the worker needs to report clicks for the user.
 func webPushPayload(app model.App, n model.Notification, item inbox.Item, sub store.Subscription) []byte {
 	p := map[string]any{
+		"nc":      1,
 		"id":      n.ID,
 		"app":     app.ID,
 		"appName": app.Name,
@@ -447,6 +448,20 @@ func webPushPayload(app model.App, n model.Notification, item inbox.Item, sub st
 	}
 	if len(n.Data) > 2 {
 		p["data"] = n.Data
+	}
+	// Browsers show at most two buttons on a notification.
+	var actions []map[string]string
+	for _, a := range item.Actions {
+		if len(actions) == 2 {
+			break
+		}
+		actions = append(actions, map[string]string{"id": a.ID, "label": push.Truncate(a.Label, 40), "url": a.URL})
+	}
+	if len(actions) > 0 {
+		p["actions"] = actions
+	}
+	if sub.Owner {
+		p["owner"] = true
 	}
 	if !sub.Owner && sub.User != "" {
 		track := map[string]string{"key": app.PublicKey, "user": sub.User}
