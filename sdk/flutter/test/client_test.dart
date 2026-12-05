@@ -240,9 +240,9 @@ void main() {
     expect(server.requestsTo('/v1/inbox').single.url.queryParameters['userHash'], 'abc123');
     client.markRead('a');
     await client.flush();
-    expect(jsonDecode(server.requestsTo('/v1/inbox/events').single.body)['userHash'], 'abc123');
+    expect((jsonDecode(server.requestsTo('/v1/inbox/events').single.body) as Map<String, dynamic>)['userHash'], 'abc123');
     await client.markAllRead();
-    expect(jsonDecode(server.requestsTo('/v1/inbox/read-all').single.body)['userHash'], 'abc123');
+    expect((jsonDecode(server.requestsTo('/v1/inbox/read-all').single.body) as Map<String, dynamic>)['userHash'], 'abc123');
 
     await client.setUser('43', userHash: 'def456');
     await Future<void>.delayed(Duration.zero);
