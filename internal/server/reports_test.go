@@ -393,3 +393,34 @@ func TestTelegramRateLimit(t *testing.T) {
 		t.Fatalf("second of two: %d", got)
 	}
 }
+
+func TestRetention(t *testing.T) {
+	e := newEnv(t)
+	a := e.app("shop")
+	fake := newFakePushService(t)
+	e.usePushHTTP(fake.srv.Client())
+	e.subscribeBrowser(t, a, fake, "alice", "/a")
+	personal := e.publish(a, map[string]any{"title": "Your order", "push": true, "target": map[string]any{"users": []string{"alice"}}})
+	forever := e.publish(a, map[string]any{"title": "Welcome", "display": "banner"})
+	e.pushNow()
+
+	// After 40 days the per-device log is gone, the totals stay.
+	e.clock.Add(40 * 24 * time.Hour)
+	e.srv.purge(t.Context())
+	rep := e.admin("GET", "/v1/notifications/"+personal["id"].(string)+"/deliveries", nil).json(t)
+	sum := rep["summary"].(map[string]any)
+	if rep["pruned"] != true || sum["delivered"].(float64) != 1 || len(rep["items"].([]any)) != 0 || rep["detailsDays"].(float64) != 30 {
+		t.Fatalf("after the delivery log expired: %v", rep)
+	}
+
+	// After half a year personal notifications go, even without an end;
+	// notifications for everyone without an end stay.
+	e.clock.Add(150 * 24 * time.Hour)
+	e.srv.purge(t.Context())
+	if r := e.admin("GET", "/v1/notifications/"+personal["id"].(string), nil); r.code != http.StatusNotFound {
+		t.Fatalf("personal notification: %d", r.code)
+	}
+	if r := e.admin("GET", "/v1/notifications/"+forever["id"].(string), nil); r.code != http.StatusOK {
+		t.Fatalf("notification for everyone: %d", r.code)
+	}
+}

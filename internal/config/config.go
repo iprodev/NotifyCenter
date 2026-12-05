@@ -21,6 +21,8 @@ type Config struct {
 	AdminToken    string
 	TrustProxy    bool
 	RetentionDays int
+	PersonalDays  int // notifications for specific users are deleted this long after they start
+	DeliveryDays  int // finished push deliveries are deleted this long after they were queued
 	SessionTTL    time.Duration
 	PollInterval  time.Duration
 	MaxStreams    int
@@ -87,6 +89,8 @@ func Parse(name string, args []string) (Config, error) {
 	fs.StringVar(&c.AdminToken, "admin-token", env("NC_ADMIN_TOKEN", ""), "optional bearer token with full API access (NC_ADMIN_TOKEN)")
 	fs.BoolVar(&c.TrustProxy, "trust-proxy", envBool("NC_TRUST_PROXY", false), "read client IPs from proxy headers such as X-Forwarded-For (NC_TRUST_PROXY)")
 	fs.IntVar(&c.RetentionDays, "retention-days", envInt("NC_RETENTION_DAYS", 90), "delete notifications this many days after they end or are archived; 0 keeps them (NC_RETENTION_DAYS)")
+	fs.IntVar(&c.PersonalDays, "personal-days", envInt("NC_PERSONAL_DAYS", 180), "delete notifications for specific users this many days after they start, even without an end; 0 keeps them (NC_PERSONAL_DAYS)")
+	fs.IntVar(&c.DeliveryDays, "delivery-days", envInt("NC_DELIVERY_DAYS", 30), "keep the per-device delivery log this many days; totals stay in the stats; 0 keeps it (NC_DELIVERY_DAYS)")
 	fs.DurationVar(&c.SessionTTL, "session-ttl", envDuration("NC_SESSION_TTL", 7*24*time.Hour), "admin session lifetime (NC_SESSION_TTL)")
 	fs.DurationVar(&c.PollInterval, "poll-interval", envDuration("NC_POLL_INTERVAL", 60*time.Second), "how often clients without a live stream should poll (NC_POLL_INTERVAL)")
 	fs.IntVar(&c.MaxStreams, "max-streams", envInt("NC_MAX_STREAMS", 5000), "maximum open live streams (NC_MAX_STREAMS)")
@@ -123,8 +127,8 @@ func (c Config) validate() error {
 	if (c.TLSCert == "") != (c.TLSKey == "") {
 		errs = append(errs, errors.New("set both NC_TLS_CERT and NC_TLS_KEY, or neither"))
 	}
-	if c.RetentionDays < 0 {
-		errs = append(errs, errors.New("NC_RETENTION_DAYS cannot be negative"))
+	if c.RetentionDays < 0 || c.PersonalDays < 0 || c.DeliveryDays < 0 {
+		errs = append(errs, errors.New("NC_RETENTION_DAYS, NC_PERSONAL_DAYS and NC_DELIVERY_DAYS cannot be negative"))
 	}
 	if c.SessionTTL < time.Minute {
 		errs = append(errs, errors.New("NC_SESSION_TTL must be at least one minute"))

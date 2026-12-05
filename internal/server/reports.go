@@ -145,9 +145,17 @@ func (s *Server) handleDeliveries(w http.ResponseWriter, r *http.Request) {
 	if next > 0 {
 		nextCursor = strconv.FormatInt(next, 10)
 	}
+	// The per-device log is kept for NC_DELIVERY_DAYS; after that only the
+	// totals in the stats remain.
+	pruned := false
+	if st := n.Stats; total.Total == 0 && st != nil && st.PushSent+st.PushFailed > 0 {
+		pruned = true
+		total = store.DeliveryCounts{Total: st.PushSent + st.PushFailed, Delivered: st.PushSent, Failed: st.PushFailed, Opened: st.PushOpened}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"notification": n.ID, "push": n.Push, "pushedAt": n.PushedAt,
 		"summary": total, "byKind": byKind, "items": items, "nextCursor": nextCursor,
+		"pruned": pruned, "detailsDays": s.cfg.DeliveryDays,
 	})
 }
 

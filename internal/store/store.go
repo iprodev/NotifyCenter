@@ -34,7 +34,11 @@ func Open(path string) (*Store, error) {
 		}
 	}
 	q := url.Values{}
-	for _, p := range []string{"busy_timeout(10000)", "journal_mode(WAL)", "foreign_keys(1)", "synchronous(NORMAL)"} {
+	// WAL lets reads go on while one connection writes; NORMAL sync is safe
+	// with WAL. Each connection keeps up to 16 MB of pages, and the file is
+	// memory-mapped so connections share what the OS caches.
+	for _, p := range []string{"busy_timeout(10000)", "journal_mode(WAL)", "foreign_keys(1)", "synchronous(NORMAL)",
+		"cache_size(-16000)", "temp_store(MEMORY)", "mmap_size(268435456)"} {
 		q.Add("_pragma", p)
 	}
 	q.Set("_txlock", "immediate")
@@ -50,6 +54,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	_ = s.Optimize(context.Background())
 	return s, nil
 }
 
@@ -62,8 +67,14 @@ func (s *Store) Ping(ctx context.Context) error {
 	return s.db.QueryRowContext(ctx, "SELECT 1").Scan(&one)
 }
 
+// schemaID marks databases made with this schema series, in SQLite's
+// application_id. Databases from development builds before it carry 0.
+const schemaID = 0x4E430201 // "NC" 2.1
+
+// migrations holds the schema. Add changes as new entries at the end; the
+// database records how many it has applied.
 var migrations = []string{
-	// 1: initial schema
+	// 1: the schema
 	`
 CREATE TABLE meta (
   key   TEXT PRIMARY KEY,
@@ -71,14 +82,17 @@ CREATE TABLE meta (
 ) WITHOUT ROWID;
 
 CREATE TABLE apps (
-  id              TEXT PRIMARY KEY,
-  name            TEXT NOT NULL,
-  public_key      TEXT NOT NULL UNIQUE,
-  secret_hash     TEXT NOT NULL UNIQUE,
-  secret_hint     TEXT NOT NULL,
-  allowed_origins TEXT NOT NULL DEFAULT '[]',
-  created_at      INTEGER NOT NULL,
-  updated_at      INTEGER NOT NULL
+  id                TEXT PRIMARY KEY,
+  name              TEXT NOT NULL,
+  public_key        TEXT NOT NULL UNIQUE,
+  secret_hash       TEXT NOT NULL UNIQUE,
+  secret_hint       TEXT NOT NULL,
+  signing_secret    TEXT NOT NULL,
+  require_signature INTEGER NOT NULL DEFAULT 0,
+  fcm_credentials   TEXT NOT NULL DEFAULT '',
+  allowed_origins   TEXT NOT NULL DEFAULT '[]',
+  created_at        INTEGER NOT NULL,
+  updated_at        INTEGER NOT NULL
 );
 
 CREATE TABLE notifications (
@@ -91,6 +105,7 @@ CREATE TABLE notifications (
   format          TEXT NOT NULL,
   translations    TEXT NOT NULL,
   image_url       TEXT NOT NULL,
+  url             TEXT NOT NULL DEFAULT '',
   actions         TEXT NOT NULL,
   data            TEXT NOT NULL,
   priority        INTEGER NOT NULL,
@@ -106,14 +121,32 @@ CREATE TABLE notifications (
   ends_at         INTEGER,
   draft           INTEGER NOT NULL,
   archived_at     INTEGER,
+  push            INTEGER NOT NULL DEFAULT 0,
+  pushed_at       INTEGER,
+  push_sent       INTEGER NOT NULL DEFAULT 0,
+  push_failed     INTEGER NOT NULL DEFAULT 0,
+  push_opened     INTEGER NOT NULL DEFAULT 0,
   idempotency_key TEXT,
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL
 );
-CREATE INDEX idx_notifications_live    ON notifications(app_id, starts_at) WHERE draft = 0 AND archived_at IS NULL;
-CREATE INDEX idx_notifications_created ON notifications(created_at, id);
-CREATE INDEX idx_notifications_app     ON notifications(app_id, created_at, id);
-CREATE INDEX idx_notifications_ends    ON notifications(ends_at) WHERE ends_at IS NOT NULL;
+-- Live notifications per app (counts, lists).
+CREATE INDEX idx_notifications_live      ON notifications(app_id, starts_at) WHERE draft = 0 AND archived_at IS NULL;
+-- Notifications for everyone: the shared part of every inbox. Notifications
+-- for specific users are found through notification_users instead, so an
+-- inbox does not slow down as personal notifications pile up.
+CREATE INDEX idx_notifications_broadcast ON notifications(app_id, starts_at) WHERE draft = 0 AND archived_at IS NULL AND user_count = 0;
+-- Notifications starting or ending now (schedule watcher).
+CREATE INDEX idx_notifications_starts    ON notifications(starts_at) WHERE draft = 0 AND archived_at IS NULL;
+CREATE INDEX idx_notifications_ends      ON notifications(ends_at) WHERE ends_at IS NOT NULL;
+-- Retention.
+CREATE INDEX idx_notifications_archived  ON notifications(archived_at) WHERE archived_at IS NOT NULL;
+CREATE INDEX idx_notifications_personal  ON notifications(starts_at) WHERE user_count > 0;
+CREATE INDEX idx_notifications_created   ON notifications(created_at, id);
+CREATE INDEX idx_notifications_app       ON notifications(app_id, created_at, id);
+-- Waiting to be pushed, and not yet looked at for webhooks.
+CREATE INDEX idx_notifications_push      ON notifications(starts_at) WHERE push = 1 AND pushed_at IS NULL;
+CREATE INDEX idx_notifications_unpushed  ON notifications(app_id, starts_at) WHERE pushed_at IS NULL;
 CREATE UNIQUE INDEX idx_notifications_idem ON notifications(app_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
 
 CREATE TABLE notification_users (
@@ -141,20 +174,6 @@ CREATE TABLE sessions (
   expires_at INTEGER NOT NULL,
   user_agent TEXT NOT NULL
 ) WITHOUT ROWID;
-`,
-	// 2: notification links and push, signed users, scoped keys, push delivery
-	`
-ALTER TABLE notifications ADD COLUMN url TEXT NOT NULL DEFAULT '';
-ALTER TABLE notifications ADD COLUMN push INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE notifications ADD COLUMN pushed_at INTEGER;
-ALTER TABLE notifications ADD COLUMN push_sent INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE notifications ADD COLUMN push_failed INTEGER NOT NULL DEFAULT 0;
-CREATE INDEX idx_notifications_push ON notifications(starts_at) WHERE push = 1 AND pushed_at IS NULL;
-
-ALTER TABLE apps ADD COLUMN signing_secret TEXT NOT NULL DEFAULT '';
-ALTER TABLE apps ADD COLUMN require_signature INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE apps ADD COLUMN fcm_credentials TEXT NOT NULL DEFAULT '';
-UPDATE apps SET signing_secret = 'us_' || lower(hex(randomblob(24)));
 
 CREATE TABLE api_keys (
   id           TEXT PRIMARY KEY,
@@ -171,48 +190,31 @@ CREATE TABLE api_keys (
 CREATE INDEX idx_api_keys_app ON api_keys(app_id);
 
 CREATE TABLE push_subscriptions (
-  id              TEXT PRIMARY KEY,
-  app_id          TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
-  kind            TEXT NOT NULL,
-  address         TEXT NOT NULL,
-  keys            TEXT NOT NULL DEFAULT '',
-  user_id         TEXT NOT NULL DEFAULT '',
-  owner           INTEGER NOT NULL DEFAULT 0,
-  platform        TEXT NOT NULL DEFAULT '',
-  locale          TEXT NOT NULL DEFAULT '',
-  version         TEXT NOT NULL DEFAULT '',
-  tags            TEXT NOT NULL DEFAULT '[]',
-  label           TEXT NOT NULL DEFAULT '',
-  created_at      INTEGER NOT NULL,
-  updated_at      INTEGER NOT NULL,
-  last_success_at INTEGER,
-  failures        INTEGER NOT NULL DEFAULT 0,
-  last_error      TEXT NOT NULL DEFAULT ''
+  id                TEXT PRIMARY KEY,
+  app_id            TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  kind              TEXT NOT NULL,
+  address           TEXT NOT NULL,
+  keys              TEXT NOT NULL DEFAULT '',
+  user_id           TEXT NOT NULL DEFAULT '',
+  owner             INTEGER NOT NULL DEFAULT 0,
+  platform          TEXT NOT NULL DEFAULT '',
+  locale            TEXT NOT NULL DEFAULT '',
+  version           TEXT NOT NULL DEFAULT '',
+  tags              TEXT NOT NULL DEFAULT '[]',
+  label             TEXT NOT NULL DEFAULT '',
+  all_notifications INTEGER NOT NULL DEFAULT 0,
+  created_at        INTEGER NOT NULL,
+  updated_at        INTEGER NOT NULL,
+  last_success_at   INTEGER,
+  failures          INTEGER NOT NULL DEFAULT 0,
+  last_error        TEXT NOT NULL DEFAULT ''
 );
 CREATE UNIQUE INDEX idx_push_subs_address ON push_subscriptions(app_id, kind, address);
 CREATE INDEX idx_push_subs_user ON push_subscriptions(app_id, user_id);
+-- Webhooks that take every notification (checked every few seconds).
+CREATE INDEX idx_push_subs_all ON push_subscriptions(app_id) WHERE kind = 'webhook' AND all_notifications = 1;
 
-CREATE TABLE push_jobs (
-  id              INTEGER PRIMARY KEY AUTOINCREMENT,
-  notification_id TEXT NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
-  subscription_id TEXT NOT NULL REFERENCES push_subscriptions(id) ON DELETE CASCADE,
-  attempts        INTEGER NOT NULL DEFAULT 0,
-  next_at         INTEGER NOT NULL,
-  created_at      INTEGER NOT NULL
-);
-CREATE INDEX idx_push_jobs_next ON push_jobs(next_at);
-CREATE UNIQUE INDEX idx_push_jobs_unique ON push_jobs(notification_id, subscription_id);
-
-CREATE TABLE telegram_links (
-  code       TEXT PRIMARY KEY,
-  app_id     TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
-  user_id    TEXT NOT NULL,
-  locale     TEXT NOT NULL DEFAULT '',
-  expires_at INTEGER NOT NULL
-) WITHOUT ROWID;
-`,
-	// 3: delivery log (kept after sending, for reports), opens, webhooks
-	`
+-- One row per push message to one device, chat or webhook.
 CREATE TABLE push_deliveries (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
   notification_id TEXT NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
@@ -231,26 +233,37 @@ CREATE TABLE push_deliveries (
   delivered_at    INTEGER,
   opened_at       INTEGER
 );
-CREATE UNIQUE INDEX idx_push_deliveries_unique ON push_deliveries(notification_id, subscription_id);
-CREATE INDEX idx_push_deliveries_due ON push_deliveries(next_at) WHERE status = 'pending';
-CREATE INDEX idx_push_deliveries_app ON push_deliveries(app_id) WHERE status = 'pending';
+CREATE UNIQUE INDEX idx_push_deliveries_unique       ON push_deliveries(notification_id, subscription_id);
+CREATE INDEX idx_push_deliveries_notification ON push_deliveries(notification_id, id);
+CREATE INDEX idx_push_deliveries_due          ON push_deliveries(kind, next_at) WHERE status = 'pending';
+CREATE INDEX idx_push_deliveries_app          ON push_deliveries(app_id) WHERE status = 'pending';
+CREATE INDEX idx_push_deliveries_created      ON push_deliveries(created_at) WHERE status <> 'pending';
 
-INSERT INTO push_deliveries(notification_id, app_id, subscription_id, kind, user_id, owner, label, platform, attempts, next_at, created_at)
-SELECT j.notification_id, p.app_id, j.subscription_id, p.kind, p.user_id, p.owner, p.label, p.platform, j.attempts, j.next_at, j.created_at
-FROM push_jobs j JOIN push_subscriptions p ON p.id = j.subscription_id;
-DROP TABLE push_jobs;
-
-ALTER TABLE notifications ADD COLUMN push_opened INTEGER NOT NULL DEFAULT 0;
-CREATE INDEX idx_notifications_unpushed ON notifications(starts_at) WHERE pushed_at IS NULL;
-
-ALTER TABLE push_subscriptions ADD COLUMN all_notifications INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE telegram_links (
+  code       TEXT PRIMARY KEY,
+  app_id     TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  user_id    TEXT NOT NULL,
+  locale     TEXT NOT NULL DEFAULT '',
+  expires_at INTEGER NOT NULL
+) WITHOUT ROWID;
 `,
 }
 
+// ErrOldSchema means the database was made by a development build whose
+// schema this one cannot read.
+var ErrOldSchema = errors.New("this database was made by an earlier development build of NotifyCenter; " +
+	"move it away (it is a single file) and start again with an empty data directory")
+
 func (s *Store) migrate(ctx context.Context) error {
-	var current int
+	var current, appID int
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
 		return fmt.Errorf("read schema version: %w", err)
+	}
+	if err := s.db.QueryRowContext(ctx, "PRAGMA application_id").Scan(&appID); err != nil {
+		return fmt.Errorf("read schema id: %w", err)
+	}
+	if current > 0 && appID != schemaID {
+		return ErrOldSchema
 	}
 	if current > len(migrations) {
 		return fmt.Errorf("database schema version %d is newer than this build supports (%d); upgrade NotifyCenter", current, len(migrations))
@@ -264,7 +277,7 @@ func (s *Store) migrate(ctx context.Context) error {
 			tx.Rollback()
 			return fmt.Errorf("migration %d: %w", v+1, err)
 		}
-		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", v+1)); err != nil {
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d; PRAGMA application_id = %d", v+1, schemaID)); err != nil {
 			tx.Rollback()
 			return err
 		}
@@ -273,6 +286,13 @@ func (s *Store) migrate(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// Optimize keeps the query planner's statistics up to date. It is cheap
+// and meant to run now and then, e.g. hourly.
+func (s *Store) Optimize(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, "PRAGMA optimize")
+	return err
 }
 
 // GetMeta reads a setting. It returns "" when the key is unset.

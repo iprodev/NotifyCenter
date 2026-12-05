@@ -279,18 +279,27 @@ func (s *Server) Run(ctx context.Context) {
 	}
 }
 
+// purge deletes old data as configured and refreshes the query planner's
+// statistics. It runs at start and every hour.
 func (s *Server) purge(ctx context.Context) {
-	if s.cfg.RetentionDays <= 0 {
-		return
+	now := s.store.Now()
+	ago := func(days int) time.Time {
+		if days <= 0 {
+			return time.Time{}
+		}
+		return now.AddDate(0, 0, -days)
 	}
-	cutoff := s.store.Now().AddDate(0, 0, -s.cfg.RetentionDays)
-	n, err := s.store.Purge(ctx, cutoff)
+	res, err := s.store.PurgeData(ctx, store.Retention{
+		Ended: ago(s.cfg.RetentionDays), Personal: ago(s.cfg.PersonalDays), Deliveries: ago(s.cfg.DeliveryDays),
+	})
 	if err != nil {
 		s.log.Warn("purge", "error", err)
-		return
 	}
-	if n > 0 {
-		s.log.Info("purged old notifications", "count", n)
+	if res.Notifications > 0 || res.Deliveries > 0 {
+		s.log.Info("purged old data", "notifications", res.Notifications, "deliveries", res.Deliveries)
+	}
+	if err := s.store.Optimize(ctx); err != nil && ctx.Err() == nil {
+		s.log.Warn("optimize", "error", err)
 	}
 }
 

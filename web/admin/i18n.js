@@ -128,6 +128,7 @@ const en = {
   // delivery report, webhooks, one user
   delivery: 'Delivery', deliveryHint: 'Every device, chat and webhook this notification was pushed to.',
   dTotal: 'Sent to', dDelivered: 'Delivered', dFailed: 'Failed', dPending: 'Waiting', dOpened: 'Opened',
+  deliveryPruned: 'The per-device details are kept for {n} days; these are the totals.',
   channel: 'Channel', failures: 'Failures', allDeliveries: 'All deliveries', noDeliveries: 'Nothing was pushed yet.',
   stDelivered: 'Delivered', stFailed: 'Failed', stPending: 'Waiting', stOpened: 'Opened',
   webhooks: 'Webhooks', webhooksHint: 'Post notifications to Discord, Slack or your own endpoint. Pushed notifications go to every webhook.',
@@ -253,6 +254,7 @@ const fa = {
   vapidKey: 'کلید عمومی VAPID',
   delivery: 'تحویل', deliveryHint: 'همه‌ی دستگاه‌ها، چت‌ها و وب‌هوک‌هایی که این اعلان برایشان پوش شد.',
   dTotal: 'ارسال به', dDelivered: 'رسیده', dFailed: 'ناموفق', dPending: 'در صف', dOpened: 'باز شده',
+  deliveryPruned: 'جزئیات هر دستگاه {n} روز نگه داشته می‌شود؛ این‌ها مجموع‌ها هستند.',
   channel: 'کانال', failures: 'خطاها', allDeliveries: 'همه‌ی ارسال‌ها', noDeliveries: 'هنوز چیزی پوش نشده است.',
   stDelivered: 'رسیده', stFailed: 'ناموفق', stPending: 'در صف', stOpened: 'باز شده',
   webhooks: 'وب‌هوک‌ها', webhooksHint: 'اعلان‌ها را به Discord، Slack یا آدرس خودتان بفرستید. اعلان‌های پوش‌شده به همه‌ی وب‌هوک‌ها می‌روند.',
