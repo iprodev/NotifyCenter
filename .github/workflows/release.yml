@@ -79,6 +79,17 @@ jobs:
           (cd dist && sha256sum * > checksums.txt)
           ls -la dist
 
+      - name: Release notes from CHANGELOG.md
+        run: |
+          # The section under "## <version>", up to the next "## " heading.
+          awk -v v="$VERSION" '
+            index($0, "## " v " ") == 1 || $0 == "## " v { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if [ -s notes.md ]; then echo "NOTES=--notes-file=notes.md" >> "$GITHUB_ENV"; else echo "NOTES=--generate-notes" >> "$GITHUB_ENV"; fi
+          cat notes.md
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,7 +97,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/* --title "NotifyCenter $TAG" --generate-notes --target "$GITHUB_SHA"
+            gh release create "$TAG" dist/* --title "NotifyCenter $TAG" "$NOTES" --target "$GITHUB_SHA"
           fi
 
   docker:
