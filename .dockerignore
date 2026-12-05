@@ -1,0 +1,8 @@
+.git
+.github
+data
+dist
+docs
+*.db
+*.md
+!README.md

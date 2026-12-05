@@ -1,0 +1,17 @@
+services:
+  notifycenter:
+    image: ghcr.io/iprodev/notifycenter:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Admin panel password. Remove it to get a random one in the logs
+      # (docker compose logs notifycenter) that you can change in the panel.
+      NC_ADMIN_PASSWORD: change-me-to-something-long
+      # Uncomment when a reverse proxy or Cloudflare Tunnel sits in front.
+      # NC_TRUST_PROXY: "true"
+    volumes:
+      - notifycenter-data:/data
+
+volumes:
+  notifycenter-data:

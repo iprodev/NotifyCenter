@@ -1,0 +1,317 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/iprodev/notifycenter/internal/ids"
+	"github.com/iprodev/notifycenter/internal/inbox"
+	"github.com/iprodev/notifycenter/internal/model"
+	"github.com/iprodev/notifycenter/internal/store"
+)
+
+// principal is who is calling the management API.
+type principal struct {
+	admin   bool   // admin token or admin session
+	app     string // set when calling with an app's secret key
+	session bool   // signed in through the admin panel
+}
+
+type principalKey struct{}
+
+func principalFrom(ctx context.Context) principal { return ctx.Value(principalKey{}).(principal) }
+
+const sessionCookie = "nc_session"
+
+// authenticate works out who sent r. ok is false when no credentials are
+// valid.
+func (s *Server) authenticate(r *http.Request) (principal, bool, error) {
+	if auth := r.Header.Get("Authorization"); auth != "" {
+		scheme, token, found := strings.Cut(auth, " ")
+		if !found || !strings.EqualFold(scheme, "Bearer") {
+			return principal{}, false, nil
+		}
+		token = strings.TrimSpace(token)
+		if s.cfg.AdminToken != "" && ids.Equal(token, s.cfg.AdminToken) {
+			return principal{admin: true}, true, nil
+		}
+		if strings.HasPrefix(token, "sk_") {
+			app, err := s.store.AppBySecret(r.Context(), token)
+			if errors.Is(err, store.ErrNotFound) {
+				return principal{}, false, nil
+			}
+			if err != nil {
+				return principal{}, false, err
+			}
+			return principal{app: app.ID}, true, nil
+		}
+		return principal{}, false, nil
+	}
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return principal{}, false, nil
+	}
+	valid, err := s.store.SessionValid(r.Context(), c.Value)
+	if err != nil || !valid {
+		return principal{}, false, err
+	}
+	return principal{admin: true, session: true}, true, nil
+}
+
+func (s *Server) guardManage(adminOnly bool, next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip := clientIP(r, s.cfg.TrustProxy)
+		if ok, wait := s.manageLimit.allow(ip); !ok {
+			retryAfter(w, wait)
+			writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests. Slow down.")
+			return
+		}
+		p, ok, err := s.authenticate(r)
+		if err != nil {
+			s.internal(w, err)
+			return
+		}
+		if !ok {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="NotifyCenter"`)
+			writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in, or send an app secret key as a Bearer token.")
+			return
+		}
+		// A custom header cannot be sent cross-site without a CORS
+		// preflight, which this API never grants, so it stops CSRF.
+		if p.session && r.Method != http.MethodGet && r.Method != http.MethodHead &&
+			r.Header.Get("X-Requested-With") != "NotifyCenter" {
+			writeError(w, http.StatusForbidden, "csrf", "Missing the X-Requested-With: NotifyCenter header.")
+			return
+		}
+		if adminOnly && !p.admin {
+			writeError(w, http.StatusForbidden, "forbidden", "App keys can only manage notifications. Use the admin panel or admin token.")
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+	})
+}
+
+func (s *Server) manage(next http.HandlerFunc) http.Handler { return s.guardManage(false, next) }
+func (s *Server) admin(next http.HandlerFunc) http.Handler  { return s.guardManage(true, next) }
+
+// loadOwned loads a notification the caller may access.
+func (s *Server) loadOwned(w http.ResponseWriter, r *http.Request) (model.Notification, bool) {
+	p := principalFrom(r.Context())
+	n, err := s.store.GetNotification(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) || (err == nil && p.app != "" && n.App != p.app) {
+		writeError(w, http.StatusNotFound, "not_found", "No notification has this ID.")
+		return n, false
+	}
+	if err != nil {
+		s.internal(w, err)
+		return n, false
+	}
+	return n, true
+}
+
+func (s *Server) handleListNotifications(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r.Context())
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	f := store.ListFilter{
+		App:    q.Get("app"),
+		Status: q.Get("status"),
+		Query:  q.Get("q"),
+		Limit:  limit,
+		Cursor: q.Get("cursor"),
+	}
+	if p.app != "" {
+		if f.App != "" && f.App != p.app {
+			writeError(w, http.StatusForbidden, "forbidden", "This key belongs to another app.")
+			return
+		}
+		f.App = p.app
+	}
+	list, next, err := s.store.ListNotifications(r.Context(), f)
+	if writeValidation(w, err) {
+		return
+	} else if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": list, "nextCursor": next})
+}
+
+func (s *Server) handleGetNotification(w http.ResponseWriter, r *http.Request) {
+	if n, ok := s.loadOwned(w, r); ok {
+		writeJSON(w, http.StatusOK, n)
+	}
+}
+
+func (s *Server) handleCreateNotification(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r.Context())
+	body, ok := readBody(w, r)
+	if !ok {
+		return
+	}
+	var in model.NotificationInput
+	if err := decodeStrict(body, &in); err != nil {
+		badJSON(w, err)
+		return
+	}
+	if p.app != "" {
+		if in.App != "" && in.App != p.app {
+			writeError(w, http.StatusForbidden, "forbidden", "This key belongs to another app.")
+			return
+		}
+		in.App = p.app
+	}
+	if err := in.Normalize(s.store.Now()); writeValidation(w, err) {
+		return
+	}
+	idem := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if len(idem) > 200 {
+		writeError(w, http.StatusBadRequest, "invalid_idempotency_key", "Idempotency-Key must be at most 200 characters.")
+		return
+	}
+	n, replayed, err := s.store.CreateNotification(r.Context(), in, idem)
+	if writeValidation(w, err) {
+		return
+	} else if err != nil {
+		s.internal(w, err)
+		return
+	}
+	if replayed {
+		w.Header().Set("Idempotent-Replayed", "true")
+		writeJSON(w, http.StatusOK, n)
+		return
+	}
+	s.changed(n)
+	w.Header().Set("Location", "/v1/notifications/"+n.ID)
+	writeJSON(w, http.StatusCreated, n)
+}
+
+// handleUpdateNotification applies a partial update. Fields left out keep
+// their value; translations, data and actions are replaced as a whole when
+// present.
+func (s *Server) handleUpdateNotification(w http.ResponseWriter, r *http.Request) {
+	existing, ok := s.loadOwned(w, r)
+	if !ok {
+		return
+	}
+	body, ok := readBody(w, r)
+	if !ok {
+		return
+	}
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(body, &present); err != nil {
+		badJSON(w, jsonProblem(err))
+		return
+	}
+	in := existing.ToInput()
+	for _, field := range []string{"translations", "data", "actions"} {
+		if _, ok := present[field]; ok {
+			switch field {
+			case "translations":
+				in.Translations = nil
+			case "data":
+				in.Data = nil
+			case "actions":
+				in.Actions = nil
+			}
+		}
+	}
+	if err := decodeStrict(body, &in); err != nil {
+		badJSON(w, err)
+		return
+	}
+	if in.App != existing.App {
+		writeValidation(w, &model.ValidationError{Fields: []model.FieldError{{Field: "app", Message: "cannot be changed"}}})
+		return
+	}
+	if err := in.Normalize(s.store.Now()); writeValidation(w, err) {
+		return
+	}
+	n, err := s.store.UpdateNotification(r.Context(), existing.ID, in)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	s.changed(n)
+	writeJSON(w, http.StatusOK, n)
+}
+
+func (s *Server) handleDeleteNotification(w http.ResponseWriter, r *http.Request) {
+	n, ok := s.loadOwned(w, r)
+	if !ok {
+		return
+	}
+	if err := s.store.DeleteNotification(r.Context(), n.ID); err != nil {
+		s.internal(w, err)
+		return
+	}
+	s.changed(n)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleArchive(archive bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		n, ok := s.loadOwned(w, r)
+		if !ok {
+			return
+		}
+		updated, err := s.store.SetArchived(r.Context(), n.ID, archive)
+		if err != nil {
+			s.internal(w, err)
+			return
+		}
+		s.changed(updated)
+		writeJSON(w, http.StatusOK, updated)
+	}
+}
+
+// changed tells live clients of the notification's app to fetch again.
+func (s *Server) changed(n model.Notification) {
+	s.hub.publish(n.App, "", streamEvent{Type: "changed", ID: n.ID})
+}
+
+// handlePreview renders an unsaved notification the way a client in the
+// given locale would receive it.
+func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r.Context())
+	body, ok := readBody(w, r)
+	if !ok {
+		return
+	}
+	var in model.NotificationInput
+	if err := decodeStrict(body, &in); err != nil {
+		badJSON(w, err)
+		return
+	}
+	switch {
+	case p.app != "":
+		in.App = p.app
+	case in.App == "":
+		in.App = "preview"
+	}
+	now := s.store.Now()
+	if in.StartsAt == nil || in.StartsAt.After(now) {
+		in.StartsAt = &now
+	}
+	in.EndsAt = nil
+	in.TTL = 0
+	if strings.TrimSpace(in.Title) == "" {
+		in.Title = "…"
+	}
+	if err := in.Normalize(now); writeValidation(w, err) {
+		return
+	}
+	n := model.Notification{
+		ID: "preview", App: in.App, Display: in.Display, Level: in.Level, Title: in.Title, Body: in.Body,
+		Format: in.Format, Translations: in.Translations, ImageURL: in.ImageURL, Actions: in.Actions,
+		Data: in.Data, Priority: in.Priority, Dismissible: *in.Dismissible, Inbox: *in.Inbox,
+		Target: in.Target, StartsAt: now.Add(-time.Minute),
+	}
+	item := inbox.ToItem(n, model.UserState{}, r.URL.Query().Get("locale"))
+	writeJSON(w, http.StatusOK, item)
+}

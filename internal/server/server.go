@@ -1,0 +1,257 @@
+// Package server implements the HTTP API, the live streams, the admin
+// panel and the background jobs.
+package server
+
+import (
+	"context"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/iprodev/notifycenter/internal/config"
+	"github.com/iprodev/notifycenter/internal/store"
+)
+
+// Server is the NotifyCenter HTTP server.
+type Server struct {
+	cfg     config.Config
+	store   *store.Store
+	log     *slog.Logger
+	hub     *hub
+	assets  *assets
+	version string
+
+	clientLimit *limiter
+	manageLimit *limiter
+	loginLimit  *limiter
+	guard       *loginGuard
+}
+
+// New creates a server. web holds the admin panel under admin/ and the
+// browser SDK under sdk/.
+func New(cfg config.Config, st *store.Store, log *slog.Logger, web fs.FS, version string) (*Server, error) {
+	a, err := loadAssets(web)
+	if err != nil {
+		return nil, err
+	}
+	return &Server{
+		cfg:         cfg,
+		store:       st,
+		log:         log,
+		hub:         newHub(cfg.MaxStreams, 20),
+		assets:      a,
+		version:     version,
+		clientLimit: newLimiter(240, 120),
+		manageLimit: newLimiter(600, 120),
+		loginLimit:  newLimiter(10, 5),
+		guard:       newLoginGuard(),
+	}, nil
+}
+
+// Handler returns the root HTTP handler.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /healthz", s.handleHealth)
+
+	// Client API: public app key, CORS enabled.
+	mux.Handle("GET /v1/inbox", s.client(s.handleInbox))
+	mux.Handle("POST /v1/inbox/events", s.client(s.handleEvents))
+	mux.Handle("POST /v1/inbox/read-all", s.client(s.handleReadAll))
+	mux.Handle("GET /v1/stream", s.client(s.handleStream))
+	for _, p := range []string{"/v1/inbox", "/v1/inbox/events", "/v1/inbox/read-all", "/v1/stream"} {
+		mux.HandleFunc("OPTIONS "+p, s.handlePreflight)
+	}
+
+	// Management API: app secret key, admin token or admin session.
+	mux.Handle("GET /v1/notifications", s.manage(s.handleListNotifications))
+	mux.Handle("POST /v1/notifications", s.manage(s.handleCreateNotification))
+	mux.Handle("GET /v1/notifications/{id}", s.manage(s.handleGetNotification))
+	mux.Handle("PATCH /v1/notifications/{id}", s.manage(s.handleUpdateNotification))
+	mux.Handle("DELETE /v1/notifications/{id}", s.manage(s.handleDeleteNotification))
+	mux.Handle("POST /v1/notifications/{id}/archive", s.manage(s.handleArchive(true)))
+	mux.Handle("POST /v1/notifications/{id}/unarchive", s.manage(s.handleArchive(false)))
+	mux.Handle("POST /v1/preview", s.manage(s.handlePreview))
+
+	// Admin API: admin token or admin session only.
+	mux.Handle("GET /v1/apps", s.admin(s.handleListApps))
+	mux.Handle("POST /v1/apps", s.admin(s.handleCreateApp))
+	mux.Handle("GET /v1/apps/{id}", s.admin(s.handleGetApp))
+	mux.Handle("PATCH /v1/apps/{id}", s.admin(s.handleUpdateApp))
+	mux.Handle("DELETE /v1/apps/{id}", s.admin(s.handleDeleteApp))
+	mux.Handle("POST /v1/apps/{id}/rotate-secret", s.admin(s.handleRotateSecret))
+	mux.Handle("POST /v1/apps/{id}/rotate-public-key", s.admin(s.handleRotatePublicKey))
+	mux.Handle("GET /v1/overview", s.admin(s.handleOverview))
+
+	// Admin sign-in.
+	mux.HandleFunc("POST /v1/auth/login", s.handleLogin)
+	mux.HandleFunc("POST /v1/auth/logout", s.handleLogout)
+	mux.HandleFunc("GET /v1/auth/session", s.handleSession)
+	mux.Handle("POST /v1/auth/password", s.admin(s.handlePassword))
+
+	mux.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "not_found", "There is no such API endpoint.")
+	})
+
+	// Static files.
+	mux.HandleFunc("GET /sdk/{file}", s.handleSDK)
+	mux.HandleFunc("GET /admin/{path...}", s.handleAdmin)
+	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/admin/", http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/admin/", http.StatusFound)
+	})
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		if !s.assets.serve(w, r, "/admin/icon.svg", "public, max-age=86400") {
+			http.NotFound(w, r)
+		}
+	})
+
+	return s.middleware(mux)
+}
+
+func (s *Server) middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Server", "NotifyCenter")
+		sw := &statusWriter{ResponseWriter: w}
+		defer func() {
+			if rec := recover(); rec != nil {
+				s.log.Error("panic", "path", r.URL.Path, "error", rec)
+				if sw.status == 0 {
+					writeError(sw, http.StatusInternalServerError, "internal", "Something went wrong.")
+				}
+			}
+			level := slog.LevelDebug
+			if sw.status >= 500 {
+				level = slog.LevelWarn
+			}
+			s.log.Log(r.Context(), level, "request",
+				"method", r.Method, "path", r.URL.Path, "status", sw.status,
+				"bytes", sw.bytes, "ms", time.Since(start).Milliseconds(),
+				"ip", clientIP(r, s.cfg.TrustProxy))
+		}()
+		next.ServeHTTP(sw, r)
+	})
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	if err := s.store.Ping(ctx); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "database unavailable"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": s.version, "streams": s.hub.count()})
+}
+
+func (s *Server) handleSDK(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
+	if !s.assets.serve(w, r, "/sdk/"+r.PathValue("file"), "public, max-age=300, stale-while-revalidate=86400") {
+		http.NotFound(w, r)
+	}
+}
+
+const adminCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' https: http: data:; font-src 'self'; connect-src 'self'; " +
+	"frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+
+func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
+	p := r.PathValue("path")
+	if p == "" || p == "index.html" {
+		p = "index.html"
+	}
+	h := w.Header()
+	h.Set("Content-Security-Policy", adminCSP)
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	cache := "no-cache"
+	if !s.assets.serve(w, r, "/admin/"+p, cache) {
+		http.NotFound(w, r)
+	}
+}
+
+// Run starts the background jobs and blocks until ctx ends.
+func (s *Server) Run(ctx context.Context) {
+	tick := time.NewTicker(10 * time.Second)
+	defer tick.Stop()
+	sweep := time.NewTicker(time.Minute)
+	defer sweep.Stop()
+	purge := time.NewTicker(time.Hour)
+	defer purge.Stop()
+
+	last := s.store.Now()
+	s.purge(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			now := s.store.Now()
+			trans, err := s.store.Transitions(ctx, last, now)
+			if err != nil {
+				s.log.Warn("scheduler", "error", err)
+				continue
+			}
+			last = now
+			for _, t := range trans {
+				s.hub.publish(t.App, "", streamEvent{Type: "changed", ID: t.ID})
+			}
+		case <-sweep.C:
+			s.clientLimit.sweep()
+			s.manageLimit.sweep()
+			s.loginLimit.sweep()
+			s.guard.sweep()
+		case <-purge.C:
+			s.purge(ctx)
+		}
+	}
+}
+
+func (s *Server) purge(ctx context.Context) {
+	if s.cfg.RetentionDays <= 0 {
+		return
+	}
+	cutoff := s.store.Now().AddDate(0, 0, -s.cfg.RetentionDays)
+	n, err := s.store.Purge(ctx, cutoff)
+	if err != nil {
+		s.log.Warn("purge", "error", err)
+		return
+	}
+	if n > 0 {
+		s.log.Info("purged old notifications", "count", n)
+	}
+}
+
+// Shutdown ends every live stream so the HTTP server can stop.
+func (s *Server) Shutdown() { s.hub.close() }
+
+func retryAfter(w http.ResponseWriter, d time.Duration) {
+	secs := int(d.Seconds() + 0.999)
+	if secs < 1 {
+		secs = 1
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(secs))
+}
+
+func splitList(s string) []string {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	parts := strings.Split(s, ",")
+	out := parts[:0]
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}

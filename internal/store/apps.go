@@ -1,0 +1,202 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"github.com/iprodev/notifycenter/internal/ids"
+	"github.com/iprodev/notifycenter/internal/model"
+)
+
+const appCols = `id, name, public_key, secret_hint, allowed_origins, created_at, updated_at`
+
+func newPublicKey() string { return ids.Token("pk_", 24) }
+func newSecretKey() string { return ids.Token("sk_", 40) }
+
+func hint(secret string) string { return secret[len(secret)-4:] }
+
+func scanApp(row interface{ Scan(...any) error }) (model.App, error) {
+	var a model.App
+	var origins string
+	var created, updated int64
+	if err := row.Scan(&a.ID, &a.Name, &a.PublicKey, &a.SecretHint, &origins, &created, &updated); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return a, ErrNotFound
+		}
+		return a, err
+	}
+	a.CreatedAt, a.UpdatedAt = fromMS(created), fromMS(updated)
+	if err := json.Unmarshal([]byte(origins), &a.AllowedOrigins); err != nil || a.AllowedOrigins == nil {
+		a.AllowedOrigins = []string{}
+	}
+	return a, nil
+}
+
+// CreateApp creates an app and returns it with its secret key, which is
+// only ever available at this point.
+func (s *Store) CreateApp(ctx context.Context, in model.AppInput) (model.App, string, error) {
+	now := ms(s.Now())
+	secret := newSecretKey()
+	origins, _ := json.Marshal(in.AllowedOrigins)
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO apps(id, name, public_key, secret_hash, secret_hint, allowed_origins, created_at, updated_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
+		in.ID, in.Name, newPublicKey(), ids.Hash(secret), hint(secret), string(origins), now, now)
+	if err != nil {
+		if isUnique(err) {
+			return model.App{}, "", ErrConflict
+		}
+		return model.App{}, "", err
+	}
+	app, err := s.GetApp(ctx, in.ID)
+	return app, secret, err
+}
+
+// GetApp loads an app with its notification counts.
+func (s *Store) GetApp(ctx context.Context, id string) (model.App, error) {
+	app, err := scanApp(s.db.QueryRowContext(ctx, `SELECT `+appCols+` FROM apps WHERE id = ?`, id))
+	if err != nil {
+		return app, err
+	}
+	counts, err := s.appCounts(ctx)
+	if err != nil {
+		return app, err
+	}
+	app.Counts = counts[app.ID]
+	return app, nil
+}
+
+// AppByPublicKey finds the app a client key belongs to.
+func (s *Store) AppByPublicKey(ctx context.Context, key string) (model.App, error) {
+	return scanApp(s.db.QueryRowContext(ctx, `SELECT `+appCols+` FROM apps WHERE public_key = ?`, key))
+}
+
+// AppBySecret finds the app a secret key belongs to.
+func (s *Store) AppBySecret(ctx context.Context, secret string) (model.App, error) {
+	return scanApp(s.db.QueryRowContext(ctx, `SELECT `+appCols+` FROM apps WHERE secret_hash = ?`, ids.Hash(secret)))
+}
+
+// ListApps returns every app, ordered by name.
+func (s *Store) ListApps(ctx context.Context) ([]model.App, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+appCols+` FROM apps ORDER BY name COLLATE NOCASE, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	apps := []model.App{}
+	for rows.Next() {
+		a, err := scanApp(rows)
+		if err != nil {
+			return nil, err
+		}
+		apps = append(apps, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	counts, err := s.appCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range apps {
+		apps[i].Counts = counts[apps[i].ID]
+	}
+	return apps, nil
+}
+
+func (s *Store) appCounts(ctx context.Context) (map[string]model.AppCounts, error) {
+	now := ms(s.Now())
+	rows, err := s.db.QueryContext(ctx, `
+SELECT app_id,
+  SUM(CASE WHEN archived_at IS NULL AND draft = 0 AND starts_at <= ?1 AND (ends_at IS NULL OR ends_at > ?1) THEN 1 ELSE 0 END),
+  SUM(CASE WHEN archived_at IS NULL AND draft = 0 AND starts_at > ?1 THEN 1 ELSE 0 END),
+  SUM(CASE WHEN archived_at IS NULL AND draft = 1 THEN 1 ELSE 0 END),
+  COUNT(*)
+FROM notifications GROUP BY app_id`, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]model.AppCounts{}
+	for rows.Next() {
+		var id string
+		var c model.AppCounts
+		if err := rows.Scan(&id, &c.Active, &c.Scheduled, &c.Draft, &c.Total); err != nil {
+			return nil, err
+		}
+		out[id] = c
+	}
+	return out, rows.Err()
+}
+
+// UpdateApp changes the name and allowed origins of an app.
+func (s *Store) UpdateApp(ctx context.Context, id string, in model.AppInput) (model.App, error) {
+	origins, _ := json.Marshal(in.AllowedOrigins)
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE apps SET name = ?, allowed_origins = ?, updated_at = ? WHERE id = ?`,
+		in.Name, string(origins), ms(s.Now()), id)
+	if err != nil {
+		return model.App{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return model.App{}, ErrNotFound
+	}
+	return s.GetApp(ctx, id)
+}
+
+// RotateSecret replaces the secret key of an app and returns the new one.
+func (s *Store) RotateSecret(ctx context.Context, id string) (model.App, string, error) {
+	secret := newSecretKey()
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE apps SET secret_hash = ?, secret_hint = ?, updated_at = ? WHERE id = ?`,
+		ids.Hash(secret), hint(secret), ms(s.Now()), id)
+	if err != nil {
+		return model.App{}, "", err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return model.App{}, "", ErrNotFound
+	}
+	app, err := s.GetApp(ctx, id)
+	return app, secret, err
+}
+
+// RotatePublicKey replaces the client key of an app. Clients using the old
+// key stop working.
+func (s *Store) RotatePublicKey(ctx context.Context, id string) (model.App, error) {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE apps SET public_key = ?, updated_at = ? WHERE id = ?`, newPublicKey(), ms(s.Now()), id)
+	if err != nil {
+		return model.App{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return model.App{}, ErrNotFound
+	}
+	return s.GetApp(ctx, id)
+}
+
+// DeleteApp deletes an app with all its notifications and their state.
+func (s *Store) DeleteApp(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM user_states WHERE app_id = ?`, id); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM apps WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
+func isUnique(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
+}

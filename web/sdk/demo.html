@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>NotifyCenter test page</title>
+  <link rel="icon" href="../admin/icon.svg" type="image/svg+xml">
+  <style>
+    :root { color-scheme: light dark; --bg: #f7f7f9; --card: #fff; --fg: #1c2024; --mu: #60646c; --bd: #e4e4e9; --a: #5b5bd6; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #111113; --card: #18191b; --fg: #edeef0; --mu: #a0a7b4; --bd: #2a2c30; --a: #8b8dff; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.55 system-ui, -apple-system, 'Segoe UI', Roboto, Tahoma, sans-serif; background: var(--bg); color: var(--fg); }
+    header { position: sticky; top: 0; display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--bd); }
+    header b { flex: 1; font-size: 16px; }
+    main { max-width: 640px; margin: 0 auto; padding: 20px 16px 120px; }
+    .card { background: var(--card); border: 1px solid var(--bd); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+    h1 { font-size: 22px; margin: 4px 0 6px; }
+    p { color: var(--mu); margin: 0 0 12px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 6px; }
+    input, select { width: 100%; min-height: 40px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--bd); background: var(--bg); color: var(--fg); font: inherit; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    button { min-height: 40px; padding: 8px 16px; border-radius: 10px; border: 0; background: var(--a); color: #fff; font: inherit; font-weight: 600; margin-top: 14px; cursor: pointer; }
+    code { font-size: 12.5px; word-break: break-all; }
+    #log { font: 12px/1.5 ui-monospace, Menlo, monospace; color: var(--mu); white-space: pre-wrap; max-height: 180px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <header><b>My App</b><span id="bell"></span></header>
+  <div id="banners"></div>
+  <main>
+    <div class="card">
+      <h1>NotifyCenter test page</h1>
+      <p>This page acts like one of your apps. Publish a notification in the admin panel and watch it arrive here.</p>
+      <form id="cfg">
+        <label for="key">Public key</label>
+        <input id="key" placeholder="pk_…" autocomplete="off" spellcheck="false">
+        <div class="row">
+          <div><label for="user">User ID</label><input id="user" autocomplete="off"></div>
+          <div><label for="locale">Language</label>
+            <select id="locale">
+              <option value="en">English</option><option value="fa">فارسی</option><option value="ckb">کوردی (سۆرانی)</option>
+              <option value="kmr">Kurmancî</option><option value="ar">العربية</option><option value="sv">Svenska</option>
+              <option value="de">Deutsch</option><option value="tr">Türkçe</option>
+            </select></div>
+        </div>
+        <div class="row">
+          <div><label for="platform">Platform</label><input id="platform" value="web"></div>
+          <div><label for="version">App version</label><input id="version" placeholder="1.0.0"></div>
+        </div>
+        <label for="tags">Tags</label>
+        <input id="tags" placeholder="pro, beta">
+        <button type="submit">Connect</button>
+      </form>
+    </div>
+    <div class="card"><b>Events</b><div id="log"></div></div>
+  </main>
+  <script src="notifycenter.js"></script>
+  <script src="demo.js"></script>
+</body>
+</html>

@@ -1,0 +1,199 @@
+// Package model holds the domain types shared by the store, the HTTP API and
+// the inbox resolver, together with input validation.
+package model
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// Display types decide how a client presents a notification.
+const (
+	DisplayInbox  = "inbox"  // only listed in the inbox (bell)
+	DisplayToast  = "toast"  // short popup, shown once
+	DisplayBanner = "banner" // bar across the top until dismissed
+	DisplayModal  = "modal"  // dialog until dismissed or acted on
+)
+
+// Displays lists every display type in a stable order.
+var Displays = []string{DisplayInbox, DisplayToast, DisplayBanner, DisplayModal}
+
+// Levels lists the severity levels in a stable order.
+var Levels = []string{"info", "success", "warning", "error"}
+
+// Formats lists the accepted body formats.
+var Formats = []string{"text", "markdown"}
+
+// Statuses a notification can be in. They are derived, never stored.
+const (
+	StatusDraft     = "draft"
+	StatusScheduled = "scheduled"
+	StatusActive    = "active"
+	StatusExpired   = "expired"
+	StatusArchived  = "archived"
+)
+
+// App is one of your applications. Clients read with its public key and
+// servers publish with its secret key.
+type App struct {
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	PublicKey      string    `json:"publicKey"`
+	SecretHint     string    `json:"secretHint"`
+	AllowedOrigins []string  `json:"allowedOrigins"`
+	CreatedAt      time.Time `json:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt"`
+	Counts         AppCounts `json:"counts"`
+}
+
+// AppCounts summarises the notifications of an app by status.
+type AppCounts struct {
+	Active    int `json:"active"`
+	Scheduled int `json:"scheduled"`
+	Draft     int `json:"draft"`
+	Total     int `json:"total"`
+}
+
+// Action is a button on a notification.
+type Action struct {
+	ID    string `json:"id,omitempty"`
+	Label string `json:"label"`
+	URL   string `json:"url,omitempty"`
+}
+
+// Translation overrides the text of a notification for one locale.
+// Actions holds button labels by index.
+type Translation struct {
+	Title   string   `json:"title,omitempty"`
+	Body    string   `json:"body,omitempty"`
+	Actions []string `json:"actions,omitempty"`
+}
+
+// Target narrows who receives a notification. Empty fields do not restrict.
+type Target struct {
+	Users      []string `json:"users"`
+	Platforms  []string `json:"platforms"`
+	Locales    []string `json:"locales"`
+	Tags       []string `json:"tags"`
+	MinVersion string   `json:"minVersion"`
+	MaxVersion string   `json:"maxVersion"`
+}
+
+// Notification is a stored notification as the management API returns it.
+type Notification struct {
+	ID           string                 `json:"id"`
+	App          string                 `json:"app"`
+	Display      string                 `json:"display"`
+	Level        string                 `json:"level"`
+	Title        string                 `json:"title"`
+	Body         string                 `json:"body"`
+	Format       string                 `json:"format"`
+	Translations map[string]Translation `json:"translations"`
+	ImageURL     string                 `json:"imageUrl"`
+	Actions      []Action               `json:"actions"`
+	Data         json.RawMessage        `json:"data"`
+	Priority     int                    `json:"priority"`
+	Dismissible  bool                   `json:"dismissible"`
+	Inbox        bool                   `json:"inbox"`
+	Target       Target                 `json:"target"`
+	StartsAt     time.Time              `json:"startsAt"`
+	EndsAt       *time.Time             `json:"endsAt"`
+	Draft        bool                   `json:"draft"`
+	ArchivedAt   *time.Time             `json:"archivedAt"`
+	CreatedAt    time.Time              `json:"createdAt"`
+	UpdatedAt    time.Time              `json:"updatedAt"`
+	Status       string                 `json:"status"`
+	Stats        *Stats                 `json:"stats,omitempty"`
+}
+
+// Stats counts unique users per interaction.
+type Stats struct {
+	Seen      int `json:"seen"`
+	Read      int `json:"read"`
+	Clicked   int `json:"clicked"`
+	Dismissed int `json:"dismissed"`
+}
+
+// StatusAt derives the status of n at time now.
+func (n *Notification) StatusAt(now time.Time) string {
+	switch {
+	case n.ArchivedAt != nil:
+		return StatusArchived
+	case n.Draft:
+		return StatusDraft
+	case n.StartsAt.After(now):
+		return StatusScheduled
+	case n.EndsAt != nil && !n.EndsAt.After(now):
+		return StatusExpired
+	default:
+		return StatusActive
+	}
+}
+
+// LiveAt reports whether clients should receive n at time now.
+func (n *Notification) LiveAt(now time.Time) bool {
+	return n.StatusAt(now) == StatusActive
+}
+
+// ToInput converts n back into an input, the starting point of a patch.
+func (n *Notification) ToInput() NotificationInput {
+	dismissible, inbox := n.Dismissible, n.Inbox
+	starts := n.StartsAt
+	in := NotificationInput{
+		App:          n.App,
+		Display:      n.Display,
+		Level:        n.Level,
+		Title:        n.Title,
+		Body:         n.Body,
+		Format:       n.Format,
+		Translations: n.Translations,
+		ImageURL:     n.ImageURL,
+		Actions:      n.Actions,
+		Data:         n.Data,
+		Priority:     n.Priority,
+		Dismissible:  &dismissible,
+		Inbox:        &inbox,
+		Target:       n.Target,
+		StartsAt:     &starts,
+		Draft:        n.Draft,
+	}
+	if n.EndsAt != nil {
+		e := *n.EndsAt
+		in.EndsAt = &e
+	}
+	return in
+}
+
+// Event types a client reports about a notification.
+const (
+	EventSeen    = "seen"
+	EventRead    = "read"
+	EventClick   = "click"
+	EventDismiss = "dismiss"
+)
+
+// UserState is what one user has done with one notification.
+type UserState struct {
+	Seen      bool `json:"seen"`
+	Read      bool `json:"read"`
+	Clicked   bool `json:"clicked"`
+	Dismissed bool `json:"dismissed"`
+}
+
+// ClientContext describes the user and device asking for its inbox.
+type ClientContext struct {
+	User     string
+	Platform string
+	Locale   string
+	Version  string
+	Tags     []string
+}
+
+// DayCount is one bucket of a daily activity series.
+type DayCount struct {
+	Day       string `json:"day"` // YYYY-MM-DD, UTC
+	Seen      int    `json:"seen"`
+	Read      int    `json:"read"`
+	Clicked   int    `json:"clicked"`
+	Dismissed int    `json:"dismissed"`
+}

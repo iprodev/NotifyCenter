@@ -1,0 +1,124 @@
+// Package config reads settings from flags and NC_* environment variables.
+// A flag wins over the environment variable of the same setting.
+package config
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Config holds every runtime setting.
+type Config struct {
+	Addr          string
+	DataDir       string
+	AdminPassword string
+	AdminToken    string
+	TrustProxy    bool
+	RetentionDays int
+	SessionTTL    time.Duration
+	PollInterval  time.Duration
+	MaxStreams    int
+	LogLevel      string
+	LogFormat     string
+	TLSCert       string
+	TLSKey        string
+}
+
+// DBPath is the location of the SQLite database.
+func (c Config) DBPath() string { return filepath.Join(c.DataDir, "notifycenter.db") }
+
+func env(key, def string) string {
+	if v, ok := os.LookupEnv(key); ok && strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v)
+	}
+	return def
+}
+
+func envInt(key string, def int) int {
+	if v := env(key, ""); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	return def
+}
+
+func envBool(key string, def bool) bool {
+	if v := env(key, ""); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			return b
+		}
+	}
+	return def
+}
+
+func envDuration(key string, def time.Duration) time.Duration {
+	if v := env(key, ""); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			return d
+		}
+		if n, err := strconv.Atoi(v); err == nil {
+			return time.Duration(n) * time.Second
+		}
+	}
+	return def
+}
+
+// Parse builds the configuration from args (without the program name) and
+// the environment.
+func Parse(name string, args []string) (Config, error) {
+	var c Config
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.StringVar(&c.Addr, "addr", env("NC_ADDR", ":8080"), "listen address (NC_ADDR)")
+	fs.StringVar(&c.DataDir, "data", env("NC_DATA_DIR", "./data"), "directory for the database (NC_DATA_DIR)")
+	fs.StringVar(&c.AdminPassword, "admin-password", env("NC_ADMIN_PASSWORD", ""), "admin panel password; set at every start when given (NC_ADMIN_PASSWORD)")
+	fs.StringVar(&c.AdminToken, "admin-token", env("NC_ADMIN_TOKEN", ""), "optional bearer token with full API access (NC_ADMIN_TOKEN)")
+	fs.BoolVar(&c.TrustProxy, "trust-proxy", envBool("NC_TRUST_PROXY", false), "read client IPs from proxy headers such as X-Forwarded-For (NC_TRUST_PROXY)")
+	fs.IntVar(&c.RetentionDays, "retention-days", envInt("NC_RETENTION_DAYS", 90), "delete notifications this many days after they end or are archived; 0 keeps them (NC_RETENTION_DAYS)")
+	fs.DurationVar(&c.SessionTTL, "session-ttl", envDuration("NC_SESSION_TTL", 7*24*time.Hour), "admin session lifetime (NC_SESSION_TTL)")
+	fs.DurationVar(&c.PollInterval, "poll-interval", envDuration("NC_POLL_INTERVAL", 60*time.Second), "how often clients without a live stream should poll (NC_POLL_INTERVAL)")
+	fs.IntVar(&c.MaxStreams, "max-streams", envInt("NC_MAX_STREAMS", 5000), "maximum open live streams (NC_MAX_STREAMS)")
+	fs.StringVar(&c.LogLevel, "log-level", env("NC_LOG_LEVEL", "info"), "debug, info, warn or error (NC_LOG_LEVEL)")
+	fs.StringVar(&c.LogFormat, "log-format", env("NC_LOG_FORMAT", "text"), "text or json (NC_LOG_FORMAT)")
+	fs.StringVar(&c.TLSCert, "tls-cert", env("NC_TLS_CERT", ""), "TLS certificate file, to serve HTTPS directly (NC_TLS_CERT)")
+	fs.StringVar(&c.TLSKey, "tls-key", env("NC_TLS_KEY", ""), "TLS key file (NC_TLS_KEY)")
+	if err := fs.Parse(args); err != nil {
+		return c, err
+	}
+	if fs.NArg() > 0 {
+		return c, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	return c, c.validate()
+}
+
+func (c Config) validate() error {
+	var errs []error
+	if c.AdminPassword != "" && len(c.AdminPassword) < 8 {
+		errs = append(errs, errors.New("NC_ADMIN_PASSWORD must be at least 8 characters"))
+	}
+	if c.AdminToken != "" && len(c.AdminToken) < 16 {
+		errs = append(errs, errors.New("NC_ADMIN_TOKEN must be at least 16 characters"))
+	}
+	if (c.TLSCert == "") != (c.TLSKey == "") {
+		errs = append(errs, errors.New("set both NC_TLS_CERT and NC_TLS_KEY, or neither"))
+	}
+	if c.RetentionDays < 0 {
+		errs = append(errs, errors.New("NC_RETENTION_DAYS cannot be negative"))
+	}
+	if c.SessionTTL < time.Minute {
+		errs = append(errs, errors.New("NC_SESSION_TTL must be at least one minute"))
+	}
+	if c.PollInterval < 5*time.Second {
+		errs = append(errs, errors.New("NC_POLL_INTERVAL must be at least 5s"))
+	}
+	if c.MaxStreams < 1 {
+		errs = append(errs, errors.New("NC_MAX_STREAMS must be at least 1"))
+	}
+	return errors.Join(errs...)
+}
