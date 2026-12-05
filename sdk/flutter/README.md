@@ -88,6 +88,22 @@ NotifyCenterScope(
 )
 ```
 
+Tapping a notification that has a link (`item.url`) records a click and opens the link. `onOpen` on the scope can handle it instead, for example to route `/orders/7` inside the app:
+
+```dart
+NotifyCenterScope(
+  client: notifications,
+  onOpen: (context, item) {
+    if (item.url!.startsWith('/')) {
+      Navigator.of(context).pushNamed(item.url!);
+      return true;
+    }
+    return false;
+  },
+  child: …,
+)
+```
+
 For opening links, the default needs [url_launcher](https://pub.dev/packages/url_launcher) set up as its docs describe. On Android 11 and later and on iOS, that means declaring the `https` scheme in your manifest or Info.plist.
 
 ### Without the widgets
@@ -108,7 +124,59 @@ await notifications.setUser(newUserId);  // after sign-in
 notifications.setLocale('ckb');
 ```
 
-The snapshot has views for each display type: `snapshot.inbox`, `snapshot.unread`, `snapshot.banners`, `snapshot.pendingToasts` and `snapshot.pendingModals`. Each `NotifyItem` carries `title`, `html`, `text`, `direction`, `level`, `actions`, `imageUrl`, your `data` and the user's `state`.
+The snapshot has views for each display type: `snapshot.inbox`, `snapshot.unread`, `snapshot.banners`, `snapshot.pendingToasts` and `snapshot.pendingModals`. Each `NotifyItem` carries `title`, `html`, `text`, `direction`, `level`, `url`, `actions`, `imageUrl`, your `data` and the user's `state`.
+
+### Signed users
+
+When the app requires signed users (a switch on the app's page in the admin panel), your backend computes `userHash = HMAC-SHA256(signing secret, user ID)` in hex and sends it to the app, for example in the sign-in response. Pass it next to the user ID:
+
+```dart
+final notifications = NotifyCenterClient(
+  server: Uri.parse('https://notify.example.com'),
+  publicKey: 'pk_…',
+  user: session.userId,
+  userHash: session.notifyHash,
+);
+
+await notifications.setUser(newUserId, userHash: newHash); // after sign-in
+```
+
+Without it, anyone who has the public key could read another user's inbox.
+
+### Push notifications (FCM)
+
+Notifications published with `"push": true` (a switch in the composer) are also sent as push notifications, so they reach the phone while the app is closed. Set it up once:
+
+1. In the admin panel, open the app's page and paste the service account JSON of your Firebase project under **Firebase** (Project settings → Service accounts → Generate new private key).
+2. Add [firebase_messaging](https://pub.dev/packages/firebase_messaging) to your app as its docs describe.
+3. Register the device token with NotifyCenter:
+
+```dart
+final messaging = FirebaseMessaging.instance;
+await messaging.requestPermission();
+final token = await messaging.getToken();
+if (token != null) await notifications.registerPushToken(token);
+messaging.onTokenRefresh.listen(notifications.registerPushToken);
+
+// The push carries the notification's link and ID in its data.
+FirebaseMessaging.onMessageOpenedApp.listen((message) {
+  final url = message.data['nc_url'];
+  if (url != null && url.isNotEmpty) openLink(url);
+});
+```
+
+The data of each push has `nc_id`, `nc_app`, `nc_level`, `nc_display`, `nc_url` and `nc_data` (your `data` as JSON). The client registers the token again by itself when you call `setUser`, `setLocale`, `setTags`, `setVersion` or `setPlatform`, so targeting keeps working. Call `unregisterPushToken()` when the user signs out.
+
+### Telegram
+
+When the server has a Telegram bot (Settings in the admin panel), users can get their notifications in Telegram too:
+
+```dart
+final link = await notifications.telegramLink(); // valid for a few minutes
+await launchUrl(link.url, mode: LaunchMode.externalApplication);
+```
+
+Telegram opens the bot, the user taps **Start**, and the chat is connected. `/stop` in the chat disconnects it. `pushConfig()` tells you whether the server has a bot (`telegram`, `telegramBot`) and whether this app has Firebase credentials (`fcm`).
 
 ### Languages
 

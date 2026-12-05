@@ -49,7 +49,7 @@ final class ApiException extends \RuntimeException
  */
 final class Client
 {
-    public const VERSION = '1.0.0';
+    public const VERSION = '1.1.0';
 
     private string $server;
     private float $timeout;
@@ -116,6 +116,41 @@ final class Client
     public function broadcast(string $title, string $body = '', array $extra = [], ?string $idempotencyKey = null): array
     {
         return $this->publish(['title' => $title, 'body' => $body] + $extra, $idempotencyKey);
+    }
+
+    /**
+     * Publishes the same notification to several apps, or to every app with
+     * $apps = '*'. Needs the admin token. Returns the created notifications,
+     * one per app.
+     *
+     * @param array<int, string>|string $apps app IDs, or '*' for all apps
+     * @param array<string, mixed> $notification
+     * @return array<int, array<string, mixed>>
+     */
+    public function broadcastApps(array|string $apps, array $notification, ?string $idempotencyKey = null): array
+    {
+        if ($apps === '*') {
+            $notification['allApps'] = true;
+        } elseif (is_array($apps)) {
+            $notification['apps'] = array_values(array_map('strval', $apps));
+        } else {
+            $notification['apps'] = [$apps];
+        }
+        unset($notification['app']);
+        $headers = $idempotencyKey !== null && $idempotencyKey !== '' ? ['Idempotency-Key: ' . $idempotencyKey] : [];
+        $res = $this->request('POST', '/v1/notifications/broadcast', $notification, $headers, $idempotencyKey !== null);
+        return $res['notifications'] ?? [];
+    }
+
+    /**
+     * The userHash of a user for apps that require signed users: give it to
+     * the browser or app together with the user ID.
+     *
+     *     $hash = Client::userHash(getenv('NOTIFYCENTER_SIGNING_SECRET'), $user->id);
+     */
+    public static function userHash(string $signingSecret, string|int $userId): string
+    {
+        return hash_hmac('sha256', (string) $userId, $signingSecret);
     }
 
     /** @return array<string, mixed> */

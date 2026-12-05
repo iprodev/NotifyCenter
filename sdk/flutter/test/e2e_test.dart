@@ -132,4 +132,16 @@ void main() {
     await sub.cancel();
     c.dispose();
   }, skip: _skip);
+
+  test('registers an FCM token and reads the push config', () async {
+    final c = client('$user-push');
+    final config = await c.pushConfig();
+    expect(config.webPush, isTrue);
+    expect(config.fcm, isFalse); // no Firebase credentials on the CI server
+    expect(await c.registerPushToken('e2e-token-${DateTime.now().microsecondsSinceEpoch}'), isFalse);
+    expect(await c.unregisterPushToken(), isTrue);
+    // Without a Telegram bot the link cannot be made.
+    await expectLater(c.telegramLink(), throwsA(isA<NotifyCenterException>()));
+    c.dispose();
+  }, skip: _skip);
 }

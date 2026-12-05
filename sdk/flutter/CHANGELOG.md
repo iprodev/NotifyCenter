@@ -1,3 +1,12 @@
+## 1.1.0
+
+- Signed users: pass `userHash` to `NotifyCenterClient` and `setUser`.
+- Links: `NotifyItem.url`. Tapping a notification with a link opens it;
+  `onOpen` on the scope can handle it instead.
+- Push notifications: `registerPushToken` and `unregisterPushToken` for
+  Firebase Cloud Messaging tokens, `pushConfig`, and `telegramLink` to
+  connect a Telegram account.
+
 ## 1.0.0
 
 - First stable release, matching NotifyCenter 1.0.0.

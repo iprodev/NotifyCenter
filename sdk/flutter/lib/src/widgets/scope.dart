@@ -14,6 +14,10 @@ typedef NotifyActionHandler = FutureOr<bool> Function(BuildContext context, Noti
 /// Handles a link tapped in a notification body. Return true when handled.
 typedef NotifyLinkHandler = FutureOr<bool> Function(BuildContext context, Uri uri);
 
+/// Handles a tap on a notification that has a link ([NotifyItem.url]).
+/// Return true when you handled it, so the link is not opened.
+typedef NotifyOpenHandler = FutureOr<bool> Function(BuildContext context, NotifyItem item);
+
 /// Makes a [NotifyCenterClient] available to the NotifyCenter widgets below
 /// it, starts it, and pauses it while the app is in the background.
 ///
@@ -36,6 +40,7 @@ class NotifyCenterScope extends StatefulWidget {
     this.strings,
     this.onAction,
     this.onLink,
+    this.onOpen,
     this.autoStart = true,
     this.pauseInBackground = true,
   });
@@ -51,6 +56,11 @@ class NotifyCenterScope extends StatefulWidget {
 
   /// Called when a link in a notification body is tapped.
   final NotifyLinkHandler? onLink;
+
+  /// Called when a notification with a link is tapped. Without it, links
+  /// with a scheme (https://, myapp://) open outside the app and relative
+  /// links go to [onLink].
+  final NotifyOpenHandler? onOpen;
 
   /// Calls [NotifyCenterClient.start] when the scope is created.
   final bool autoStart;
@@ -88,12 +98,13 @@ class NotifyCenterScope extends StatefulWidget {
 /// What a [NotifyCenterScope] provides.
 @immutable
 class NotifyCenterScopeData {
-  const NotifyCenterScopeData({required this.client, this.customStrings, this.onAction, this.onLink});
+  const NotifyCenterScopeData({required this.client, this.customStrings, this.onAction, this.onLink, this.onOpen});
 
   final NotifyCenterClient client;
   final NotifyCenterStrings? customStrings;
   final NotifyActionHandler? onAction;
   final NotifyLinkHandler? onLink;
+  final NotifyOpenHandler? onOpen;
 
   /// The labels to show: the scope's own, or the built-in ones for the
   /// client's current locale.
@@ -148,6 +159,7 @@ class _NotifyCenterScopeState extends State<NotifyCenterScope> {
         customStrings: widget.strings,
         onAction: widget.onAction,
         onLink: widget.onLink,
+        onOpen: widget.onOpen,
       ),
       child: widget.child,
     );
@@ -164,7 +176,8 @@ class _NotifyInherited extends InheritedNotifier<NotifyCenterClient> {
       super.updateShouldNotify(oldWidget) ||
       oldWidget.data.customStrings != data.customStrings ||
       oldWidget.data.onAction != data.onAction ||
-      oldWidget.data.onLink != data.onLink;
+      oldWidget.data.onLink != data.onLink ||
+      oldWidget.data.onOpen != data.onOpen;
 }
 
 const _blockedSchemes = {'javascript', 'data', 'vbscript', 'file', 'blob', 'about'};
@@ -198,4 +211,24 @@ Future<void> runNotifyLink(BuildContext context, Uri uri) async {
   final handler = NotifyCenterScope.read(context).onLink;
   if (handler != null && await handler(context, uri)) return;
   await openNotifyUri(uri);
+}
+
+/// Opens a notification's own link: records the click, lets the scope's
+/// `onOpen` handle it, and otherwise opens the link. Returns false when the
+/// notification has no link.
+Future<bool> runNotifyOpen(BuildContext context, NotifyItem item) async {
+  final url = item.url;
+  if (url == null) return false;
+  final scope = NotifyCenterScope.read(context);
+  scope.client.click(item.id);
+  final handler = scope.onOpen;
+  if (handler != null && await handler(context, item)) return true;
+  final uri = Uri.tryParse(url);
+  if (uri == null || !context.mounted) return true;
+  if (uri.hasScheme) {
+    await openNotifyUri(uri);
+  } else {
+    await runNotifyLink(context, uri);
+  }
+  return true;
 }
