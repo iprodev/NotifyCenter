@@ -44,10 +44,14 @@ jobs:
 
       - run: flutter --version
       - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter test --reporter expanded
+      - name: Analyze
+        run: flutter analyze
+      - name: Test
+        if: success() || failure()
+        run: flutter test --reporter expanded
 
       - name: Analyze the example
+        if: success() || failure()
         working-directory: sdk/flutter/example
         run: flutter pub get && flutter analyze
 

@@ -1,3 +1,5 @@
+// Kept for Flutter versions before 3.47, where material_ui does not exist.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import '../models.dart';

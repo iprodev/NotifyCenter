@@ -1,4 +1,6 @@
 import 'package:flutter/gestures.dart';
+// Kept for Flutter versions before 3.47, where material_ui does not exist.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notifycenter/notifycenter.dart';
