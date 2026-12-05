@@ -98,6 +98,14 @@ declare namespace NotifyCenter {
     platform?: string;
     /** Your app version, for version targeting. */
     version?: string;
+    /** false never sends site statistics. By default they follow the app's setting in the admin panel. */
+    analytics?: boolean;
+    /** Count signed-out visitors by their device ID instead of a daily hash. Only with their consent. */
+    trackAnonymous?: boolean;
+    /** false ignores Do Not Track and Global Privacy Control. Default true. */
+    respectDNT?: boolean;
+    /** Count #/routes of hash-routed single-page apps as pages. */
+    hashRoutes?: boolean;
     /** Tags for tag targeting, e.g. ["pro"]. */
     tags?: string[];
     /** false polls only, without the live stream. */
@@ -173,6 +181,10 @@ declare namespace NotifyCenter {
     markSeen(id: string): void;
     dismiss(id: string): void;
     markAllRead(): Promise<unknown>;
+    /** Site statistics: record an event with props and a value. */
+    event(name: string, props?: Record<string, string | number | boolean>, value?: number): void;
+    /** Site statistics: record a page view by hand. */
+    pageview(url?: string): void;
     setUser(user: string | null, userHash?: string): void;
     setLocale(locale: string): void;
     setTags(tags: string[]): void;
@@ -199,6 +211,10 @@ declare namespace NotifyCenter {
     dismiss(id: string): void;
     markAllRead(): Promise<unknown>;
     track(id: string, type: EventType): void;
+    /** Site statistics: record an event such as "signup" or "purchase", with props and a value (revenue). */
+    event(name: string, props?: Record<string, string | number | boolean>, value?: number): Instance;
+    /** Site statistics: record a page view by hand. Page views are recorded on their own, including in single-page apps. */
+    pageview(url?: string): Instance;
     setUser(user: string | null, userHash?: string): void;
     setLocale(locale: string): void;
     setTags(tags: string[]): void;

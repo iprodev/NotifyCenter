@@ -431,6 +431,8 @@ type AppInput struct {
 	RequireSignedUsers *bool    `json:"requireSignedUsers"`
 	// Appearance replaces the default display settings when not nil.
 	Appearance AppAppearance `json:"appearance"`
+	// Analytics replaces the site statistics settings when not nil.
+	Analytics *AppAnalytics `json:"analytics"`
 }
 
 // Normalize validates an app input. When creating, the ID is required.
@@ -465,6 +467,14 @@ func (in *AppInput) Normalize(creating bool) error {
 	in.AllowedOrigins = origins
 	if in.Appearance != nil {
 		in.Appearance.normalize(ve)
+	}
+	if a := in.Analytics; a != nil {
+		if a.AttributionHours == 0 {
+			a.AttributionHours = DefaultAttributionHours
+		}
+		if a.AttributionHours < 1 || a.AttributionHours > 720 {
+			ve.add("analytics.attributionHours", "must be between 1 and 720")
+		}
 	}
 	return ve.orNil()
 }

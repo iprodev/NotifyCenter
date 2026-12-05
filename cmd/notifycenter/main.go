@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/iprodev/notifycenter/internal/analytics"
 	"github.com/iprodev/notifycenter/internal/config"
 	"github.com/iprodev/notifycenter/internal/server"
 	"github.com/iprodev/notifycenter/internal/store"
@@ -99,6 +100,11 @@ func serve(args []string) error {
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer st.Close()
+	an, err := analytics.Open(cfg.AnalyticsPath())
+	if err != nil {
+		return fmt.Errorf("open analytics database: %w", err)
+	}
+	defer an.Close()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -113,7 +119,7 @@ func serve(args []string) error {
 			banner, generated, banner)
 	}
 
-	srv, err := server.New(cfg, st, log, web.FS, version)
+	srv, err := server.New(cfg, st, an, log, web.FS, version)
 	if err != nil {
 		return err
 	}
@@ -157,6 +163,7 @@ func serve(args []string) error {
 		if err := httpSrv.Shutdown(shutdownCtx); err != nil {
 			log.Warn("shutdown", "error", err)
 		}
+		srv.Drain(5 * time.Second)
 	}
 	return nil
 }

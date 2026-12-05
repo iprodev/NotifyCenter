@@ -33,7 +33,7 @@ jobs:
       - name: Load test
         # Fills a database like a busy app (100,000 notifications, 20,000
         # users and devices) and fails when a hot query gets slow.
-        run: NC_LOAD=1 go test ./internal/store -run TestLoad -count=1 -v -timeout 15m
+        run: NC_LOAD=1 go test ./internal/store ./internal/analytics -run TestLoad -count=1 -v -timeout 15m
 
       - uses: actions/setup-node@v5
         with:

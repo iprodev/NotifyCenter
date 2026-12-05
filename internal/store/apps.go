@@ -11,7 +11,7 @@ import (
 	"github.com/iprodev/notifycenter/internal/model"
 )
 
-const appCols = `id, name, public_key, secret_hint, allowed_origins, signing_secret, require_signature, fcm_credentials, created_at, updated_at, appearance`
+const appCols = `id, name, public_key, secret_hint, allowed_origins, signing_secret, require_signature, fcm_credentials, created_at, updated_at, appearance, analytics`
 
 func newPublicKey() string     { return ids.Token("pk_", 24) }
 func newSecretKey() string     { return ids.Token("sk_", 40) }
@@ -21,10 +21,10 @@ func hint(secret string) string { return secret[len(secret)-4:] }
 
 func scanApp(row interface{ Scan(...any) error }) (model.App, error) {
 	var a model.App
-	var origins, fcm, appearance string
+	var origins, fcm, appearance, analytics string
 	var requireSig int
 	var created, updated int64
-	if err := row.Scan(&a.ID, &a.Name, &a.PublicKey, &a.SecretHint, &origins, &a.SigningSecret, &requireSig, &fcm, &created, &updated, &appearance); err != nil {
+	if err := row.Scan(&a.ID, &a.Name, &a.PublicKey, &a.SecretHint, &origins, &a.SigningSecret, &requireSig, &fcm, &created, &updated, &appearance, &analytics); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return a, ErrNotFound
 		}
@@ -34,6 +34,10 @@ func scanApp(row interface{ Scan(...any) error }) (model.App, error) {
 	a.RequireSignedUsers = requireSig == 1
 	if err := json.Unmarshal([]byte(appearance), &a.Appearance); err != nil || a.Appearance == nil {
 		a.Appearance = model.AppAppearance{}
+	}
+	_ = json.Unmarshal([]byte(analytics), &a.Analytics)
+	if a.Analytics.AttributionHours == 0 {
+		a.Analytics.AttributionHours = model.DefaultAttributionHours
 	}
 	if err := json.Unmarshal([]byte(origins), &a.AllowedOrigins); err != nil || a.AllowedOrigins == nil {
 		a.AllowedOrigins = []string{}
@@ -59,9 +63,10 @@ func (s *Store) CreateApp(ctx context.Context, in model.AppInput) (model.App, st
 	// them anyone with the public key can read any user's inbox.
 	requireSig := in.RequireSignedUsers == nil || *in.RequireSignedUsers
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO apps(id, name, public_key, secret_hash, secret_hint, allowed_origins, signing_secret, require_signature, created_at, updated_at, appearance)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		in.ID, in.Name, newPublicKey(), ids.Hash(secret), hint(secret), string(origins), newSigningSecret(), boolInt(requireSig), now, now, appearanceJSON(in.Appearance))
+		`INSERT INTO apps(id, name, public_key, secret_hash, secret_hint, allowed_origins, signing_secret, require_signature, created_at, updated_at, appearance, analytics)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		in.ID, in.Name, newPublicKey(), ids.Hash(secret), hint(secret), string(origins), newSigningSecret(), boolInt(requireSig), now, now,
+		appearanceJSON(in.Appearance), analyticsJSON(in.Analytics))
 	if err != nil {
 		if isUnique(err) {
 			return model.App{}, "", ErrConflict
@@ -167,14 +172,17 @@ FROM app_counts c`+filter, args...)
 // Settings left nil keep their value.
 func (s *Store) UpdateApp(ctx context.Context, id string, in model.AppInput) (model.App, error) {
 	origins, _ := json.Marshal(in.AllowedOrigins)
-	var appearance any
+	var appearance, analytics any
 	if in.Appearance != nil {
 		appearance = appearanceJSON(in.Appearance)
 	}
+	if in.Analytics != nil {
+		analytics = analyticsJSON(in.Analytics)
+	}
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE apps SET name = ?, allowed_origins = ?, require_signature = COALESCE(?, require_signature),
-		 appearance = COALESCE(?, appearance), updated_at = ? WHERE id = ?`,
-		in.Name, string(origins), boolPtr(in.RequireSignedUsers), appearance, ms(s.Now()), id)
+		 appearance = COALESCE(?, appearance), analytics = COALESCE(?, analytics), updated_at = ? WHERE id = ?`,
+		in.Name, string(origins), boolPtr(in.RequireSignedUsers), appearance, analytics, ms(s.Now()), id)
 	if err != nil {
 		return model.App{}, err
 	}
@@ -284,6 +292,13 @@ func (s *Store) FCMCredentials(ctx context.Context, id string) (string, error) {
 }
 
 func appearanceJSON(a model.AppAppearance) string {
+	if a == nil {
+		return "{}"
+	}
+	return mustJSON(a)
+}
+
+func analyticsJSON(a *model.AppAnalytics) string {
 	if a == nil {
 		return "{}"
 	}

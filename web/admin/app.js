@@ -66,6 +66,7 @@ const PATHS = {
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   external: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  chart: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
   send: '<path d="M14.54 21.69a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.03.94l7.93 3.18a2 2 0 0 1 1.11 1.11z"/><path d="m21.85 2.15-10.94 10.93"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   phone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
@@ -250,6 +251,7 @@ function go(path) { location.hash = '#/' + path; }
 const NAV = [
   { key: 'dashboard', path: '', icon: 'dashboard' },
   { key: 'notifications', path: 'notifications', icon: 'bell' },
+  { key: 'analytics', path: 'analytics', icon: 'chart' },
   { key: 'apps', path: 'apps', icon: 'apps' },
   { key: 'settings', path: 'settings', icon: 'settings' },
 ];
@@ -321,6 +323,7 @@ async function route() {
     compose: viewCompose,
     n: viewDetail,
     apps: viewApps,
+    analytics: viewAnalytics,
     settings: viewSettings,
   };
   const view = views[parts[0] || ''] || viewDashboard;
@@ -337,6 +340,136 @@ async function route() {
 }
 
 window.addEventListener('hashchange', route);
+
+// ---------------------------------------------------------------------------
+// Site statistics
+// ---------------------------------------------------------------------------
+
+const AN_PERIODS = [[1, 'today'], [7, 'days7'], [30, 'days30'], [90, 'days90']];
+
+function flag(code) {
+  return /^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...[...code].map((c) => 0x1F1A5 + c.charCodeAt(0))) : '🌐';
+}
+
+function regionName(code) {
+  try { return new Intl.DisplayNames([lang() === 'fa' ? 'fa' : 'en'], { type: 'region' }).of(code); } catch { return code; }
+}
+
+function change(now, before) {
+  if (!before) return null;
+  const p = Math.round(((now - before) / before) * 100);
+  return { text: (p > 0 ? '+' : '') + num(p) + '%', up: p >= 0 };
+}
+
+/** A card with tabs of top lists, each row with a bar for its share. */
+function topCard(title, ic, tabs) {
+  let active = 0;
+  const body = h('div', { class: 'toplist' });
+  const tabsEl = tabs.length > 1 ? h('div', { class: 'tabs', style: 'margin-bottom:8px' }) : null;
+  const draw = () => {
+    if (tabsEl) {
+      clear(tabsEl);
+      tabs.forEach((tb, i) => tabsEl.appendChild(h('button', { type: 'button', class: 'chip' + (i === active ? ' on' : ''), onclick: () => { active = i; draw(); } }, tb.label)));
+    }
+    clear(body);
+    const tb = tabs[active];
+    if (!tb.rows.length) { body.appendChild(h('div', { class: 'hint', style: 'padding:12px 0', text: t('noData') })); return; }
+    const max = Math.max(...tb.rows.map((r) => r[tb.metric] || 0), 1);
+    body.appendChild(h('div', { class: 'tl-head' }, h('span', { text: tb.col }), h('span', { text: tb.metricLabel })));
+    tb.rows.forEach((r) => body.appendChild(h('div', { class: 'tl-row', title: r.value },
+      h('i', { class: 'tl-bar', style: `width:${Math.max(2, (100 * (r[tb.metric] || 0)) / max)}%` }),
+      h('span', { class: 'tl-label' + (tb.ltr ? ' ltr' : '') }, tb.label2 ? tb.label2(r) : (r.value || '—')),
+      h('b', { text: tb.fmt ? tb.fmt(r) : num(r[tb.metric] || 0) }))));
+  };
+  draw();
+  return h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon(ic, 18), h('h2', { text: title })), h('div', { class: 'card-body' }, tabsEl, body));
+}
+
+async function viewAnalytics(parts, query) {
+  const apps = await loadApps();
+  setTop({ title: t('analytics'), nav: 'analytics' });
+  if (!apps.length) return onboarding();
+  let appId = query.get('app') || store.get('nc-admin-last-app') || apps[0].id;
+  if (!apps.some((a) => a.id === appId)) appId = apps[0].id;
+  let days = Number(store.get('nc-admin-an-days')) || 7;
+  const box = h('div', { class: 'stack' });
+  const appSel = h('select', { class: 'select', style: 'width:auto;max-width:60vw', 'aria-label': t('app'), onchange: () => { appId = appSel.value; store.set('nc-admin-last-app', appId); load(); } },
+    apps.map((a) => h('option', { value: a.id, text: a.name, selected: a.id === appId })));
+  const periods = h('div', { class: 'seg' }, AN_PERIODS.map(([d, k]) => h('button', { type: 'button', class: d === days ? 'on' : '',
+    onclick: (e) => { days = d; store.set('nc-admin-an-days', String(d)); periods.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.target)); load(); } }, t(k))));
+  const head = h('div', { class: 'an-head' }, appSel, periods,
+    h('button', { type: 'button', class: 'icon-btn', title: t('refresh'), 'aria-label': t('refresh'), onclick: () => load() }, icon('refresh', 18)));
+
+  async function enable() {
+    try { await api('PATCH', '/v1/apps/' + encodeURIComponent(appId), { analytics: { enabled: true } }); state.apps = null; snack(t('updated')); route(); } catch (err) { showError(err); }
+  }
+
+  async function load() {
+    clear(box).appendChild(loading());
+    const app = (await loadApps()).find((a) => a.id === appId) || apps[0];
+    let rep;
+    try { rep = await api('GET', `/v1/analytics?app=${encodeURIComponent(appId)}&days=${days}`); } catch (err) { clear(box).appendChild(errorBox(err, load)); return; }
+    clear(box);
+    if (!app.analytics?.enabled) {
+      box.appendChild(h('div', { class: 'card empty', style: 'padding:36px 20px' },
+        h('div', { class: 'ill' }, icon('chart', 28)),
+        h('h3', { text: t('statsOff') }),
+        h('p', { text: t('statsOffText') }),
+        h('button', { class: 'btn primary', onclick: enable }, t('statsTurnOn'))));
+      if (!rep.totals.pageviews) return;
+    }
+    const tt = rep.totals, pv = rep.previous;
+    const tile = (label, value, ic, delta, fmt) => h('div', { class: 'card stat' },
+      h('div', { class: 'k' }, icon(ic, 15), label),
+      h('div', { class: 'v', text: fmt ? fmt(value) : num(value) }),
+      delta ? h('div', { class: 's ' + (delta.up ? 'up' : 'down'), text: delta.text }) : h('div', { class: 's', text: ' ' }));
+    const pct = (f) => num(Math.round(f * 100)) + '%';
+    box.appendChild(h('div', { class: 'stats an-stats' },
+      tile(t('visitors'), tt.visitors, 'users', change(tt.visitors, pv.visitors)),
+      tile(t('pageviews'), tt.pageviews, 'eye', change(tt.pageviews, pv.pageviews)),
+      tile(t('visits'), tt.sessions, 'link', change(tt.sessions, pv.sessions)),
+      tile(t('bounceRate'), tt.bounceRate, 'undo', null, pct),
+      tile(t('pagesPerVisit'), tt.pagesPerSession, 'apps', null, (v) => num(v)),
+      tile(t('onlineNow'), rep.current, 'ring', null)));
+    box.appendChild(h('div', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h2', { text: t('visitors') }), h('span', { class: 'sub', text: t(AN_PERIODS.find(([d]) => d === days)[1]) })),
+      h('div', { class: 'card-body' },
+        chart(rep.days, { a: 'pageviews', b: 'visitors', tip: (d) => `${d.day}: ${t('visitors')} ${num(d.visitors)}, ${t('pageviews')} ${num(d.pageviews)}` }),
+        h('div', { class: 'legend', style: 'margin-top:10px' },
+          h('span', null, h('i', { style: 'background:color-mix(in srgb, var(--accent) 28%, transparent)' }), t('pageviews')),
+          h('span', null, h('i', { style: 'background:var(--accent)' }), t('visitors'))))));
+    const L = rep.lists;
+    const views = { metric: 'hits', metricLabel: t('pageviews') };
+    const visits = { metric: 'sessions', metricLabel: t('visits') };
+    box.appendChild(h('div', { class: 'grid two' },
+      topCard(t('pages'), 'eye', [
+        { label: t('topPages'), rows: L.page, col: t('page'), ltr: true, ...views },
+        { label: t('entryPages'), rows: L.entry, col: t('page'), ltr: true, ...visits }]),
+      topCard(t('sources'), 'link', [
+        { label: t('sources'), rows: L.source, col: t('source'), label2: (r) => r.value || t('direct'), ...visits },
+        { label: t('campaigns'), rows: L.campaign, col: t('campaign'), ...visits },
+        { label: t('mediums'), rows: L.medium, col: t('medium'), ...visits }]),
+      topCard(t('devices'), 'phone', [
+        { label: t('deviceTypes'), rows: L.device, col: t('device'), label2: (r) => t('dev-' + r.value) || r.value, ...visits },
+        { label: t('browsers'), rows: L.browser, col: t('browser'), ...visits },
+        { label: t('systems'), rows: L.os, col: t('system'), ...visits }]),
+      topCard(t('countries'), 'globe', [
+        { label: t('countries'), rows: L.country, col: t('country'), label2: (r) => r.value ? `${flag(r.value)} ${regionName(r.value)}` : t('unknown'), ...visits }]),
+      topCard(t('events'), 'click', [
+        { label: t('events'), rows: L.event, col: t('event'), metric: 'hits', metricLabel: t('count'),
+          label2: (r) => [h('span', { text: r.value }), r.amount ? h('small', { class: 'tl-sub', text: `${t('value')}: ${num(Math.round(r.amount * 100) / 100)}` }) : null] }]),
+      h('div', { class: 'card' },
+        h('div', { class: 'card-head' }, icon('users', 18), h('h2', { text: t('knownUsers') })),
+        h('div', { class: 'card-body' },
+          h('div', { class: 'an-users' },
+            h('div', null, h('b', { text: num(rep.users.active) }), h('span', { text: t('activeUsers') })),
+            h('div', null, h('b', { text: num(rep.users.new) }), h('span', { text: t('newUsers') })),
+            h('div', null, h('b', { text: num(rep.users.total) }), h('span', { text: t('totalUsers') }))),
+          h('div', { class: 'hint', style: 'margin-top:10px', text: t('knownUsersHint') })))));
+  }
+  load();
+  return h('div', { class: 'stack' }, head, box);
+}
 
 // ---------------------------------------------------------------------------
 // Login
@@ -517,9 +650,10 @@ function onboarding() {
     h('button', { class: 'btn primary', onclick: createAppDialog }, icon('plus', 16), t('createFirstApp')));
 }
 
-function chart(days) {
+function chart(days, { a = 'seen', b = 'clicked', tip } = {}) {
   const W = 560, H = 170, padB = 22, padT = 8;
-  const max = Math.max(1, ...days.map((d) => d.seen));
+  const max = Math.max(1, ...days.map((d) => d[a]));
+  const every = Math.max(1, Math.ceil(days.length / 14));
   const bw = W / days.length;
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
@@ -541,20 +675,20 @@ function chart(days) {
   days.forEach((d, i) => {
     const idx = rtl ? days.length - 1 - i : i;
     const x = idx * bw;
-    const hs = ((H - padB - padT) * d.seen) / max;
-    const hc = ((H - padB - padT) * d.clicked) / max;
+    const hs = ((H - padB - padT) * d[a]) / max;
+    const hc = ((H - padB - padT) * d[b]) / max;
     const g = add('g', {});
     const bar = (cls, hh) => {
       const r = document.createElementNS(ns, 'rect');
-      Object.entries({ x: x + bw * 0.18, y: H - padB - hh, width: bw * 0.64, height: Math.max(hh, d.seen ? 2 : 0), rx: 4, class: cls }).forEach(([k, v]) => r.setAttribute(k, v));
+      Object.entries({ x: x + bw * 0.18, y: H - padB - hh, width: bw * 0.64, height: Math.max(hh, d[a] ? 2 : 0), rx: Math.min(4, bw / 5), class: cls }).forEach(([k, v]) => r.setAttribute(k, v));
       g.appendChild(r);
     };
     bar('bar-seen', hs);
     bar('bar-click', hc);
     const title = document.createElementNS(ns, 'title');
-    title.textContent = `${d.day}: ${t('seen')} ${d.seen}, ${t('clicked')} ${d.clicked}`;
+    title.textContent = tip ? tip(d) : `${d.day}: ${t('seen')} ${d.seen}, ${t('clicked')} ${d.clicked}`;
     g.appendChild(title);
-    if (i % 2 === 0 || days.length <= 7) {
+    if (i % (days.length <= 7 ? 1 : Math.max(2, every)) === 0) {
       const label = new Intl.DateTimeFormat(lang() === 'fa' ? 'fa-IR' : 'en-GB', { day: 'numeric', timeZone: 'UTC' }).format(new Date(d.day + 'T00:00:00Z'));
       add('text', { x: x + bw / 2, y: H - 6, 'text-anchor': 'middle', class: 'axis' }, label);
     }
@@ -1366,6 +1500,22 @@ const sw = (label, checked, onchange, disabled) => h('label', { class: 'switch' 
 
 const fieldErrors = (ex) => (ex.fields && ex.fields.length ? ex.fields.map((f) => f.message).join(' ') : ex.message);
 
+/** Site statistics settings of an app. */
+function statsCard(app, onChange) {
+  const an = app.analytics || { enabled: false, attributionHours: 24 };
+  const path = '/v1/apps/' + encodeURIComponent(app.id);
+  return h('div', { class: 'card' },
+    h('div', { class: 'card-head' }, icon('chart', 18), h('h2', { text: t('analytics') }),
+      h('a', { class: 'btn ghost sm', href: '#/analytics?app=' + encodeURIComponent(app.id) }, t('viewStats'))),
+    h('div', { class: 'card-body' },
+      sw(t('statsCollect'), an.enabled, async (v, el) => {
+        el.disabled = true;
+        try { onChange(await api('PATCH', path, { analytics: { ...an, enabled: v } })); snack(t('updated')); } catch (err) { el.checked = !v; showError(err); }
+        el.disabled = false;
+      }),
+      h('div', { class: 'hint', style: 'margin-top:4px', text: t('statsCollectHint') })));
+}
+
 /** The app's default appearance per display type. */
 function lookCard(app, onChange) {
   const looks = { toast: lookFrom(app.appearance?.toast), banner: lookFrom(app.appearance?.banner), modal: lookFrom(app.appearance?.modal) };
@@ -1848,6 +1998,7 @@ async function viewApp(id) {
           h('div', { class: 'field' }, h('label', { class: 'label' }, icon('globe', 15), t('allowedOrigins')), origins, h('div', { class: 'hint', text: t('allowedOriginsHint') })),
           settingsErr,
           h('div', { style: 'margin-top:14px;display:flex;justify-content:flex-end' }, h('button', { class: 'btn primary', type: 'submit' }, t('save'))))),
+      statsCard(app, (updated) => { app = updated; state.apps = null; }),
       lookCard(app, (updated) => { app = updated; state.apps = null; }),
       pushCard(app),
       h('div', { class: 'card' },

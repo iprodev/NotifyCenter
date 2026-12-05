@@ -10,6 +10,7 @@ A running server also serves this reference at `/docs`, an OpenAPI 3.1 descripti
 - [Push for clients](#push-for-clients): Web Push, FCM, Telegram, opens
 - [Notifications](#notifications): create, send to several apps, list, get, update, archive, delete, preview, delivery report
 - [One user](#one-user): send to all of a user's devices, list and remove them
+- [Site statistics](#site-statistics): page views, visitors, sources, devices, events
 - [Apps](#apps): settings, API keys
 - [Push administration](#push-administration)
 - [Overview](#overview)
@@ -349,6 +350,7 @@ Each browser, app install and Telegram chat is registered with a user ID, so you
 | `POST` | `/v1/users/{user}/notifications` | publish | A notification for this user: their inbox and, unless the body says `"push": false`, every device and chat. The body is a [notification](#the-notification-object); `target.users` is set to this user. Accepts `Idempotency-Key` |
 | `GET` | `/v1/users/{user}/devices` | manage | `{ "app", "user", "items": [<subscription>] }`: the user's browsers, app installs and chats, with platform, language and last success |
 | `DELETE` | `/v1/users/{user}/devices` | manage | Removes them all, for example when the account is deleted. `{ "removed": n }` |
+| `DELETE` | `/v1/users/{user}/analytics` | manage | Removes the user's page views, events and statistics profile. Daily totals keep their numbers. `{ "removed": n }` |
 
 With the admin token, add `?app=<app ID>`.
 
@@ -360,6 +362,55 @@ curl -X POST https://notify.example.com/v1/users/42/notifications \
 
 ---
 
+## Site statistics
+
+NotifyCenter can count page views, visitors and events of the sites and apps that use it, like a small, private analytics service. Turn it on per app (`"analytics": { "enabled": true }` on the app, or the switch on its page in the panel). The browser SDK learns it from the inbox answer (`"analytics": true`) and starts sending page views by itself, including in single-page apps; nothing else needs installing.
+
+**Privacy.** No cookies are set. A visitor who is not signed in is counted by a hash of the app, their address and browser with a secret that changes every day and is then deleted; it cannot be traced back and cannot be linked across days. Signed-in users (with a valid `userHash` when the app requires one) are counted by their ID, which lets you see how many of your users came back. A site that has its visitors' consent can set `trackAnonymous: true`, and anonymous device IDs are then counted like user IDs. The SDK sends nothing when the visitor has Do Not Track or Global Privacy Control on, unless the page sets `respectDNT: false`. Addresses and user agents are never stored. Bots and scripts are ignored.
+
+### `POST /v1/collect`
+
+Client API: the public key in `X-App-Key` or `?key=`. A plain-text body works too, so it needs no CORS preflight and can be sent while a page closes.
+
+```json
+{ "user": "42", "userHash": "…", "events": [
+  { "type": "pageview", "url": "https://shop.example/pricing?utm_source=newsletter", "referrer": "https://www.google.com/" },
+  { "type": "event", "name": "purchase", "props": { "plan": "pro" }, "value": 29 } ] }
+```
+
+| Field | |
+|---|---|
+| `type` | `pageview` or `event` |
+| `url` | The page. Only its path is kept, and `utm_source`, `utm_medium`, `utm_campaign` and `ref` |
+| `path` | Instead of `url`, for app screens: `/settings` |
+| `referrer` | Where the visitor came from. Links within the same site are ignored |
+| `name` | Event name, up to 80 letters, digits, spaces and `_ . : -` |
+| `props` | Event details, a JSON object up to 2 KB |
+| `value` | An amount, such as revenue; summed per event |
+| `anonymous` | `true` to count a signed-out visitor by their device ID; only with their consent |
+
+Up to 50 events a request, and 1200 requests a minute per address. Returns `202 { "accepted": n }`; `accepted` is 0 when statistics are off for the app, or for bots. Visits end after 30 minutes without a page view, at midnight UTC, and when the visitor comes back from another source or campaign. The country comes from Cloudflare's `CF-IPCountry` header when the server is behind Cloudflare and trusts it as a proxy (`NC_TRUST_PROXY`).
+
+### `GET /v1/analytics?app=shop&days=30`
+
+Scope: manage. `days` (1–400), or `from` and `to` as `YYYY-MM-DD` (UTC days), and `limit` (rows per list, 10 by default, up to 100).
+
+```json
+{ "app": "shop", "from": "2026-11-07", "to": "2026-12-06",
+  "totals": { "visitors": 8120, "pageviews": 31004, "sessions": 10233, "events": 512, "bounceRate": 0.41, "pagesPerSession": 3.03 },
+  "previous": { "visitors": 7400, "pageviews": 28810, … },
+  "days": [{ "day": "2026-11-07", "visitors": 260, "pageviews": 990, "sessions": 330, "events": 12 }, …],
+  "lists": { "page": [{ "value": "/pricing", "hits": 4210, "sessions": 1033 }], "entry": […], "source": [{ "value": "google.com", "hits": 9100, "sessions": 3002 }],
+             "medium": […], "campaign": […], "device": […], "browser": […], "os": […], "country": [{ "value": "SE", … }],
+             "event": [{ "value": "purchase", "hits": 120, "sessions": 0, "amount": 3480 }] },
+  "current": 14,
+  "users": { "active": 930, "new": 120, "total": 5200 } }
+```
+
+`previous` is the period of the same length just before. In `lists`, `hits` counts page views (events for `event`) and `sessions` counts visits that started on that page or came that way; an empty `source` means direct. Unique visitors are estimated within about 2%, and over several days a signed-out visitor counts once per day. `current` is visitors in the last five minutes; `users` counts signed-in users seen in the period, first seen in it, and in total.
+
+Statistics live in their own database, `analytics.db`, next to `notifycenter.db`. Raw page views and events are kept for `NC_ANALYTICS_DAYS` (90); the daily totals behind the reports stay for two years.
+
 ## Apps
 
 These endpoints work with the admin token or a session only.
@@ -369,13 +420,13 @@ These endpoints work with the admin token or a session only.
 | `GET` | `/v1/apps` | List, with `counts` of active, scheduled, draft and total notifications |
 | `POST` | `/v1/apps` | `{ "id": "my-shop", "name": "My Shop", "allowedOrigins": [], "requireSignedUsers": true }`. `requireSignedUsers` defaults to `true`. Returns the app with `secretKey`, shown only this once |
 | `GET` | `/v1/apps/{id}` | |
-| `PATCH` | `/v1/apps/{id}` | `{ "name", "allowedOrigins": ["https://shop.example"], "requireSignedUsers": true, "appearance": { "toast": { "position": "bottom-end", "duration": 8 } } }`. `appearance` replaces all the defaults; `{}` clears them |
+| `PATCH` | `/v1/apps/{id}` | `{ "name", "allowedOrigins": ["https://shop.example"], "requireSignedUsers": true, "appearance": { "toast": { "position": "bottom-end", "duration": 8 } }, "analytics": { "enabled": true } }`. `appearance` replaces all the defaults; `{}` clears them |
 | `POST` | `/v1/apps/{id}/rotate-secret` | New secret key (returned once); the old one stops working |
 | `POST` | `/v1/apps/{id}/rotate-public-key` | New public key; clients need updating |
 | `POST` | `/v1/apps/{id}/rotate-signing-secret` | New signing secret; hashes made with the old one stop working |
 | `DELETE` | `/v1/apps/{id}` | Deletes the app, its notifications, stats, keys and push subscriptions |
 
-App IDs are 1–40 lowercase letters, digits and dashes. An app also has `signingSecret` (`us_…`), `requireSignedUsers`, `appearance` (default [display settings](#display-settings) by display type: `toast`, `banner`, `modal`), and `fcm` (`configured`, `projectId`, `clientEmail`; the private key is never returned).
+App IDs are 1–40 lowercase letters, digits and dashes. An app also has `signingSecret` (`us_…`), `requireSignedUsers`, `analytics` ([site statistics](#site-statistics): `enabled`), `appearance` (default [display settings](#display-settings) by display type: `toast`, `banner`, `modal`), and `fcm` (`configured`, `projectId`, `clientEmail`; the private key is never returned).
 
 ### API keys
 
@@ -435,7 +486,7 @@ JSON requests carry `X-NotifyCenter-Event`, `X-NotifyCenter-Delivery`, `X-Notify
 
 ## Data retention
 
-Every hour the server deletes notifications that ended or were archived more than `NC_RETENTION_DAYS` ago (90), notifications for specific users that started more than `NC_PERSONAL_DAYS` ago (180) even if they have no end, and delivery-log rows older than `NC_DELIVERY_DAYS` (30). Notifications for everyone without an end stay until you archive them. Deleting a notification deletes its per-user states and deliveries too.
+Every hour the server deletes notifications that ended or were archived more than `NC_RETENTION_DAYS` ago (90), notifications for specific users that started more than `NC_PERSONAL_DAYS` ago (180) even if they have no end, delivery-log rows older than `NC_DELIVERY_DAYS` (30), and raw page views and events older than `NC_ANALYTICS_DAYS` (90). Notifications for everyone without an end stay until you archive them. Deleting a notification deletes its per-user states and deliveries too.
 
 ## Health
 

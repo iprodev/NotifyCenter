@@ -17,6 +17,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/iprodev/notifycenter/internal/analytics"
 	"github.com/iprodev/notifycenter/internal/config"
 	"github.com/iprodev/notifycenter/internal/ids"
 	"github.com/iprodev/notifycenter/internal/store"
@@ -67,10 +68,17 @@ func newEnv(t *testing.T) *env {
 		"sdk/notifycenter.js": {Data: []byte("console.log('sdk')")},
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv, err := New(cfg, st, log, web, "test")
+	an, err := analytics.Open(filepath.Join(t.TempDir(), "analytics.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { an.Close() })
+	an.Now = clk.Now
+	srv, err := New(cfg, st, an, log, web, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.collector.Now = clk.Now
 	// Generous limits so tests are not throttled.
 	srv.clientLimit = newLimiter(100000, 100000)
 	srv.manageLimit = newLimiter(100000, 100000)

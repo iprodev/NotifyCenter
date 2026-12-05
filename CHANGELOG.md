@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Site statistics
+- NotifyCenter can now count visits like a small, private analytics service. Turn it on for an app on its page; the NotifyCenter script already on the site starts sending page views, including in single-page apps. Nothing else to install.
+- The new **Analytics** page shows visitors, page views, visits, bounce rate, pages per visit and who is online now, compared with the period before; a daily chart; top and entry pages; sources, UTM campaigns and mediums; device types, browsers and systems; countries (from Cloudflare); events with their values; and signed-in users who were active, new or ever seen.
+- No cookies. Signed-out visitors are counted by a hash that changes every day, with a secret that is then deleted. Signed-in users (with a valid `userHash` where required) are counted by their ID. Sites with consent can count anonymous devices with `trackAnonymous: true`. Do Not Track and Global Privacy Control are respected. Bots are ignored; addresses and user agents are never stored.
+- `nc.event(name, props, value)` and `nc.pageview(url)` in the browser SDK; `POST /v1/collect` for anything else; `GET /v1/analytics` for reports; `DELETE /v1/users/{user}/analytics` to erase a user.
+- Statistics live in their own database, `analytics.db`, and are written in batches every second, so page-view traffic never slows notifications. Raw hits are kept for `NC_ANALYTICS_DAYS` (90); daily totals for two years. A month of 30,000 page views a day (945,000 hits) is written at about 50,000 a second, and its report takes about 130 ms.
+
 ## 1.4.0 — 2026-12-06
 
 Display settings for toasts, banners and modals, and a dashboard and delivery reports that stay fast with any amount of data. Databases from 1.3 are upgraded on start.

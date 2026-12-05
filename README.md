@@ -24,6 +24,7 @@ You write a notification once in the admin panel, or send it from your backend, 
 - **One user, every device.** Browsers, app installs and Telegram chats are registered with the user's ID. `POST /v1/users/42/notifications` reaches user 42's inbox and all of their devices at once, with no channel per user to manage.
 - **Delivery reports.** For each notification: how many devices and chats it was pushed to, per channel, how many got it, how many failed and why, and how many opened it.
 - **Webhooks.** Post notifications to Discord, Slack, or your own service as signed JSON.
+- **Site statistics.** Turn them on for an app and the same script counts page views, visitors, visits, bounce rate, top and entry pages, sources and UTM campaigns, devices, browsers, systems, countries and your own events with values, without cookies. Signed-in users are counted by ID; everyone else by a hash that changes daily. It lives in its own database and stays fast with millions of page views.
 - **Links.** A notification can carry a `url` that opens when it is clicked, in the widget, in the browser push and as a Telegram button.
 - **Several apps at once.** Publish the same notification to a list of apps or to all of them.
 - **Per-user state and stats.** Seen, read, clicked and dismissed are tracked for each user, and the panel shows totals and a 14-day chart. The dashboard and delivery reports read counters kept as things happen, so they stay instant with millions of rows.
@@ -137,12 +138,18 @@ The widget runs in a Shadow DOM, so your CSS and its CSS never clash. It follows
 | `accent`, `font`, `zIndex` | | Look and stacking |
 | `banners`, `toasts`, `modals` | `true` | Turn individual popup types off |
 | `toastDuration` | `6000` | Milliseconds; `0` keeps toasts open |
+| `analytics` | the app's setting | `false` never sends site statistics |
+| `trackAnonymous` | `false` | Count signed-out visitors by device ID; set only with their consent |
+| `respectDNT` | `true` | Send nothing when the visitor has Do Not Track or Global Privacy Control on |
+| `hashRoutes` | `false` | Count `#/routes` as pages |
 | `realtime` | `true` | Use the live stream when available |
 | `strings` | | Override UI labels, e.g. `{ title: 'Updates' }` |
 | `onAction(action, item)` | | Called on button clicks; return `false` to stop navigation |
 | `onOpen(item)` | | Called when a notification with a `url` is clicked; return `false` to stop navigation |
 
 A notification's own display settings (`appearance`: position, size, duration and delay, set in the panel or the API) win over `toastPosition` and `toastDuration`, and the app's defaults fill the gaps. See [Display settings](docs/API.md#display-settings).
+
+With statistics on, `nc.event('purchase', { plan: 'pro' }, 29)` records an event with a value, and `nc.pageview('/screen')` a page view by hand. Page views are recorded on their own, including in single-page apps.
 
 The object it returns has `items` and `unread`, plus `open()`, `close()`, `toggle()`, `refresh()`, `markRead(id)`, `markUnread(id)`, `dismiss(id)`, `markAllRead()`, `setUser(id, hash)`, `setLocale(l)`, `setTags(t)`, `setVersion(v)`, `subscribePush()`, `unsubscribePush()`, `pushState()`, `openTelegram()`, `on(event, fn)` and `destroy()`. The events are `change`, `notification` (a new one arrived), `action`, `click`, `push`, `open`, `close` and `error`. TypeScript types are at `/sdk/notifycenter.d.ts`.
 
@@ -218,6 +225,7 @@ Every setting is a flag (`notifycenter serve -h`) or an environment variable:
 | `NC_RETENTION_DAYS` | `90` | Delete notifications this long after they end or are archived; `0` keeps them |
 | `NC_PERSONAL_DAYS` | `180` | Delete notifications for specific users this long after they start, so inboxes do not grow forever. One whose end is still ahead is kept; `0` keeps them all |
 | `NC_DELIVERY_DAYS` | `30` | Keep the per-device delivery log this long; the totals stay in the stats; `0` keeps it |
+| `NC_ANALYTICS_DAYS` | `90` | Keep raw page views and events this long; daily totals stay for two years; `0` keeps them |
 | `NC_POLL_INTERVAL` | `60s` | How often clients without a live stream poll |
 | `NC_SESSION_TTL` | `168h` | Admin session lifetime |
 | `NC_MAX_STREAMS` | `5000` | Maximum open live streams (20 per IP) |
@@ -228,7 +236,7 @@ Every setting is a flag (`notifycenter serve -h`) or an environment variable:
 | `NC_PUBLIC_URL` | learned from the first admin sign-in over public HTTPS | The server's public address, for links in Telegram and webhooks that count opens. Can also be set in the panel |
 | `NC_LOG_LEVEL`, `NC_LOG_FORMAT` | `info`, `text` | `debug`…`error`; `text` or `json` |
 
-Back up by copying `notifycenter.db` (stop the service first, or use `sqlite3 notifycenter.db ".backup copy.db"`).
+Back up by copying `notifycenter.db` and `analytics.db` (stop the service first, or use `sqlite3 notifycenter.db ".backup copy.db"`).
 
 ## Security
 

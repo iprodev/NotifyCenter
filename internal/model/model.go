@@ -47,9 +47,11 @@ type App struct {
 	FCM                AppFCM `json:"fcm"`
 	// Appearance holds default display settings per display type.
 	Appearance AppAppearance `json:"appearance"`
-	CreatedAt  time.Time     `json:"createdAt"`
-	UpdatedAt  time.Time     `json:"updatedAt"`
-	Counts     AppCounts     `json:"counts"`
+	// Analytics holds the site statistics settings.
+	Analytics AppAnalytics `json:"analytics"`
+	CreatedAt time.Time    `json:"createdAt"`
+	UpdatedAt time.Time    `json:"updatedAt"`
+	Counts    AppCounts    `json:"counts"`
 }
 
 // AppFCM describes the Firebase project an app sends FCM pushes with.
@@ -249,3 +251,15 @@ type DayCount struct {
 	Clicked   int    `json:"clicked"`
 	Dismissed int    `json:"dismissed"`
 }
+
+// AppAnalytics holds an app's site statistics settings.
+type AppAnalytics struct {
+	// Enabled lets clients send page views and events.
+	Enabled bool `json:"enabled"`
+	// AttributionHours is how long after clicking a notification a user's
+	// events count as conversions of it.
+	AttributionHours int `json:"attributionHours"`
+}
+
+// DefaultAttributionHours is used when an app sets none.
+const DefaultAttributionHours = 24

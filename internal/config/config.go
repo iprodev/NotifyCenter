@@ -26,6 +26,7 @@ type Config struct {
 	RetentionDays int
 	PersonalDays  int // notifications for specific users are deleted this long after they start
 	DeliveryDays  int // finished push deliveries are deleted this long after they were queued
+	AnalyticsDays int // raw page views and events are deleted this long after they happened
 	SessionTTL    time.Duration
 	PollInterval  time.Duration
 	MaxStreams    int
@@ -43,6 +44,9 @@ type Config struct {
 
 // DBPath is the location of the SQLite database.
 func (c Config) DBPath() string { return filepath.Join(c.DataDir, "notifycenter.db") }
+
+// AnalyticsPath is the location of the site statistics database.
+func (c Config) AnalyticsPath() string { return filepath.Join(c.DataDir, "analytics.db") }
 
 func env(key, def string) string {
 	if v, ok := os.LookupEnv(key); ok && strings.TrimSpace(v) != "" {
@@ -85,6 +89,7 @@ func Parse(name string, args []string) (Config, error) {
 	fs.IntVar(&c.RetentionDays, "retention-days", envInt("NC_RETENTION_DAYS", 90), "delete notifications this many days after they end or are archived; 0 keeps them (NC_RETENTION_DAYS)")
 	fs.IntVar(&c.PersonalDays, "personal-days", envInt("NC_PERSONAL_DAYS", 180), "delete notifications for specific users this many days after they start, even without an end; 0 keeps them (NC_PERSONAL_DAYS)")
 	fs.IntVar(&c.DeliveryDays, "delivery-days", envInt("NC_DELIVERY_DAYS", 30), "keep the per-device delivery log this many days; totals stay in the stats; 0 keeps it (NC_DELIVERY_DAYS)")
+	fs.IntVar(&c.AnalyticsDays, "analytics-days", envInt("NC_ANALYTICS_DAYS", 90), "keep raw page views and events this many days; daily totals stay; 0 keeps them (NC_ANALYTICS_DAYS)")
 	fs.DurationVar(&c.SessionTTL, "session-ttl", envDuration("NC_SESSION_TTL", 7*24*time.Hour), "admin session lifetime (NC_SESSION_TTL)")
 	fs.DurationVar(&c.PollInterval, "poll-interval", envDuration("NC_POLL_INTERVAL", 60*time.Second), "how often clients without a live stream should poll (NC_POLL_INTERVAL)")
 	fs.IntVar(&c.MaxStreams, "max-streams", envInt("NC_MAX_STREAMS", 5000), "maximum open live streams (NC_MAX_STREAMS)")
@@ -145,8 +150,8 @@ func (c *Config) validate() error {
 	if (c.TLSCert == "") != (c.TLSKey == "") {
 		errs = append(errs, errors.New("set both NC_TLS_CERT and NC_TLS_KEY, or neither"))
 	}
-	if c.RetentionDays < 0 || c.PersonalDays < 0 || c.DeliveryDays < 0 {
-		errs = append(errs, errors.New("NC_RETENTION_DAYS, NC_PERSONAL_DAYS and NC_DELIVERY_DAYS cannot be negative"))
+	if c.RetentionDays < 0 || c.PersonalDays < 0 || c.DeliveryDays < 0 || c.AnalyticsDays < 0 {
+		errs = append(errs, errors.New("NC_RETENTION_DAYS, NC_PERSONAL_DAYS, NC_DELIVERY_DAYS and NC_ANALYTICS_DAYS cannot be negative"))
 	}
 	if c.SessionTTL < time.Minute {
 		errs = append(errs, errors.New("NC_SESSION_TTL must be at least one minute"))
