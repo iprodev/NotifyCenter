@@ -29,6 +29,7 @@ class NotifyCenterClient extends ChangeNotifier {
     required Uri server,
     required this.publicKey,
     required String user,
+    String? userHash,
     String? platform,
     String? locale,
     String version = '',
@@ -42,6 +43,7 @@ class NotifyCenterClient extends ChangeNotifier {
         assert(user.isNotEmpty, 'user must not be empty'),
         server = _trimServer(server),
         _user = user,
+        _userHash = userHash ?? '',
         _platform = platform ?? defaultPlatform(),
         _locale = locale ?? PlatformDispatcher.instance.locale.toLanguageTag(),
         _version = version,
@@ -69,12 +71,17 @@ class NotifyCenterClient extends ChangeNotifier {
   final http.Client Function()? _streamClientFactory;
 
   String _user;
+  String _userHash;
   String _platform;
   String _locale;
   String _version;
   List<String> _tags;
 
   String get user => _user;
+
+  /// HMAC-SHA256 of [user] with the app's signing secret, from your backend.
+  /// Needed when the app requires signed users.
+  String get userHash => _userHash;
   String get platform => _platform;
   String get locale => _locale;
   String get version => _version;
@@ -151,6 +158,7 @@ class NotifyCenterClient extends ChangeNotifier {
 
   Map<String, String> get _context => {
         'user': _user,
+        'userHash': _userHash,
         'platform': _platform,
         'locale': _locale,
         'version': _version,
@@ -268,7 +276,7 @@ class NotifyCenterClient extends ChangeNotifier {
   void _connect() {
     if (!realtime || _sse != null || _disposed) return;
     final sse = SseConnection(
-      uri: _endpoint('/v1/stream', {'key': publicKey, 'user': _user}),
+      uri: _endpoint('/v1/stream', {'key': publicKey, 'user': _user, 'userHash': _userHash}),
       clientFactory: _streamClientFactory,
       onEvent: (ev) {
         if (ev.event == 'changed' || ev.event == 'state') unawaited(refresh());
@@ -359,7 +367,7 @@ class NotifyCenterClient extends ChangeNotifier {
           .post(
             _endpoint('/v1/inbox/events', {'key': publicKey}),
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'user': _user, 'events': batch}),
+            body: jsonEncode({'user': _user, if (_userHash.isNotEmpty) 'userHash': _userHash, 'events': batch}),
           )
           .timeout(requestTimeout);
       if (res.statusCode >= 500 || res.statusCode == 429) throw _errorFrom(res);
@@ -391,6 +399,7 @@ class NotifyCenterClient extends ChangeNotifier {
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({
               'user': _user,
+              if (_userHash.isNotEmpty) 'userHash': _userHash,
               'platform': _platform,
               'locale': _locale,
               'version': _version,
@@ -405,13 +414,102 @@ class NotifyCenterClient extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
+  // Push
+
+  String? _pushToken;
+  String? _pushLabel;
+
+  /// The FCM token registered with [registerPushToken], if any.
+  String? get pushToken => _pushToken;
+
+  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
+    final res = await _http
+        .post(
+          _endpoint(path, {'key': publicKey}),
+          headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+          body: jsonEncode(body),
+        )
+        .timeout(requestTimeout);
+    if (res.statusCode >= 300) throw _errorFrom(res);
+    if (res.bodyBytes.isEmpty) return const {};
+    return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+  }
+
+  /// What the server offers for push: Web Push, FCM for this app, and the
+  /// Telegram bot.
+  Future<PushConfig> pushConfig() async {
+    final res = await _http
+        .get(_endpoint('/v1/push/config', {'key': publicKey}), headers: {'Accept': 'application/json'})
+        .timeout(requestTimeout);
+    if (res.statusCode != 200) throw _errorFrom(res);
+    return PushConfig.fromJson(jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>);
+  }
+
+  /// Registers this device's Firebase Cloud Messaging token, so the
+  /// notifications you publish with "push" reach it while the app is closed.
+  ///
+  /// Get the token from the firebase_messaging package and call this again
+  /// when it changes (`FirebaseMessaging.instance.onTokenRefresh`). The
+  /// client sends it again by itself after [setUser], [setLocale],
+  /// [setTags], [setVersion] and [setPlatform]. Returns whether the app has
+  /// Firebase credentials on the server; without them nothing is sent.
+  Future<bool> registerPushToken(String token, {String? label}) async {
+    _pushToken = token;
+    _pushLabel = label;
+    final res = await _post('/v1/push/subscriptions', _pushBody(token));
+    return res['fcmConfigured'] == true;
+  }
+
+  Map<String, dynamic> _pushBody(String token) => {
+        'user': _user,
+        if (_userHash.isNotEmpty) 'userHash': _userHash,
+        'type': 'fcm',
+        'token': token,
+        'platform': _platform,
+        'locale': _locale,
+        'version': _version,
+        'tags': _tags,
+        if (_pushLabel != null) 'label': _pushLabel,
+      };
+
+  void _resendPushToken() {
+    final token = _pushToken;
+    if (token == null || _disposed) return;
+    unawaited(_post('/v1/push/subscriptions', _pushBody(token)).then((_) {}, onError: (Object e) => _fail(e, quiet: true)));
+  }
+
+  /// Stops push to this device, for example when the user signs out.
+  /// Returns whether the server knew the token.
+  Future<bool> unregisterPushToken([String? token]) async {
+    final t = token ?? _pushToken;
+    if (t == null) return false;
+    if (t == _pushToken) _pushToken = null;
+    final res = await _post('/v1/push/unsubscribe', {'type': 'fcm', 'token': t});
+    return res['removed'] == true;
+  }
+
+  /// Creates a one-time link that connects the user's Telegram account to
+  /// the server's bot. Open [TelegramLink.url] with url_launcher; the link
+  /// works for a few minutes.
+  Future<TelegramLink> telegramLink() async {
+    final res = await _post('/v1/push/telegram/link', {
+      'user': _user,
+      if (_userHash.isNotEmpty) 'userHash': _userHash,
+      'locale': _locale,
+    });
+    return TelegramLink.fromJson(res);
+  }
+
+  // ---------------------------------------------------------------------------
   // Context changes
 
-  /// Switches to another user, for example after sign-in.
-  Future<void> setUser(String user) async {
-    if (user == _user) return;
+  /// Switches to another user, for example after sign-in. Pass the new
+  /// user's [userHash] when the app requires signed users.
+  Future<void> setUser(String user, {String? userHash}) async {
+    if (user == _user && (userHash ?? '') == _userHash) return;
     await flush();
     _user = user;
+    _userHash = userHash ?? '';
     _reset();
   }
 
@@ -443,6 +541,7 @@ class NotifyCenterClient extends ChangeNotifier {
   }
 
   void _reset() {
+    _resendPushToken();
     _etag = null;
     _known.clear();
     _snapshot = InboxSnapshot.empty;

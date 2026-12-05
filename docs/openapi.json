@@ -1,0 +1,3556 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "NotifyCenter API",
+  "version": "1.1.0",
+  "description": "Self-hosted in-app and push notifications. See /docs for the full reference and /llms.txt for a short guide.",
+  "license": {
+   "name": "MIT",
+   "identifier": "MIT"
+  }
+ },
+ "servers": [
+  {
+   "url": "/"
+  }
+ ],
+ "tags": [
+  {
+   "name": "Client"
+  },
+  {
+   "name": "Push"
+  },
+  {
+   "name": "Notifications"
+  },
+  {
+   "name": "Apps"
+  },
+  {
+   "name": "Push administration"
+  },
+  {
+   "name": "Admin"
+  },
+  {
+   "name": "Server"
+  }
+ ],
+ "paths": {
+  "/v1/inbox": {
+   "get": {
+    "summary": "A user's live notifications",
+    "tags": [
+     "Client"
+    ],
+    "responses": {
+     "200": {
+      "description": "Inbox",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Inbox"
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "publicKey": []
+     },
+     {
+      "publicKeyQuery": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "user",
+      "in": "query",
+      "required": true,
+      "description": "User ID or anonymous device ID",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "userHash",
+      "in": "query",
+      "required": false,
+      "description": "Required when the app requires signed users",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "platform",
+      "in": "query",
+      "required": false,
+      "description": "web, android, ios…",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "locale",
+      "in": "query",
+      "required": false,
+      "description": "fa, ckb, sv…",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "version",
+      "in": "query",
+      "required": false,
+      "description": "App version",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "tags",
+      "in": "query",
+      "required": false,
+      "description": "Comma separated",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "dismissed",
+      "in": "query",
+      "required": false,
+      "description": "1 to include dismissed",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/v1/inbox/events": {
+   "post": {
+    "summary": "Record seen, read, click, dismiss or unread",
+    "tags": [
+     "Client"
+    ],
+    "responses": {
+     "200": {
+      "description": "Applied",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "applied": {
+           "type": "integer"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "publicKey": []
+     },
+     {
+      "publicKeyQuery": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "user": {
+          "type": "string"
+         },
+         "userHash": {
+          "type": "string"
+         },
+         "id": {
+          "type": "string"
+         },
+         "type": {
+          "type": "string",
+          "enum": [
+           "seen",
+           "read",
+           "click",
+           "dismiss",
+           "unread"
+          ]
+         },
+         "events": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "id": {
+             "type": "string"
+            },
+            "type": {
+             "type": "string"
+            }
+           },
+           "additionalProperties": false
+          }
+         }
+        },
+        "required": [
+         "user"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/inbox/read-all": {
+   "post": {
+    "summary": "Mark every visible inbox notification read",
+    "tags": [
+     "Client"
+    ],
+    "responses": {
+     "200": {
+      "description": "Updated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "updated": {
+           "type": "integer"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "publicKey": []
+     },
+     {
+      "publicKeyQuery": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "user": {
+          "type": "string"
+         },
+         "userHash": {
+          "type": "string"
+         },
+         "platform": {
+          "type": "string"
+         },
+         "locale": {
+          "type": "string"
+         },
+         "version": {
+          "type": "string"
+         },
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "required": [
+         "user"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/stream": {
+   "get": {
+    "summary": "Server-Sent Events: ready, changed, state",
+    "tags": [
+     "Client"
+    ],
+    "responses": {
+     "200": {
+      "description": "text/event-stream"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "publicKey": []
+     },
+     {
+      "publicKeyQuery": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "user",
+      "in": "query",
+      "required": true,
+      "description": "User ID",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "userHash",
+      "in": "query",
+      "required": false,
+      "description": "Required when the app requires signed users",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/v1/push/config": {
+   "get": {
+    "summary": "Push channels this server and app offer",
+    "tags": [
+     "Push"
+    ],
+    "responses": {
+     "200": {
+      "description": "Config",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "webPush": {
+           "type": "object",
+           "properties": {
+            "enabled": {
+             "type": "boolean"
+            },
+            "publicKey": {
+             "type": "string"
+            }
+           },
+           "additionalProperties": false
+          },
+          "fcm": {
+           "type": "object",
+           "properties": {
+            "enabled": {
+             "type": "boolean"
+            }
+           },
+           "additionalProperties": false
+          },
+          "telegram": {
+           "type": "object",
+           "properties": {
+            "enabled": {
+             "type": "boolean"
+            },
+            "bot": {
+             "type": "string"
+            }
+           },
+           "additionalProperties": false
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "publicKey": []
+     },
+     {
+      "publicKeyQuery": []
+     }
+    ]
+   }
+  },
+  "/v1/push/subscriptions": {
+   "post": {
+    "summary": "Register a browser (Web Push) or app install (FCM)",
+    "tags": [
+     "Push"
+    ],
+    "responses": {
+     "201": {
+      "description": "Saved",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "type": {
+           "type": "string"
+          },
+          "fcmConfigured": {
+           "type": "boolean"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "publicKey": []
+     },
+     {
+      "publicKeyQuery": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "user": {
+          "type": "string"
+         },
+         "userHash": {
+          "type": "string"
+         },
+         "type": {
+          "type": "string",
+          "enum": [
+           "webpush",
+           "fcm"
+          ]
+         },
+         "subscription": {
+          "$ref": "#/components/schemas/WebPushSubscription"
+         },
+         "token": {
+          "type": "string",
+          "description": "FCM registration token"
+         },
+         "platform": {
+          "type": "string"
+         },
+         "locale": {
+          "type": "string"
+         },
+         "version": {
+          "type": "string"
+         },
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "label": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "user",
+         "type"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/push/unsubscribe": {
+   "post": {
+    "summary": "Remove a browser or app install",
+    "tags": [
+     "Push"
+    ],
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "removed": {
+           "type": "boolean"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "publicKey": []
+     },
+     {
+      "publicKeyQuery": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "type": {
+          "type": "string",
+          "enum": [
+           "webpush",
+           "fcm"
+          ]
+         },
+         "endpoint": {
+          "type": "string"
+         },
+         "token": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "type"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/push/telegram/link": {
+   "post": {
+    "summary": "One-time t.me link that connects the user's Telegram",
+    "tags": [
+     "Push"
+    ],
+    "responses": {
+     "201": {
+      "description": "Link",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "url": {
+           "type": "string"
+          },
+          "bot": {
+           "type": "string"
+          },
+          "expiresAt": {
+           "type": "string",
+           "format": "date-time"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "publicKey": []
+     },
+     {
+      "publicKeyQuery": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "user": {
+          "type": "string"
+         },
+         "userHash": {
+          "type": "string"
+         },
+         "locale": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "user"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/notifications": {
+   "get": {
+    "summary": "List notifications, newest first",
+    "tags": [
+     "Notifications"
+    ],
+    "responses": {
+     "200": {
+      "description": "Page",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Notification"
+           }
+          },
+          "nextCursor": {
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "app",
+      "in": "query",
+      "required": false,
+      "description": "App ID",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "description": "all, active, scheduled, draft, expired, archived",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "q",
+      "in": "query",
+      "required": false,
+      "description": "Search",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "description": "1–100",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "description": "nextCursor of the previous page",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "description": "Scope: manage."
+   },
+   "post": {
+    "summary": "Create a notification",
+    "tags": [
+     "Notifications"
+    ],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Notification"
+        }
+       }
+      }
+     },
+     "200": {
+      "description": "Idempotent replay",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Notification"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NotificationInput"
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 200
+      }
+     }
+    ],
+    "description": "Scope: publish."
+   }
+  },
+  "/v1/notifications/broadcast": {
+   "post": {
+    "summary": "Create the same notification in several or all apps",
+    "tags": [
+     "Notifications"
+    ],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "notifications": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Notification"
+           }
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "allOf": [
+         {
+          "$ref": "#/components/schemas/NotificationInput"
+         },
+         {
+          "type": "object",
+          "properties": {
+           "apps": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "allApps": {
+            "type": "boolean"
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 200
+      }
+     }
+    ],
+    "description": "Admin token or session only."
+   }
+  },
+  "/v1/notifications/{id}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "Get a notification with stats",
+    "tags": [
+     "Notifications"
+    ],
+    "responses": {
+     "200": {
+      "description": "Notification",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Notification"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Scope: manage."
+   },
+   "patch": {
+    "summary": "Update some fields",
+    "tags": [
+     "Notifications"
+    ],
+    "responses": {
+     "200": {
+      "description": "Updated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Notification"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "description": "Any fields of NotificationInput except app"
+       }
+      }
+     }
+    },
+    "description": "Scope: manage."
+   },
+   "delete": {
+    "summary": "Delete a notification and its stats",
+    "tags": [
+     "Notifications"
+    ],
+    "responses": {
+     "204": {
+      "description": "Deleted"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Scope: manage."
+   }
+  },
+  "/v1/notifications/{id}/archive": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "summary": "Archive",
+    "tags": [
+     "Notifications"
+    ],
+    "responses": {
+     "200": {
+      "description": "Archived",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Notification"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   }
+  },
+  "/v1/notifications/{id}/unarchive": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "summary": "Restore from the archive",
+    "tags": [
+     "Notifications"
+    ],
+    "responses": {
+     "200": {
+      "description": "Restored",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Notification"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   }
+  },
+  "/v1/preview": {
+   "post": {
+    "summary": "Render an unsaved notification as a client would get it",
+    "tags": [
+     "Notifications"
+    ],
+    "responses": {
+     "200": {
+      "description": "Item",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/InboxItem"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NotificationInput"
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "locale",
+      "in": "query",
+      "required": false,
+      "description": "Locale to render",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "description": "Scope: publish."
+   }
+  },
+  "/v1/apps": {
+   "get": {
+    "summary": "List apps",
+    "tags": [
+     "Apps"
+    ],
+    "responses": {
+     "200": {
+      "description": "Apps",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/App"
+           }
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   },
+   "post": {
+    "summary": "Create an app",
+    "tags": [
+     "Apps"
+    ],
+    "responses": {
+     "201": {
+      "description": "Created, with secretKey",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/App"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AppInput"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/{id}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "Get an app",
+    "tags": [
+     "Apps"
+    ],
+    "responses": {
+     "200": {
+      "description": "App",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/App"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   },
+   "patch": {
+    "summary": "Update an app",
+    "tags": [
+     "Apps"
+    ],
+    "responses": {
+     "200": {
+      "description": "App",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/App"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AppInput"
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Delete an app with everything in it",
+    "tags": [
+     "Apps"
+    ],
+    "responses": {
+     "204": {
+      "description": "Deleted"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   }
+  },
+  "/v1/apps/{id}/rotate-secret": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "summary": "New secret key",
+    "tags": [
+     "Apps"
+    ],
+    "responses": {
+     "200": {
+      "description": "App with secretKey",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/App"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   }
+  },
+  "/v1/apps/{id}/rotate-public-key": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "summary": "New public key",
+    "tags": [
+     "Apps"
+    ],
+    "responses": {
+     "200": {
+      "description": "App",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/App"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   }
+  },
+  "/docs": {
+   "get": {
+    "summary": "This reference as a web page",
+    "tags": [
+     "Server"
+    ],
+    "responses": {
+     "200": {
+      "description": "text/html"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": []
+   }
+  },
+  "/openapi.json": {
+   "get": {
+    "summary": "This OpenAPI description",
+    "tags": [
+     "Server"
+    ],
+    "responses": {
+     "200": {
+      "description": "application/json"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": []
+   }
+  },
+  "/llms.txt": {
+   "get": {
+    "summary": "Short guide for AI assistants",
+    "tags": [
+     "Server"
+    ],
+    "responses": {
+     "200": {
+      "description": "text/plain"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": []
+   }
+  },
+  "/llms-full.txt": {
+   "get": {
+    "summary": "The guide with the whole reference",
+    "tags": [
+     "Server"
+    ],
+    "responses": {
+     "200": {
+      "description": "text/plain"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": []
+   }
+  },
+  "/v1/apps/{id}/rotate-signing-secret": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "summary": "New signing secret",
+    "tags": [
+     "Apps"
+    ],
+    "responses": {
+     "200": {
+      "description": "App",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/App"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   }
+  },
+  "/v1/apps/{id}/keys": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "List API keys",
+    "tags": [
+     "Apps"
+    ],
+    "responses": {
+     "200": {
+      "description": "Keys",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/APIKey"
+           }
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   },
+   "post": {
+    "summary": "Create an API key",
+    "tags": [
+     "Apps"
+    ],
+    "responses": {
+     "201": {
+      "description": "Created; the token is shown once",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "key": {
+           "$ref": "#/components/schemas/APIKey"
+          },
+          "token": {
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/KeyInput"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/{id}/keys/{key}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "key",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "delete": {
+    "summary": "Revoke an API key",
+    "tags": [
+     "Apps"
+    ],
+    "responses": {
+     "200": {
+      "description": "Revoked",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/APIKey"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   }
+  },
+  "/v1/push/settings": {
+   "get": {
+    "summary": "Push settings",
+    "tags": [
+     "Push administration"
+    ],
+    "responses": {
+     "200": {
+      "description": "Settings",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PushSettings"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   },
+   "patch": {
+    "summary": "Change the Telegram bot or Web Push contact",
+    "tags": [
+     "Push administration"
+    ],
+    "responses": {
+     "200": {
+      "description": "Settings",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PushSettings"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "telegramBotToken": {
+          "type": "string"
+         },
+         "webPushContact": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/{id}/push": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "Push setup, counts and subscriptions of an app",
+    "tags": [
+     "Push administration"
+    ],
+    "responses": {
+     "200": {
+      "description": "Push",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "fcm": {
+           "$ref": "#/components/schemas/AppFCM"
+          },
+          "counts": {
+           "$ref": "#/components/schemas/PushCounts"
+          },
+          "subscriptions": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/PushSubscription"
+           }
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   }
+  },
+  "/v1/apps/{id}/push/fcm": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "summary": "Set the Firebase service account",
+    "tags": [
+     "Push administration"
+    ],
+    "responses": {
+     "200": {
+      "description": "App",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/App"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "credentials": {
+          "description": "Service account JSON, as an object or a string"
+         }
+        },
+        "required": [
+         "credentials"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Remove the Firebase service account",
+    "tags": [
+     "Push administration"
+    ],
+    "responses": {
+     "200": {
+      "description": "App",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/App"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   }
+  },
+  "/v1/apps/{id}/push/owner": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "summary": "Register your own browser for every push of the app",
+    "tags": [
+     "Push administration"
+    ],
+    "responses": {
+     "201": {
+      "description": "Subscription",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PushSubscription"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "subscription": {
+          "$ref": "#/components/schemas/WebPushSubscription"
+         },
+         "label": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "subscription"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/{id}/push/telegram": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "summary": "Connect a Telegram chat, group or channel to every push of the app",
+    "tags": [
+     "Push administration"
+    ],
+    "responses": {
+     "201": {
+      "description": "Subscription",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PushSubscription"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "chatId": {
+          "type": "string"
+         },
+         "label": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "chatId"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/{id}/push/subscriptions/{sub}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "sub",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "delete": {
+    "summary": "Remove a subscription",
+    "tags": [
+     "Push administration"
+    ],
+    "responses": {
+     "204": {
+      "description": "Removed"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   }
+  },
+  "/v1/apps/{id}/push/test": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "summary": "Send a test push now",
+    "tags": [
+     "Push administration"
+    ],
+    "responses": {
+     "200": {
+      "description": "Results",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "results": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "id": {
+              "type": "string"
+             },
+             "kind": {
+              "type": "string"
+             },
+             "label": {
+              "type": "string"
+             },
+             "result": {
+              "type": "string"
+             },
+             "error": {
+              "type": "string"
+             }
+            },
+            "additionalProperties": false
+           }
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "subscription": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/overview": {
+   "get": {
+    "summary": "Counts and daily activity",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "200": {
+      "description": "Overview",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "app",
+      "in": "query",
+      "required": false,
+      "description": "App ID",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "days",
+      "in": "query",
+      "required": false,
+      "description": "Days of activity",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ]
+   }
+  },
+  "/v1/auth/login": {
+   "post": {
+    "summary": "Sign in to the admin panel",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "200": {
+      "description": "Signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "authenticated": {
+           "type": "boolean"
+          },
+          "expiresAt": {
+           "type": "string",
+           "format": "date-time"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "password": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "password"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/auth/logout": {
+   "post": {
+    "summary": "Sign out",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "200": {
+      "description": "Signed out",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "authenticated": {
+           "type": "boolean"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": []
+   }
+  },
+  "/v1/auth/session": {
+   "get": {
+    "summary": "Session state",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "200": {
+      "description": "Session",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "authenticated": {
+           "type": "boolean"
+          },
+          "version": {
+           "type": "string"
+          },
+          "passwordManaged": {
+           "type": "boolean"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": []
+   }
+  },
+  "/v1/auth/password": {
+   "post": {
+    "summary": "Change the admin password",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "200": {
+      "description": "Changed",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "current": {
+          "type": "string"
+         },
+         "new": {
+          "type": "string",
+          "minLength": 8
+         }
+        },
+        "required": [
+         "current",
+         "new"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    }
+   }
+  },
+  "/healthz": {
+   "get": {
+    "summary": "Health check",
+    "tags": [
+     "Server"
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean"
+          },
+          "version": {
+           "type": "string"
+          },
+          "streams": {
+           "type": "integer"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": []
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "Error": {
+    "type": "object",
+    "properties": {
+     "error": {
+      "type": "object",
+      "properties": {
+       "code": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string"
+       },
+       "fields": {
+        "type": "array",
+        "items": {
+         "$ref": "#/components/schemas/FieldError"
+        }
+       }
+      },
+      "required": [
+       "code",
+       "message"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "required": [
+     "error"
+    ],
+    "additionalProperties": false
+   },
+   "FieldError": {
+    "type": "object",
+    "properties": {
+     "field": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "field",
+     "message"
+    ],
+    "additionalProperties": false
+   },
+   "Action": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string",
+      "maxLength": 60
+     },
+     "url": {
+      "type": "string",
+      "description": "https://…, /path, mailto:, tel: or an app deep link"
+     }
+    },
+    "required": [
+     "label"
+    ],
+    "additionalProperties": false
+   },
+   "Translation": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string"
+     },
+     "body": {
+      "type": "string"
+     },
+     "actions": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "description": "Button label, in the order of actions"
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "Target": {
+    "type": "object",
+    "properties": {
+     "users": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "platforms": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "examples": [
+        "web",
+        "android",
+        "ios"
+       ]
+      }
+     },
+     "locales": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "minVersion": {
+      "type": "string"
+     },
+     "maxVersion": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false,
+    "description": "Empty fields do not restrict."
+   },
+   "Stats": {
+    "type": "object",
+    "properties": {
+     "seen": {
+      "type": "integer"
+     },
+     "read": {
+      "type": "integer"
+     },
+     "clicked": {
+      "type": "integer"
+     },
+     "dismissed": {
+      "type": "integer"
+     },
+     "pushSent": {
+      "type": "integer"
+     },
+     "pushFailed": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": false
+   },
+   "NotificationInput": {
+    "type": "object",
+    "properties": {
+     "app": {
+      "type": "string",
+      "description": "App ID. Required with the admin token or a session"
+     },
+     "display": {
+      "type": "string",
+      "enum": [
+       "inbox",
+       "toast",
+       "banner",
+       "modal"
+      ],
+      "default": "inbox"
+     },
+     "level": {
+      "type": "string",
+      "enum": [
+       "info",
+       "success",
+       "warning",
+       "error"
+      ],
+      "default": "info"
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "body": {
+      "type": "string",
+      "maxLength": 5000
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "text",
+       "markdown"
+      ],
+      "default": "text"
+     },
+     "translations": {
+      "type": "object",
+      "additionalProperties": {
+       "$ref": "#/components/schemas/Translation"
+      }
+     },
+     "imageUrl": {
+      "type": "string",
+      "format": "uri"
+     },
+     "url": {
+      "type": "string",
+      "description": "Opened when the notification is clicked"
+     },
+     "actions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Action"
+      },
+      "maxItems": 3
+     },
+     "data": {
+      "type": "object",
+      "description": "Your JSON, up to 8 KB"
+     },
+     "priority": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+     },
+     "dismissible": {
+      "type": "boolean"
+     },
+     "inbox": {
+      "type": "boolean"
+     },
+     "push": {
+      "type": "boolean",
+      "description": "Also send as a push notification when it starts"
+     },
+     "target": {
+      "$ref": "#/components/schemas/Target"
+     },
+     "startsAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "endsAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "ttl": {
+      "type": "integer",
+      "description": "Seconds; sets endsAt = startsAt + ttl"
+     },
+     "draft": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "title"
+    ],
+    "additionalProperties": false
+   },
+   "Notification": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "app": {
+      "type": "string"
+     },
+     "display": {
+      "type": "string"
+     },
+     "level": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "body": {
+      "type": "string"
+     },
+     "format": {
+      "type": "string"
+     },
+     "translations": {
+      "type": "object",
+      "additionalProperties": {
+       "$ref": "#/components/schemas/Translation"
+      }
+     },
+     "imageUrl": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "actions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Action"
+      }
+     },
+     "data": {
+      "type": "object"
+     },
+     "priority": {
+      "type": "integer"
+     },
+     "dismissible": {
+      "type": "boolean"
+     },
+     "inbox": {
+      "type": "boolean"
+     },
+     "push": {
+      "type": "boolean"
+     },
+     "pushedAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "target": {
+      "$ref": "#/components/schemas/Target"
+     },
+     "startsAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "endsAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "draft": {
+      "type": "boolean"
+     },
+     "archivedAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "draft",
+       "scheduled",
+       "active",
+       "expired",
+       "archived"
+      ]
+     },
+     "stats": {
+      "$ref": "#/components/schemas/Stats"
+     }
+    }
+   },
+   "InboxItem": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "display": {
+      "type": "string"
+     },
+     "level": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "html": {
+      "type": "string",
+      "description": "Safe HTML"
+     },
+     "text": {
+      "type": "string"
+     },
+     "locale": {
+      "type": "string"
+     },
+     "dir": {
+      "type": "string",
+      "enum": [
+       "ltr",
+       "rtl"
+      ]
+     },
+     "imageUrl": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "actions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Action"
+      }
+     },
+     "data": {
+      "type": "object"
+     },
+     "priority": {
+      "type": "integer"
+     },
+     "dismissible": {
+      "type": "boolean"
+     },
+     "inbox": {
+      "type": "boolean"
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "endsAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "state": {
+      "type": "object",
+      "properties": {
+       "seen": {
+        "type": "boolean"
+       },
+       "read": {
+        "type": "boolean"
+       },
+       "clicked": {
+        "type": "boolean"
+       },
+       "dismissed": {
+        "type": "boolean"
+       }
+      },
+      "additionalProperties": false
+     }
+    }
+   },
+   "Inbox": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/InboxItem"
+      }
+     },
+     "unread": {
+      "type": "integer"
+     },
+     "pollAfter": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": false
+   },
+   "App": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "publicKey": {
+      "type": "string"
+     },
+     "secretHint": {
+      "type": "string"
+     },
+     "allowedOrigins": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "requireSignedUsers": {
+      "type": "boolean"
+     },
+     "signingSecret": {
+      "type": "string"
+     },
+     "fcm": {
+      "$ref": "#/components/schemas/AppFCM"
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "counts": {
+      "type": "object",
+      "properties": {
+       "active": {
+        "type": "integer"
+       },
+       "scheduled": {
+        "type": "integer"
+       },
+       "draft": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "integer"
+       }
+      }
+     },
+     "secretKey": {
+      "type": "string",
+      "description": "Only when created or rotated"
+     }
+    }
+   },
+   "AppFCM": {
+    "type": "object",
+    "properties": {
+     "configured": {
+      "type": "boolean"
+     },
+     "projectId": {
+      "type": "string"
+     },
+     "clientEmail": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false
+   },
+   "AppInput": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+     },
+     "name": {
+      "type": "string"
+     },
+     "allowedOrigins": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "requireSignedUsers": {
+      "type": "boolean"
+     }
+    },
+    "additionalProperties": false
+   },
+   "APIKey": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "app": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "hint": {
+      "type": "string"
+     },
+     "scopes": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "publish",
+        "manage"
+       ]
+      }
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "expiresAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "lastUsedAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "revokedAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     }
+    },
+    "additionalProperties": false
+   },
+   "KeyInput": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 80
+     },
+     "scopes": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "publish",
+        "manage"
+       ]
+      }
+     },
+     "expiresInDays": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3650
+     }
+    },
+    "required": [
+     "name",
+     "scopes"
+    ],
+    "additionalProperties": false
+   },
+   "WebPushSubscription": {
+    "type": "object",
+    "properties": {
+     "endpoint": {
+      "type": "string",
+      "format": "uri"
+     },
+     "keys": {
+      "type": "object",
+      "properties": {
+       "p256dh": {
+        "type": "string"
+       },
+       "auth": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "p256dh",
+       "auth"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "required": [
+     "endpoint",
+     "keys"
+    ]
+   },
+   "PushSubscription": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "app": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "webpush",
+       "fcm",
+       "telegram"
+      ]
+     },
+     "user": {
+      "type": "string"
+     },
+     "owner": {
+      "type": "boolean"
+     },
+     "platform": {
+      "type": "string"
+     },
+     "locale": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "label": {
+      "type": "string"
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "lastSuccessAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "failures": {
+      "type": "integer"
+     },
+     "lastError": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false
+   },
+   "PushCounts": {
+    "type": "object",
+    "properties": {
+     "webpush": {
+      "type": "integer"
+     },
+     "fcm": {
+      "type": "integer"
+     },
+     "telegram": {
+      "type": "integer"
+     },
+     "owner": {
+      "type": "integer"
+     },
+     "users": {
+      "type": "integer"
+     },
+     "pending": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": false
+   },
+   "PushSettings": {
+    "type": "object",
+    "properties": {
+     "webPush": {
+      "type": "object",
+      "properties": {
+       "publicKey": {
+        "type": "string"
+       },
+       "contact": {
+        "type": "string"
+       },
+       "managed": {
+        "type": "boolean"
+       }
+      },
+      "additionalProperties": false
+     },
+     "telegram": {
+      "type": "object",
+      "properties": {
+       "configured": {
+        "type": "boolean"
+       },
+       "managed": {
+        "type": "boolean"
+       },
+       "running": {
+        "type": "boolean"
+       },
+       "bot": {
+        "type": "string"
+       },
+       "error": {
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "additionalProperties": false
+   }
+  },
+  "securitySchemes": {
+   "publicKey": {
+    "type": "apiKey",
+    "in": "header",
+    "name": "X-App-Key",
+    "description": "The app's public key (pk_…)"
+   },
+   "publicKeyQuery": {
+    "type": "apiKey",
+    "in": "query",
+    "name": "key"
+   },
+   "bearer": {
+    "type": "http",
+    "scheme": "bearer",
+    "description": "App secret key, scoped API key (sk_…) or the admin token"
+   },
+   "session": {
+    "type": "apiKey",
+    "in": "cookie",
+    "name": "nc_session",
+    "description": "Admin panel session; changes also need X-Requested-With: NotifyCenter"
+   }
+  }
+ }
+}

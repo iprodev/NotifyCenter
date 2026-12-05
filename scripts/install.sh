@@ -77,6 +77,8 @@ NC_DATA_DIR=$DATA_DIR
 # NC_POLL_INTERVAL=60s
 # NC_TLS_CERT=/path/fullchain.pem
 # NC_TLS_KEY=/path/privkey.pem
+# NC_TELEGRAM_BOT_TOKEN=      # or connect the bot in the admin panel
+# NC_WEBPUSH_CONTACT=mailto:you@example.com
 EOF
   chmod 0640 "$ENV_FILE"
   chown root:notifycenter "$ENV_FILE"

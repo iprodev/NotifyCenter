@@ -36,14 +36,52 @@ const (
 // App is one of your applications. Clients read with its public key and
 // servers publish with its secret key.
 type App struct {
-	ID             string    `json:"id"`
-	Name           string    `json:"name"`
-	PublicKey      string    `json:"publicKey"`
-	SecretHint     string    `json:"secretHint"`
-	AllowedOrigins []string  `json:"allowedOrigins"`
-	CreatedAt      time.Time `json:"createdAt"`
-	UpdatedAt      time.Time `json:"updatedAt"`
-	Counts         AppCounts `json:"counts"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	PublicKey      string   `json:"publicKey"`
+	SecretHint     string   `json:"secretHint"`
+	AllowedOrigins []string `json:"allowedOrigins"`
+	// RequireSignedUsers makes clients prove user IDs with UserSignature.
+	RequireSignedUsers bool      `json:"requireSignedUsers"`
+	SigningSecret      string    `json:"signingSecret"`
+	FCM                AppFCM    `json:"fcm"`
+	CreatedAt          time.Time `json:"createdAt"`
+	UpdatedAt          time.Time `json:"updatedAt"`
+	Counts             AppCounts `json:"counts"`
+}
+
+// AppFCM describes the Firebase project an app sends FCM pushes with.
+type AppFCM struct {
+	Configured  bool   `json:"configured"`
+	ProjectID   string `json:"projectId,omitempty"`
+	ClientEmail string `json:"clientEmail,omitempty"`
+}
+
+// Key scopes.
+const (
+	ScopePublish = "publish" // create and preview notifications
+	ScopeManage  = "manage"  // list, read, change, archive and delete notifications
+)
+
+// Scopes lists every key scope.
+var Scopes = []string{ScopePublish, ScopeManage}
+
+// APIKey is a named, scoped key for one app's management API.
+type APIKey struct {
+	ID         string     `json:"id"`
+	App        string     `json:"app"`
+	Name       string     `json:"name"`
+	Hint       string     `json:"hint"`
+	Scopes     []string   `json:"scopes"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	ExpiresAt  *time.Time `json:"expiresAt"`
+	LastUsedAt *time.Time `json:"lastUsedAt"`
+	RevokedAt  *time.Time `json:"revokedAt"`
+}
+
+// Active reports whether the key can be used at time now.
+func (k *APIKey) Active(now time.Time) bool {
+	return k.RevokedAt == nil && (k.ExpiresAt == nil || k.ExpiresAt.After(now))
 }
 
 // AppCounts summarises the notifications of an app by status.
@@ -90,11 +128,14 @@ type Notification struct {
 	Format       string                 `json:"format"`
 	Translations map[string]Translation `json:"translations"`
 	ImageURL     string                 `json:"imageUrl"`
+	URL          string                 `json:"url"`
 	Actions      []Action               `json:"actions"`
 	Data         json.RawMessage        `json:"data"`
 	Priority     int                    `json:"priority"`
 	Dismissible  bool                   `json:"dismissible"`
 	Inbox        bool                   `json:"inbox"`
+	Push         bool                   `json:"push"`
+	PushedAt     *time.Time             `json:"pushedAt"`
 	Target       Target                 `json:"target"`
 	StartsAt     time.Time              `json:"startsAt"`
 	EndsAt       *time.Time             `json:"endsAt"`
@@ -112,6 +153,9 @@ type Stats struct {
 	Read      int `json:"read"`
 	Clicked   int `json:"clicked"`
 	Dismissed int `json:"dismissed"`
+	// Push messages delivered and failed, counted per device or chat.
+	PushSent   int `json:"pushSent"`
+	PushFailed int `json:"pushFailed"`
 }
 
 // StatusAt derives the status of n at time now.
@@ -148,11 +192,13 @@ func (n *Notification) ToInput() NotificationInput {
 		Format:       n.Format,
 		Translations: n.Translations,
 		ImageURL:     n.ImageURL,
+		URL:          n.URL,
 		Actions:      n.Actions,
 		Data:         n.Data,
 		Priority:     n.Priority,
 		Dismissible:  &dismissible,
 		Inbox:        &inbox,
+		Push:         n.Push,
 		Target:       n.Target,
 		StartsAt:     &starts,
 		Draft:        n.Draft,

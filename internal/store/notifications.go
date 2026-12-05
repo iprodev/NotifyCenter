@@ -18,25 +18,27 @@ import (
 const notificationCols = `n.id, n.app_id, n.display, n.level, n.title, n.body, n.format, n.translations,
   n.image_url, n.actions, n.data, n.priority, n.dismissible, n.inbox, n.user_count, n.platforms,
   n.locales, n.tags, n.min_version, n.max_version, n.starts_at, n.ends_at, n.draft, n.archived_at,
-  n.created_at, n.updated_at`
+  n.created_at, n.updated_at, n.url, n.push, n.pushed_at, n.push_sent, n.push_failed`
 
 // stored is a notification row plus the columns the model does not expose.
 type stored struct {
 	model.Notification
-	userCount int
+	userCount  int
+	pushSent   int
+	pushFailed int
 }
 
 func scanNotification(row interface{ Scan(...any) error }, extra ...any) (stored, error) {
 	var n stored
 	var translations, actions, data, platforms, locales, tags string
-	var dismissible, inbox, draft int
+	var dismissible, inbox, draft, push int
 	var starts, created, updated int64
-	var ends, archived sql.NullInt64
+	var ends, archived, pushed sql.NullInt64
 	dest := []any{
 		&n.ID, &n.App, &n.Display, &n.Level, &n.Title, &n.Body, &n.Format, &translations,
 		&n.ImageURL, &actions, &data, &n.Priority, &dismissible, &inbox, &n.userCount, &platforms,
 		&locales, &tags, &n.Target.MinVersion, &n.Target.MaxVersion, &starts, &ends, &draft, &archived,
-		&created, &updated,
+		&created, &updated, &n.URL, &push, &pushed, &n.pushSent, &n.pushFailed,
 	}
 	if err := row.Scan(append(dest, extra...)...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -44,7 +46,8 @@ func scanNotification(row interface{ Scan(...any) error }, extra ...any) (stored
 		}
 		return n, err
 	}
-	n.Dismissible, n.Inbox, n.Draft = dismissible == 1, inbox == 1, draft == 1
+	n.Dismissible, n.Inbox, n.Draft, n.Push = dismissible == 1, inbox == 1, draft == 1, push == 1
+	n.PushedAt = fromNullMS(pushed)
 	n.StartsAt, n.CreatedAt, n.UpdatedAt = fromMS(starts), fromMS(created), fromMS(updated)
 	n.EndsAt, n.ArchivedAt = fromNullMS(ends), fromNullMS(archived)
 	n.Data = json.RawMessage(data)
@@ -116,13 +119,13 @@ func (s *Store) CreateNotification(ctx context.Context, in model.NotificationInp
 	_, err = tx.ExecContext(ctx, `
 INSERT INTO notifications(id, app_id, display, level, title, body, format, translations, image_url, actions, data,
   priority, dismissible, inbox, user_count, platforms, locales, tags, min_version, max_version, starts_at, ends_at,
-  draft, archived_at, idempotency_key, created_at, updated_at)
-VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+  draft, archived_at, idempotency_key, created_at, updated_at, url, push)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
 		id, in.App, in.Display, in.Level, in.Title, in.Body, in.Format, mustJSON(in.Translations), in.ImageURL,
 		mustJSON(in.Actions), string(in.Data), in.Priority, boolInt(*in.Dismissible), boolInt(*in.Inbox),
 		len(in.Target.Users), mustJSON(in.Target.Platforms), mustJSON(in.Target.Locales), mustJSON(in.Target.Tags),
 		in.Target.MinVersion, in.Target.MaxVersion, ms(*in.StartsAt), nullMS(in.EndsAt), boolInt(in.Draft),
-		idem, ms(now), ms(now))
+		idem, ms(now), ms(now), in.URL, boolInt(in.Push))
 	if err != nil {
 		if isUnique(err) && idemKey != "" {
 			// A concurrent request with the same key won the race.
@@ -175,13 +178,13 @@ func (s *Store) UpdateNotification(ctx context.Context, id string, in model.Noti
 	res, err := tx.ExecContext(ctx, `
 UPDATE notifications SET display = ?, level = ?, title = ?, body = ?, format = ?, translations = ?, image_url = ?,
   actions = ?, data = ?, priority = ?, dismissible = ?, inbox = ?, user_count = ?, platforms = ?, locales = ?,
-  tags = ?, min_version = ?, max_version = ?, starts_at = ?, ends_at = ?, draft = ?, updated_at = ?
+  tags = ?, min_version = ?, max_version = ?, starts_at = ?, ends_at = ?, draft = ?, updated_at = ?, url = ?, push = ?
 WHERE id = ?`,
 		in.Display, in.Level, in.Title, in.Body, in.Format, mustJSON(in.Translations), in.ImageURL,
 		mustJSON(in.Actions), string(in.Data), in.Priority, boolInt(*in.Dismissible), boolInt(*in.Inbox),
 		len(in.Target.Users), mustJSON(in.Target.Platforms), mustJSON(in.Target.Locales), mustJSON(in.Target.Tags),
 		in.Target.MinVersion, in.Target.MaxVersion, ms(*in.StartsAt), nullMS(in.EndsAt), boolInt(in.Draft),
-		ms(now), id)
+		ms(now), in.URL, boolInt(in.Push), id)
 	if err != nil {
 		return model.Notification{}, err
 	}
@@ -257,6 +260,7 @@ func (s *Store) GetNotification(ctx context.Context, id string) (model.Notificat
 		return model.Notification{}, err
 	}
 	st := stats[id]
+	st.PushSent, st.PushFailed = n.pushSent, n.pushFailed
 	n.Stats = &st
 	n.Status = n.StatusAt(s.Now())
 	return n.Notification, nil
@@ -390,6 +394,7 @@ func (s *Store) ListNotifications(ctx context.Context, f ListFilter) ([]model.No
 	nowT := s.Now()
 	for i := range list {
 		st := stats[list[i].ID]
+		st.PushSent, st.PushFailed = list[i].pushSent, list[i].pushFailed
 		list[i].Stats = &st
 		list[i].Status = list[i].StatusAt(nowT)
 		out[i] = list[i].Notification
@@ -455,8 +460,9 @@ type Candidate struct {
 const MaxCandidates = 500
 
 // Candidates returns the live notifications of an app addressed to
-// everyone or to user, highest priority and newest first.
-func (s *Store) Candidates(ctx context.Context, app, user string) ([]Candidate, error) {
+// everyone or to user, highest priority and newest first. Without
+// includeTargeted, notifications aimed at specific users are left out.
+func (s *Store) Candidates(ctx context.Context, app, user string, includeTargeted bool) ([]Candidate, error) {
 	now := ms(s.Now())
 	rows, err := s.db.QueryContext(ctx, `
 SELECT `+notificationCols+`, st.seen_at, st.read_at, st.clicked_at, st.dismissed_at
@@ -464,9 +470,9 @@ FROM notifications n
 LEFT JOIN user_states st ON st.notification_id = n.id AND st.user_id = ?1
 WHERE n.app_id = ?2 AND n.draft = 0 AND n.archived_at IS NULL
   AND n.starts_at <= ?3 AND (n.ends_at IS NULL OR n.ends_at > ?3)
-  AND (n.user_count = 0 OR EXISTS (SELECT 1 FROM notification_users u WHERE u.notification_id = n.id AND u.user_id = ?1))
+  AND (n.user_count = 0 OR (?5 AND EXISTS (SELECT 1 FROM notification_users u WHERE u.notification_id = n.id AND u.user_id = ?1)))
 ORDER BY n.priority DESC, n.starts_at DESC, n.id DESC
-LIMIT ?4`, user, app, now, MaxCandidates)
+LIMIT ?4`, user, app, now, MaxCandidates, boolInt(includeTargeted))
 	if err != nil {
 		return nil, err
 	}

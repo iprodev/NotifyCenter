@@ -1,0 +1,70 @@
+name: Go, WordPress and TypeScript SDKs
+
+on:
+  push:
+    branches: [main]
+    paths: ["sdk/go/**", "sdk/wordpress/**", "sdk/typescript/**", "web/sdk/**", "internal/**", "cmd/**", ".github/workflows/sdk.yml"]
+  pull_request:
+    paths: ["sdk/go/**", "sdk/wordpress/**", "sdk/typescript/**", "web/sdk/**", "internal/**", "cmd/**", ".github/workflows/sdk.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Start a NotifyCenter server
+        run: |
+          go build -o /tmp/notifycenter ./cmd/notifycenter
+          NC_DATA_DIR=/tmp/ncdata NC_ADDR=127.0.0.1:8080 NC_ADMIN_TOKEN=ci-admin-token-0123456789 \
+            /tmp/notifycenter > /tmp/notifycenter.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/healthz && break; sleep 1; done
+          app=$(curl -sf -X POST http://127.0.0.1:8080/v1/apps \
+            -H 'Authorization: Bearer ci-admin-token-0123456789' -d '{"id":"go-e2e","name":"Go E2E"}')
+          echo "NC_E2E_SERVER=http://127.0.0.1:8080" >> "$GITHUB_ENV"
+          echo "NC_E2E_SECRET=$(echo "$app" | jq -r .secretKey)" >> "$GITHUB_ENV"
+          echo "NC_E2E_ADMIN=ci-admin-token-0123456789" >> "$GITHUB_ENV"
+
+      - name: Vet and test
+        working-directory: sdk/go
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+          go vet ./...
+          go test -race -count=1 -v ./...
+
+      - name: Server log
+        if: failure()
+        run: cat /tmp/notifycenter.log
+
+  wordpress:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.1"
+          coverage: none
+      - run: php -l sdk/wordpress/notifycenter/notifycenter.php
+      - run: php sdk/wordpress/tests/run.php
+
+  typescript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Check the type definitions
+        run: npx -y -p typescript@5 tsc --noEmit --strict sdk/typescript/check.ts
+      - name: Check the browser scripts parse
+        run: |
+          node --check web/sdk/notifycenter.js
+          node --check web/sdk/push-sw.js
+          node --check web/admin/sw.js

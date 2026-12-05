@@ -47,6 +47,8 @@ func loadAssets(fsys fs.FS) (*assets, error) {
 			ctype = "text/html; charset=utf-8"
 		case ".svg":
 			ctype = "image/svg+xml"
+		case ".ts":
+			ctype = "text/plain; charset=utf-8" // TypeScript declarations
 		case ".webmanifest":
 			ctype = "application/manifest+json"
 		case ".woff2":

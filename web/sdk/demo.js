@@ -2,7 +2,7 @@
 // what happens. Settings are kept in the hash so the page can be bookmarked.
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var fields = ['key', 'user', 'locale', 'platform', 'version', 'tags'];
+  var fields = ['key', 'user', 'userHash', 'locale', 'platform', 'version', 'tags'];
   var params = new URLSearchParams(location.hash.slice(1));
   var nc = null;
 
@@ -25,8 +25,15 @@
       tags: $('tags').value.split(/[\s,]+/).filter(Boolean),
       bell: '#bell',
       bannerContainer: '#banners',
-      onAction: function (action, item) { log('action "' + action.label + '" on ' + item.id); }
+      userHash: $('userHash').value.trim() || undefined,
+      // This page is served by NotifyCenter itself, so it can use the
+      // worker directly. Your site needs its own file, see push-sw.js.
+      serviceWorker: '/sdk/push-sw.js',
+      telegram: true,
+      onAction: function (action, item) { log('action "' + action.label + '" on ' + item.id); },
+      onOpen: function (item) { log('opened ' + item.id + ' → ' + item.url); }
     });
+    nc.on('push', function (e) { log('push: ' + e.state); });
     nc.on('change', function (s) { log('inbox: ' + s.items.length + ' live, ' + s.unread + ' unread'); });
     nc.on('notification', function (item) { log('new: ' + item.title); });
     nc.on('error', function (e) { log('error: ' + e.message); });

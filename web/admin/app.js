@@ -67,6 +67,10 @@ const PATHS = {
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   external: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   send: '<path d="M14.54 21.69a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.03.94l7.93 3.18a2 2 0 0 1 1.11 1.11z"/><path d="m21.85 2.15-10.94 10.93"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  phone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  ring: '<path d="M10.27 21a2 2 0 0 0 3.46 0M22 8c0-2.3-.8-4.3-2-6M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33M4 2C2.8 3.7 2 5.7 2 8"/>',
   clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
@@ -646,7 +650,7 @@ function fromNotification(n, duplicate) {
   return {
     app: n.app, display: n.display, level: n.level, title: n.title, body: n.body, format: n.format,
     translations: JSON.parse(JSON.stringify(n.translations || {})),
-    imageUrl: n.imageUrl, actions: (n.actions || []).map((a) => ({ ...a })),
+    imageUrl: n.imageUrl, url: n.url || '', push: !!n.push, actions: (n.actions || []).map((a) => ({ ...a })),
     data: JSON.stringify(n.data || {}, null, 2), priority: n.priority, dismissible: n.dismissible, inbox: n.inbox,
     startMode: duplicate || new Date(n.startsAt) <= new Date() ? (duplicate ? 'now' : 'keep') : 'later',
     startsAt: toLocalInput(n.startsAt), keepStartsAt: n.startsAt,
@@ -660,8 +664,8 @@ function fromNotification(n, duplicate) {
 function blankForm(app) {
   return {
     app: app || '', display: 'inbox', level: 'info', title: '', body: '', format: 'text', translations: {},
-    imageUrl: '', actions: [], data: '{}', priority: 0, dismissible: true, inbox: null,
-    startMode: 'now', startsAt: '', endMode: 'never', endsAt: '', audience: 'all', users: '',
+    imageUrl: '', url: '', push: false, actions: [], data: '{}', priority: 0, dismissible: true, inbox: null,
+    appMode: 'one', apps: [], startMode: 'now', startsAt: '', endMode: 'never', endsAt: '', audience: 'all', users: '',
     platforms: [], locales: '', tags: '', minVersion: '', maxVersion: '', draft: false,
   };
 }
@@ -674,7 +678,7 @@ function buildPayload(f, { forPreview } = {}) {
   const p = {
     app: f.app || undefined,
     display: f.display, level: f.level, title: f.title, body: f.body, format: f.format,
-    translations: {}, imageUrl: f.imageUrl,
+    translations: {}, imageUrl: f.imageUrl, url: (f.url || '').trim(),
     actions: f.actions.filter((a) => a.label.trim()).map((a) => ({ id: a.id || undefined, label: a.label, url: a.url || undefined })),
     data, priority: Number(f.priority) || 0, dismissible: f.dismissible,
   };
@@ -699,6 +703,7 @@ function buildPayload(f, { forPreview } = {}) {
     minVersion: f.minVersion.trim(), maxVersion: f.maxVersion.trim(),
   };
   p.draft = !!f.draft;
+  p.push = !!f.push;
   return p;
 }
 
@@ -749,9 +754,25 @@ async function viewCompose(parts, query) {
     clear(formEl);
 
     // App and display.
-    const appSel = h('select', { class: 'select', id: 'f-app', disabled: !!editId, onchange: (e) => { f.app = e.target.value; store.set('nc-admin-last-app', f.app); changed(); } },
-      h('option', { value: '', text: t('chooseApp'), disabled: true, selected: !f.app }),
-      apps.map((a) => h('option', { value: a.id, text: `${a.name} (${a.id})`, selected: a.id === f.app })));
+    const multi = !editId && apps.length > 1;
+    const appSel = h('select', { class: 'select', id: 'f-app', disabled: !!editId, onchange: (e) => {
+      const v = e.target.value;
+      if (v === '*many' || v === '*all') {
+        f.appMode = v === '*many' ? 'many' : 'all';
+        if (f.appMode === 'many' && !f.apps.length && f.app) f.apps = [f.app];
+      } else {
+        f.appMode = 'one'; f.app = v; store.set('nc-admin-last-app', f.app);
+      }
+      errors = {}; render(); changed();
+    } },
+      h('option', { value: '', text: t('chooseApp'), disabled: true, selected: f.appMode === 'one' && !f.app }),
+      apps.map((a) => h('option', { value: a.id, text: `${a.name} (${a.id})`, selected: f.appMode === 'one' && a.id === f.app })),
+      multi ? [h('option', { value: '*many', text: t('severalApps'), selected: f.appMode === 'many' }),
+        h('option', { value: '*all', text: t('everyApp'), selected: f.appMode === 'all' })] : null);
+    const appChips = f.appMode === 'many' ? h('div', { class: 'chips', style: 'margin-top:10px' }, apps.map((a) => h('button', {
+      type: 'button', class: 'chip' + (f.apps.includes(a.id) ? ' on' : ''), 'aria-pressed': f.apps.includes(a.id) ? 'true' : 'false',
+      onclick: () => { f.apps = f.apps.includes(a.id) ? f.apps.filter((x) => x !== a.id) : [...f.apps, a.id]; errors = {}; render(); changed(); },
+    }, h('span', { dir: 'auto', text: a.name })))) : null;
     const types = h('div', { class: 'types' }, ['inbox', 'toast', 'banner', 'modal'].map((d) => h('button', {
       type: 'button', class: 'type' + (f.display === d ? ' on' : ''), 'aria-pressed': f.display === d ? 'true' : 'false',
       onclick: () => { f.display = d; f.inbox = null; render(); changed(); },
@@ -760,7 +781,7 @@ async function viewCompose(parts, query) {
       type: 'button', class: 'chip' + (f.level === l ? ' on' : ''), onclick: () => { f.level = l; render(); changed(); },
     }, h('span', { class: 'dot', style: `background:var(--${l})` }), t(l))));
     formEl.appendChild(h('div', { class: 'card pad' },
-      field(t('app'), markInvalid(appSel, 'app'), { error: err('app'), id: 'f-app' }),
+      field(t('app'), h('div', null, markInvalid(appSel, 'app'), appChips), { error: err('app') || err('apps'), id: 'f-app' }),
       h('div', { class: 'field' }, h('span', { class: 'label', text: t('display') }), types),
       h('div', { class: 'field' }, h('span', { class: 'label', text: t('level') }), levels)));
 
@@ -839,17 +860,19 @@ async function viewCompose(parts, query) {
         actionRows.length ? actionRows : null,
         actionErrors,
         h('div', { class: 'hint', style: 'margin-top:8px', text: t('buttonsHint') }),
+        h('div', { style: 'margin-top:14px' }, field(t('link'), markInvalid(bind(f, 'url', { inputmode: 'url', dir: 'ltr', placeholder: 'https://…', autocapitalize: 'off', maxlength: 2048 }), 'url'), { optional: true, error: err('url'), hint: t('linkHint') })),
         h('div', { style: 'margin-top:14px' }, field(t('image'), markInvalid(bind(f, 'imageUrl', { type: 'url', inputmode: 'url', dir: 'ltr', placeholder: 'https://…', autocapitalize: 'off' }), 'imageUrl'), { optional: true, error: err('imageUrl') })))));
 
     // Behaviour.
-    const sw = (label, checked, onchange, disabled) => h('label', { class: 'switch' }, h('span', { text: label }),
-      h('input', { type: 'checkbox', role: 'switch', checked, disabled, onchange: (e) => { onchange(e.target.checked); changed(); } }));
+    const toggle = (label, checked, onchange, disabled) => sw(label, checked, (v) => { onchange(v); changed(); }, disabled);
     const inboxDefault = f.display === 'inbox' || f.display === 'toast';
     formEl.appendChild(h('div', { class: 'card' },
       h('div', { class: 'card-head' }, h('h2', { text: t('behavior') })),
       h('div', { class: 'card-body' },
-        sw(t('dismissible'), f.dismissible, (v) => { f.dismissible = v; }),
-        sw(t('showInInbox'), f.display === 'inbox' ? true : (f.inbox ?? inboxDefault), (v) => { f.inbox = v; }, f.display === 'inbox'),
+        toggle(t('sendPush'), !!f.push, (v) => { f.push = v; }),
+        h('div', { class: 'hint', style: 'margin:-2px 0 10px', text: t('pushHint') }),
+        toggle(t('dismissible'), f.dismissible, (v) => { f.dismissible = v; }),
+        toggle(t('showInInbox'), f.display === 'inbox' ? true : (f.inbox ?? inboxDefault), (v) => { f.inbox = v; }, f.display === 'inbox'),
         h('div', { style: 'margin-top:10px' }, field(t('priority'), markInvalid(bind(f, 'priority', { type: 'number', min: 0, max: 100, step: 1, inputmode: 'numeric', style: 'max-width:140px' }), 'priority'), { hint: t('priorityHint'), error: err('priority') })))));
 
     // Schedule.
@@ -907,7 +930,8 @@ async function viewCompose(parts, query) {
 
   const save = async (asDraft) => {
     try { JSON.parse(f.data || '{}'); } catch { errors = { data: t('invalidJson') }; render(); return; }
-    if (!f.app) { errors = { app: t('chooseApp') }; render(); window.scrollTo(0, 0); return; }
+    if (f.appMode === 'one' && !f.app) { errors = { app: t('chooseApp') }; render(); window.scrollTo(0, 0); return; }
+    if (f.appMode === 'many' && !f.apps.length) { errors = { app: t('chooseAtLeastOne') }; render(); window.scrollTo(0, 0); return; }
     const wasDraft = f.draft;
     f.draft = asDraft;
     const payload = buildPayload(f);
@@ -918,6 +942,14 @@ async function viewCompose(parts, query) {
       if (editId) {
         delete payload.app;
         n = await api('PATCH', '/v1/notifications/' + encodeURIComponent(editId), payload);
+      } else if (f.appMode !== 'one') {
+        delete payload.app;
+        if (f.appMode === 'all') payload.allApps = true; else payload.apps = f.apps;
+        const res = await api('POST', '/v1/notifications/broadcast', payload);
+        snack(t('publishedToApps', { n: num(res.notifications.length) }));
+        state.apps = null;
+        if (res.notifications.length === 1) go('n/' + res.notifications[0].id); else go('notifications');
+        return;
       } else {
         n = await api('POST', '/v1/notifications', payload);
       }
@@ -954,7 +986,7 @@ async function viewCompose(parts, query) {
 function previewInput(n) {
   return {
     app: n.app, display: n.display, level: n.level, title: n.title, body: n.body, format: n.format,
-    translations: n.translations, imageUrl: n.imageUrl, actions: n.actions, data: n.data,
+    translations: n.translations, imageUrl: n.imageUrl, url: n.url, actions: n.actions, data: n.data,
     priority: n.priority, dismissible: n.dismissible, inbox: n.inbox,
   };
 }
@@ -1026,6 +1058,10 @@ async function viewDetail(parts) {
           h('dt', { text: t('audience') }), h('dd', { text: tg.users.length ? t('usersCount', { n: num(tg.users.length) }) : t('allUsers') }),
           h('dt', { text: t('filters') }), h('dd', { dir: 'auto', text: targetBits.filter((b, i) => !(i === 0 && tg.users.length)).join(' · ') || t('noFilters') }),
           h('dt', { text: t('priority') }), h('dd', { text: num(n.priority) }),
+          n.url ? [h('dt', { text: t('link') }), h('dd', { class: 'ltr', style: 'text-align:start;overflow-wrap:anywhere' },
+            /^https?:\/\//.test(n.url) ? h('a', { href: n.url, target: '_blank', rel: 'noopener noreferrer', text: n.url }) : h('code', { text: n.url }))] : null,
+          h('dt', { text: t('push') }), h('dd', { text: !n.push ? t('pushOff') : n.pushedAt
+            ? t('pushStat', { sent: num(s.pushSent || 0), failed: num(s.pushFailed || 0) }) : t('pushWaiting') }),
           Object.keys(n.translations).length ? [h('dt', { text: t('translations') }), h('dd', { dir: 'ltr', style: 'text-align:start', text: Object.keys(n.translations).join(', ') })] : null))),
     h('div', { class: 'preview-col' }, preview.node));
 }
@@ -1097,43 +1133,374 @@ async function viewApps(parts) {
 
 function snippets(app) {
   const origin = location.origin;
+  const signed = app.requireSignedUsers;
   return {
     snippetWeb: `<script src="${origin}/sdk/notifycenter.js"></script>
 <script>
   NotifyCenter.init({
     key: '${app.publicKey}',
-    user: 'USER_ID',   // your signed-in user's ID (optional)
-    locale: 'fa',      // optional, defaults to <html lang>
+    user: 'USER_ID',            // your signed-in user's ID (optional)
+${signed ? "    userHash: 'USER_HASH',      // made on your server, see Signed users\n" : ''}    locale: 'fa',               // optional, defaults to <html lang>
+    serviceWorker: '/nc-sw.js', // optional, turns on push notifications
   });
-</script>`,
+</script>
+
+<!-- For push, put a file named nc-sw.js at the root of your site: -->
+<!-- self.NC_SERVER = '${origin}'; importScripts(self.NC_SERVER + '/sdk/push-sw.js'); -->`,
     snippetCurl: `curl -X POST ${origin}/v1/notifications \\
   -H "Authorization: Bearer $NOTIFYCENTER_SECRET" \\
   -H "Content-Type: application/json" \\
-  -d '{"display": "toast", "title": "Hello", "body": "It works!"}'`,
+  -d '{"display": "toast", "title": "Hello", "body": "It works!", "url": "https://example.com", "push": true}'`,
     snippetPhp: `<?php
-$ch = curl_init('${origin}/v1/notifications');
-curl_setopt_array($ch, [
-    CURLOPT_POST => true,
-    CURLOPT_RETURNTRANSFER => true,
-    CURLOPT_HTTPHEADER => [
-        'Authorization: Bearer ' . getenv('NOTIFYCENTER_SECRET'),
-        'Content-Type: application/json',
-        'Idempotency-Key: order-' . $orderId,
-    ],
-    CURLOPT_POSTFIELDS => json_encode([
-        'display' => 'inbox',
-        'title'   => 'New order',
-        'body'    => "Order #$orderId was placed",
-        'target'  => ['users' => [(string) $userId]],
-    ]),
-]);
-$notification = json_decode(curl_exec($ch), true);`,
-    snippetFlutter: `final res = await http.get(
-  Uri.parse('${origin}/v1/inbox?user=$userId&platform=android&locale=fa&version=1.2.0'),
-  headers: {'X-App-Key': '${app.publicKey}'},
-);
-final inbox = jsonDecode(res.body); // {items: [...], unread: 3}`,
+require 'NotifyCenter.php'; // sdk/php in the repository
+
+$nc = new NotifyCenter\\Client('${origin}', getenv('NOTIFYCENTER_SECRET'));
+$nc->publish([
+    'display' => 'inbox',
+    'title'   => 'New order',
+    'body'    => "Order #$orderId was placed",
+    'url'     => "https://shop.example/orders/$orderId",
+    'push'    => true,
+    'target'  => ['users' => [(string) $userId]],
+], idempotencyKey: "order-$orderId");`,
+    snippetFlutter: `final notifications = NotifyCenterClient(
+  server: Uri.parse('${origin}'),
+  publicKey: '${app.publicKey}',
+  user: currentUser.id,${signed ? '\n  userHash: currentUser.notifyHash, // from your backend' : ''}
+  locale: 'fa',
+);`,
   };
+}
+
+function signingSnippets() {
+  return {
+    snippetPhp: `$userHash = hash_hmac('sha256', (string) $userId, getenv('NOTIFYCENTER_SIGNING_SECRET'));`,
+    snippetNode: `const crypto = require('node:crypto');
+const userHash = crypto.createHmac('sha256', process.env.NOTIFYCENTER_SIGNING_SECRET)
+  .update(String(userId)).digest('hex');`,
+    snippetGo: `mac := hmac.New(sha256.New, []byte(os.Getenv("NOTIFYCENTER_SIGNING_SECRET")))
+mac.Write([]byte(userID))
+userHash := hex.EncodeToString(mac.Sum(nil))`,
+    snippetPython: `import hashlib, hmac, os
+user_hash = hmac.new(os.environ["NOTIFYCENTER_SIGNING_SECRET"].encode(),
+                     str(user_id).encode(), hashlib.sha256).hexdigest()`,
+  };
+}
+
+/** Tabs of code samples with a copy button. */
+function codeTabs(snip) {
+  let active = Object.keys(snip)[0];
+  const codeEl = h('pre', { class: 'code' });
+  const tabs = h('div', { class: 'tabs', style: 'margin-bottom:10px' });
+  const draw = () => {
+    codeEl.textContent = snip[active];
+    clear(tabs);
+    Object.keys(snip).forEach((k) => tabs.appendChild(h('button', { type: 'button', class: 'chip' + (k === active ? ' on' : ''), onclick: () => { active = k; draw(); } }, t(k))));
+  };
+  draw();
+  return h('div', null, tabs, h('div', { class: 'code-wrap' }, codeEl,
+    h('button', { type: 'button', class: 'btn sm copy', onclick: () => copyText(snip[active]) }, icon('copy', 14), t('copy'))));
+}
+
+const sw = (label, checked, onchange, disabled) => h('label', { class: 'switch' }, h('span', { text: label }),
+  h('input', { type: 'checkbox', role: 'switch', checked, disabled, onchange: (e) => onchange(e.target.checked, e.target) }));
+
+const fieldErrors = (ex) => (ex.fields && ex.fields.length ? ex.fields.map((f) => f.message).join(' ') : ex.message);
+
+function signingCard(app, onChange) {
+  const appPath = `/v1/apps/${encodeURIComponent(app.id)}`;
+  const rotate = async () => {
+    if (!(await confirmDialog({ title: t('rotateSigning'), text: t('rotateSigningConfirm'), confirm: t('rotate'), danger: true }))) return;
+    try { onChange(await api('POST', appPath + '/rotate-signing-secret')); snack(t('updated')); } catch (err) { showError(err); }
+  };
+  return h('div', { class: 'card' },
+    h('div', { class: 'card-head' }, icon('shield', 18), h('h2', { text: t('userSigning') })),
+    h('div', { class: 'card-body' },
+      sw(t('requireSigned'), app.requireSignedUsers, async (v, el) => {
+        el.disabled = true;
+        try { onChange(await api('PATCH', appPath, { requireSignedUsers: v })); snack(t('updated')); } catch (err) { el.checked = !v; showError(err); }
+        el.disabled = false;
+      }),
+      h('div', { class: 'hint', style: 'margin:4px 0 14px', text: t('signingHint') }),
+      h('div', { class: 'field' }, h('span', { class: 'label', text: t('signingSecret') }),
+        h('div', { class: 'keybox' }, h('code', { text: app.signingSecret }), copyBtn(app.signingSecret),
+          h('button', { type: 'button', class: 'btn sm', onclick: rotate }, icon('refresh', 14), t('rotate'))),
+        h('div', { class: 'hint', text: t('signingSecretHint') })),
+      codeTabs(signingSnippets())));
+}
+
+function keyBadges(k) {
+  const now = Date.now();
+  if (k.revokedAt) return h('span', { class: 'badge st-archived', text: t('revokedBadge') });
+  if (k.expiresAt && new Date(k.expiresAt).getTime() <= now) return h('span', { class: 'badge st-expired', text: t('expiredBadge') });
+  return null;
+}
+
+function keysCard(app) {
+  const path = `/v1/apps/${encodeURIComponent(app.id)}/keys`;
+  const body = h('div', { class: 'card-body' }, loading());
+  const draw = (items) => {
+    clear(body);
+    body.appendChild(h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('apiKeysHint') }));
+    if (!items.length) { body.appendChild(h('div', { class: 'hint', text: t('noKeys') })); return; }
+    body.appendChild(h('div', { class: 'list flush' }, items.map((k) => {
+      const active = !k.revokedAt && !(k.expiresAt && new Date(k.expiresAt) <= new Date());
+      return h('div', { class: 'list-item static' + (active ? '' : ' dim') },
+        h('div', { class: 'grow' },
+          h('div', { class: 'ttl', dir: 'auto', text: k.name }),
+          h('div', { class: 'meta' },
+            k.scopes.map((sc) => h('span', { class: 'badge plain', text: t(sc === 'publish' ? 'scopePublish' : 'scopeManage') })),
+            keyBadges(k),
+            h('span', { class: 'm', text: k.lastUsedAt ? t('lastUsed', { t: relTime(k.lastUsedAt) }) : t('neverUsed') }),
+            k.expiresAt && active ? h('span', { class: 'm', text: `${t('expires')} ${dateTime(k.expiresAt)}` }) : null)),
+        active ? h('button', { type: 'button', class: 'btn sm danger', onclick: () => revoke(k) }, t('revoke')) : null);
+    })));
+  };
+  const load = async () => {
+    try { draw((await api('GET', path)).items); } catch (err) { clear(body).appendChild(errorBox(err, load)); }
+  };
+  const revoke = async (k) => {
+    if (!(await confirmDialog({ title: `${t('revoke')} · ${k.name}`, text: t('revokeConfirm'), confirm: t('revoke'), danger: true }))) return;
+    try { await api('DELETE', `${path}/${encodeURIComponent(k.id)}`); snack(t('keyRevoked')); load(); } catch (err) { showError(err); }
+  };
+  const create = async () => {
+    const name = h('input', { class: 'input', required: true, maxlength: 80, dir: 'auto', placeholder: t('keyNamePlaceholder'), autocomplete: 'off' });
+    const scopes = { publish: true, manage: false };
+    const scopeBoxes = h('div', { class: 'stack', style: 'gap:6px' }, ['publish', 'manage'].map((sc) => h('label', { class: 'check' },
+      h('input', { type: 'checkbox', checked: scopes[sc], onchange: (e) => { scopes[sc] = e.target.checked; } }),
+      h('span', null, h('b', { text: t(sc === 'publish' ? 'scopePublish' : 'scopeManage') }), ' · ', t(sc === 'publish' ? 'scopePublishDesc' : 'scopeManageDesc')))));
+    const expiry = h('select', { class: 'select' }, [[0, t('never')], [30, t('days30')], [90, t('days90')], [365, t('days365')]].map(([v, l]) => h('option', { value: v, text: l })));
+    const errEl = h('div', { class: 'err-text', hidden: true });
+    const res = await dialog(() => ({
+      title: t('newKey'),
+      body: h('div', null,
+        h('div', { class: 'field' }, h('label', { class: 'label', text: t('keyName') }), name),
+        h('div', { class: 'field' }, h('span', { class: 'label', text: t('scopes') }), scopeBoxes),
+        h('div', { class: 'field' }, h('label', { class: 'label', text: t('expires') }), expiry),
+        errEl),
+      actions: [{ label: t('cancel') }, { label: t('create'), cls: 'primary', submit: true }],
+      onSubmit: async (c) => {
+        try {
+          c(await api('POST', path, { name: name.value.trim(), scopes: Object.keys(scopes).filter((k) => scopes[k]), expiresInDays: Number(expiry.value) }));
+        } catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; }
+      },
+    }));
+    if (!res) return;
+    await dialog(() => ({
+      title: t('newKeyTitle'), text: t('newSecretText'),
+      body: h('div', { class: 'keybox' }, h('code', { text: res.token }), copyBtn(res.token)),
+      actions: [{ label: t('done'), cls: 'primary', value: true }],
+    }));
+    load();
+  };
+  load();
+  return h('div', { class: 'card' },
+    h('div', { class: 'card-head' }, icon('key', 18), h('h2', { text: t('apiKeys') }),
+      h('button', { type: 'button', class: 'btn sm', onclick: create }, icon('plus', 15), t('newKey'))),
+    body);
+}
+
+// --- Web Push in the admin's own browser ----------------------------------
+
+function b64urlBytes(s) {
+  const raw = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+function browserPushSupported() {
+  return window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+}
+
+async function browserSubscription() {
+  if (!browserPushSupported()) return null;
+  const reg = await navigator.serviceWorker.getRegistration('/admin/');
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+
+async function browserSubscribe(vapidKey) {
+  // Ask first, while the click still counts as a user gesture.
+  const permission = await Notification.requestPermission();
+  if (permission !== 'granted') throw new Error(t('pushBlocked'));
+  await navigator.serviceWorker.register('/admin/sw.js', { scope: '/admin/' });
+  const reg = await navigator.serviceWorker.ready;
+  const key = b64urlBytes(vapidKey);
+  let sub = await reg.pushManager.getSubscription();
+  if (sub) {
+    const cur = sub.options && sub.options.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : null;
+    if (cur && (cur.length !== key.length || cur.some((b, i) => b !== key[i]))) { await sub.unsubscribe(); sub = null; }
+  }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  return sub.toJSON();
+}
+
+const ownerPushKey = 'nc-admin-push';
+const ownerPushMap = () => { try { return JSON.parse(store.get(ownerPushKey, '{}')) || {}; } catch { return {}; } };
+
+function deviceLabel() {
+  const ua = navigator.userAgent;
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+  const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Mac OS/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
+  return os ? `${browser} · ${os}` : browser;
+}
+
+const KIND_ICON = { webpush: 'globe', fcm: 'phone', telegram: 'send' };
+const KIND_NAME = { webpush: 'Web Push', fcm: 'FCM', telegram: 'Telegram' };
+
+function pushCard(app) {
+  const appPath = `/v1/apps/${encodeURIComponent(app.id)}`;
+  const body = h('div', { class: 'card-body' }, loading());
+  let info; let settings;
+
+  const load = async () => {
+    try {
+      [info, settings] = await Promise.all([api('GET', appPath + '/push'), api('GET', '/v1/push/settings')]);
+      await draw();
+    } catch (err) { clear(body).appendChild(errorBox(err, load)); }
+  };
+
+  const removeSub = async (sub) => {
+    try {
+      await api('DELETE', `${appPath}/push/subscriptions/${encodeURIComponent(sub.id)}`);
+      const m = ownerPushMap();
+      if (m[app.id] === sub.id) { delete m[app.id]; store.set(ownerPushKey, JSON.stringify(m)); }
+      load();
+    } catch (err) { showError(err); }
+  };
+
+  const subRow = (sub) => h('div', { class: 'list-item static' },
+    h('div', { class: 'kind', style: 'background:var(--accent-soft);color:var(--accent)' }, icon(KIND_ICON[sub.kind] || 'bell', 18)),
+    h('div', { class: 'grow' },
+      h('div', { class: 'ttl', dir: 'auto', text: sub.owner ? (sub.label || t('you')) : t('userN', { u: sub.user || '—' }) }),
+      h('div', { class: 'meta' },
+        h('span', { class: 'badge plain', text: KIND_NAME[sub.kind] || sub.kind }),
+        sub.platform ? h('span', { class: 'm ltr', text: sub.platform }) : null,
+        sub.locale ? h('span', { class: 'm ltr', text: sub.locale }) : null,
+        sub.failures ? h('span', { class: 'badge st-expired', title: sub.lastError, text: t('failuresN', { n: num(sub.failures) }) }) : null)),
+    h('button', { type: 'button', class: 'icon-btn', title: t('remove'), 'aria-label': t('remove'), onclick: () => removeSub(sub) }, icon('trash', 16)));
+
+  const draw = async () => {
+    const c = info.counts;
+    const owners = info.subscriptions.filter((x) => x.owner);
+    const users = info.subscriptions.filter((x) => !x.owner);
+    const bot = settings.telegram.bot;
+
+    // This browser.
+    const mine = ownerPushMap()[app.id];
+    const current = await browserSubscription().catch(() => null);
+    const isOn = !!(current && mine && owners.some((x) => x.id === mine));
+    let browserRow;
+    if (!browserPushSupported()) browserRow = h('div', { class: 'hint', text: t('pushUnsupported') });
+    else if (Notification.permission === 'denied') browserRow = h('div', { class: 'hint', text: t('pushBlocked') });
+    else if (isOn) browserRow = h('div', { class: 'hint', style: 'display:flex;gap:6px;align-items:center' }, icon('check', 16), t('pushOn'));
+    else {
+      browserRow = h('button', { type: 'button', class: 'btn sm', onclick: async (e) => {
+        e.currentTarget.disabled = true;
+        try {
+          const subscription = await browserSubscribe(settings.webPush.publicKey);
+          const saved = await api('POST', appPath + '/push/owner', { subscription, label: deviceLabel() });
+          const m = ownerPushMap(); m[app.id] = saved.id; store.set(ownerPushKey, JSON.stringify(m));
+          snack(t('pushOn'));
+          load();
+        } catch (err) { showError(err); load(); }
+      } }, icon('ring', 15), t('enablePush'));
+    }
+
+    // Telegram owner chat.
+    let tgBox;
+    if (!bot) {
+      tgBox = h('div', { class: 'hint' }, t('telegramNoBot'), ' ', h('a', { href: '#/settings', text: t('settings') }));
+    } else {
+      const chat = h('input', { class: 'input mono', dir: 'ltr', placeholder: '-1001234567890', autocomplete: 'off', inputmode: 'text' });
+      const label = h('input', { class: 'input', dir: 'auto', maxlength: 80, placeholder: t('label') });
+      const errEl = h('div', { class: 'err-text', hidden: true });
+      tgBox = h('form', { onsubmit: async (e) => {
+        e.preventDefault();
+        errEl.hidden = true;
+        const btn = e.currentTarget.querySelector('[type=submit]');
+        btn.disabled = true;
+        try { await api('POST', appPath + '/push/telegram', { chatId: chat.value.trim(), label: label.value.trim() }); snack(t('chatLinked')); load(); }
+        catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; btn.disabled = false; }
+      } },
+      h('div', { class: 'hint', style: 'margin-bottom:8px' }, t('telegramChatHint', { bot }), ' ',
+        h('a', { href: `https://t.me/${bot}`, target: '_blank', rel: 'noopener', class: 'ltr', text: '@' + bot })),
+      h('div', { class: 'row stack-sm' }, chat, label, h('button', { type: 'submit', class: 'btn sm' }, t('connect'))),
+      errEl);
+    }
+
+    // Test.
+    const testOut = h('div', { class: 'stack', style: 'gap:4px;margin-top:8px' });
+    const test = async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      clear(testOut);
+      try {
+        const res = await api('POST', appPath + '/push/test');
+        if (!res.results.length) testOut.appendChild(h('div', { class: 'hint', text: t('testNothing') }));
+        for (const r of res.results) {
+          const ok = r.result === 'delivered';
+          testOut.appendChild(h('div', { class: ok ? 'hint' : 'err-text', style: 'display:flex;gap:6px;align-items:center' },
+            icon(ok ? 'check' : 'error', 15), `${r.label || KIND_NAME[r.kind]}: `, ok ? t('testDelivered') : t('testFailed', { e: r.error || r.result })));
+        }
+        if (res.results.some((r) => r.result === 'gone')) load();
+      } catch (err) { showError(err); }
+      btn.disabled = false;
+    };
+
+    // Firebase.
+    let fcmBox;
+    if (info.fcm.configured) {
+      fcmBox = h('div', null,
+        h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, icon('check', 16),
+          h('span', { text: t('fcmConnected', { p: '' }) }), h('code', { class: 'ltr', text: info.fcm.projectId })),
+        h('div', { class: 'hint ltr', style: 'text-align:start;margin-top:4px', text: info.fcm.clientEmail }),
+        h('button', { type: 'button', class: 'btn sm danger', style: 'margin-top:10px', onclick: async () => {
+          if (!(await confirmDialog({ title: t('fcmDisconnect'), text: t('fcmDisconnectConfirm'), confirm: t('fcmDisconnect'), danger: true }))) return;
+          try { await api('DELETE', appPath + '/push/fcm'); load(); } catch (err) { showError(err); }
+        } }, t('fcmDisconnect')));
+    } else {
+      const ta = h('textarea', { class: 'textarea mono', rows: 4, dir: 'ltr', spellcheck: 'false', placeholder: '{ "type": "service_account", … }' });
+      const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => {
+        if (file.files[0]) ta.value = await file.files[0].text();
+      } });
+      const errEl = h('div', { class: 'err-text', hidden: true });
+      fcmBox = h('form', { onsubmit: async (e) => {
+        e.preventDefault();
+        errEl.hidden = true;
+        const btn = e.currentTarget.querySelector('[type=submit]');
+        btn.disabled = true;
+        try { await api('PUT', appPath + '/push/fcm', { credentials: ta.value.trim() }); snack(t('fcmSaved')); load(); }
+        catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; btn.disabled = false; }
+      } },
+      h('div', { class: 'hint', style: 'margin-bottom:8px', text: t('fcmHint') }),
+      file,
+      h('button', { type: 'button', class: 'btn sm', onclick: () => file.click() }, icon('plus', 14), t('fcmChoose')),
+      h('div', { class: 'hint', style: 'margin:8px 0 4px', text: t('fcmPaste') }), ta, errEl,
+      h('div', { style: 'margin-top:10px;display:flex;justify-content:flex-end' }, h('button', { type: 'submit', class: 'btn primary sm' }, t('fcmConnect'))));
+    }
+
+    clear(body);
+    append(body, [
+      h('div', { class: 'chips' },
+        h('span', { class: 'badge plain' }, icon('globe', 13), ` Web Push ${num(c.webpush)}`),
+        h('span', { class: 'badge plain' }, icon('phone', 13), ` FCM ${num(c.fcm)}`),
+        h('span', { class: 'badge plain' }, icon('send', 13), ` Telegram ${num(c.telegram)}`),
+        c.pending ? h('span', { class: 'badge st-scheduled', text: `${num(c.pending)} ${t('pending')}` }) : null),
+      h('h3', { class: 'sub-h', text: t('ownerDevices') }),
+      h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('ownerDevicesHint') }),
+      h('div', { class: 'field' }, h('span', { class: 'label' }, icon('globe', 15), t('thisBrowser')), browserRow),
+      h('div', { class: 'field' }, h('span', { class: 'label' }, icon('send', 15), t('telegramChat')), tgBox),
+      owners.length ? h('div', { class: 'list flush' }, owners.map(subRow)) : null,
+      h('div', { style: 'margin-top:10px' }, h('button', { type: 'button', class: 'btn sm', onclick: test }, icon('send', 15), t('sendTest')), testOut),
+      h('h3', { class: 'sub-h' }, icon('phone', 16), t('fcmTitle')),
+      fcmBox,
+      h('details', { class: 'more' },
+        h('summary', null, icon('chevron', 16), `${t('subscribers')} (${num(c.users)})`),
+        h('div', null, users.length ? h('div', { class: 'list flush' }, users.map(subRow)) : h('div', { class: 'hint', text: t('noSubscribers') }))),
+    ]);
+  };
+
+  load();
+  return h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('ring', 18), h('h2', { text: t('pushTitle') })), body);
 }
 
 async function viewApp(id) {
@@ -1172,22 +1539,19 @@ async function viewApp(id) {
       top();
       snack(t('updated'));
     } catch (ex) {
-      settingsErr.textContent = ex.fields && ex.fields.length ? ex.fields.map((f) => f.message).join(' ') : ex.message;
+      settingsErr.textContent = fieldErrors(ex);
       settingsErr.hidden = false;
     }
   };
 
-  const snip = snippets(app);
-  let activeSnip = 'snippetWeb';
-  const codeEl = h('pre', { class: 'code' });
-  const snipTabs = h('div', { class: 'tabs', style: 'margin-bottom:10px' });
-  const drawSnip = () => {
-    codeEl.textContent = snip[activeSnip];
-    clear(snipTabs);
-    Object.keys(snip).forEach((k) => snipTabs.appendChild(h('button', { type: 'button', class: 'chip' + (k === activeSnip ? ' on' : ''), onclick: () => { activeSnip = k; drawSnip(); } }, t(k))));
+  // Parts that change with the app's signing settings.
+  const signingSlot = h('div');
+  const integrationSlot = h('div', { class: 'card-body' });
+  const drawSigning = () => {
+    clear(signingSlot).appendChild(signingCard(app, (updated) => { app = updated; state.apps = null; drawSigning(); }));
+    clear(integrationSlot).appendChild(codeTabs(snippets(app)));
   };
-  drawSnip();
-  const codeCopy = h('button', { type: 'button', class: 'btn sm copy', onclick: () => copyText(snip[activeSnip]) }, icon('copy', 14), t('copy'));
+  drawSigning();
 
   return h('div', { class: 'grid two' },
     h('div', { class: 'stack' },
@@ -1203,9 +1567,11 @@ async function viewApp(id) {
         h('div', { class: 'card-body' },
           h('div', { class: 'keybox' }, h('code', { text: 'sk_' + '•'.repeat(20) + app.secretHint }), h('button', { class: 'btn sm', onclick: rotateSecret }, icon('refresh', 14), t('rotate'))),
           h('div', { class: 'hint', style: 'margin-top:8px', text: t('secretKeyHint') }))),
+      keysCard(app),
+      signingSlot,
       h('div', { class: 'card' },
         h('div', { class: 'card-head' }, icon('code', 18), h('h2', { text: t('integration') })),
-        h('div', { class: 'card-body' }, snipTabs, h('div', { class: 'code-wrap' }, codeEl, codeCopy)))),
+        integrationSlot)),
     h('div', { class: 'stack' },
       h('form', { class: 'card', onsubmit: saveSettings },
         h('div', { class: 'card-head' }, icon('settings', 18), h('h2', { text: t('settings') })),
@@ -1214,6 +1580,7 @@ async function viewApp(id) {
           h('div', { class: 'field' }, h('label', { class: 'label' }, icon('globe', 15), t('allowedOrigins')), origins, h('div', { class: 'hint', text: t('allowedOriginsHint') })),
           settingsErr,
           h('div', { style: 'margin-top:14px;display:flex;justify-content:flex-end' }, h('button', { class: 'btn primary', type: 'submit' }, t('save'))))),
+      pushCard(app),
       h('div', { class: 'card' },
         h('div', { class: 'card-head' }, h('h2', { text: `${t('notifications')}` }), h('a', { class: 'btn ghost sm', href: '#/notifications?app=' + encodeURIComponent(app.id) }, t('viewAll'))),
         h('div', { class: 'card-body' }, h('div', { class: 'chips' },
@@ -1231,6 +1598,60 @@ async function viewApp(id) {
 // ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------
+
+function pushSettingsCards() {
+  const tgBody = h('div', { class: 'card-body' }, loading());
+  const wpBody = h('div', { class: 'card-body' }, loading());
+  const save = async (patch, errEl, btn) => {
+    errEl.hidden = true;
+    if (btn) btn.disabled = true;
+    try { draw(await api('PATCH', '/v1/push/settings', patch)); snack(t('updated')); }
+    catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; if (btn) btn.disabled = false; }
+  };
+  const draw = (st) => {
+    const tg = st.telegram;
+    const status = tg.bot
+      ? h('div', { style: 'display:flex;gap:6px;align-items:center' }, icon('check', 16), t('botConnected', { bot: tg.bot }), ' ',
+        h('a', { href: `https://t.me/${tg.bot}`, target: '_blank', rel: 'noopener' }, icon('external', 14)))
+      : tg.error ? h('div', { class: 'err-text', text: tg.error })
+        : h('div', { class: 'hint', text: tg.configured ? t('botStarting') : t('botNotSet') });
+    const tgErr = h('div', { class: 'err-text', hidden: true });
+    const token = h('input', { class: 'input mono', type: 'password', dir: 'ltr', autocomplete: 'off', spellcheck: 'false', placeholder: '123456789:AA…' });
+    clear(tgBody);
+    append(tgBody, [
+      h('div', { class: 'hint', style: 'margin-bottom:12px', text: t('telegramBotHint') }),
+      status,
+      tg.managed ? h('div', { class: 'hint', style: 'margin-top:10px', text: t('managedBy', { v: 'NC_TELEGRAM_BOT_TOKEN' }) })
+        : h('form', { style: 'margin-top:12px', onsubmit: (e) => { e.preventDefault(); save({ telegramBotToken: token.value.trim() }, tgErr, e.currentTarget.querySelector('[type=submit]')); } },
+          h('div', { class: 'field' }, h('label', { class: 'label', text: t('botToken') }), token),
+          tgErr,
+          h('div', { style: 'margin-top:12px;display:flex;gap:8px;justify-content:flex-end' },
+            tg.configured ? h('button', { type: 'button', class: 'btn danger', onclick: (e) => save({ telegramBotToken: '' }, tgErr, e.currentTarget) }, t('disconnect')) : null,
+            h('button', { type: 'submit', class: 'btn primary' }, t('save')))),
+    ]);
+    const wp = st.webPush;
+    const wpErr = h('div', { class: 'err-text', hidden: true });
+    const contact = h('input', { class: 'input mono', dir: 'ltr', value: wp.contact, disabled: wp.managed, placeholder: 'mailto:you@example.com', autocapitalize: 'off' });
+    clear(wpBody);
+    append(wpBody, [
+      h('div', { class: 'field' }, h('span', { class: 'label', text: t('vapidKey') }), h('div', { class: 'keybox' }, h('code', { text: wp.publicKey }), copyBtn(wp.publicKey))),
+      h('form', { onsubmit: (e) => { e.preventDefault(); save({ webPushContact: contact.value.trim() }, wpErr, e.currentTarget.querySelector('[type=submit]')); } },
+        h('div', { class: 'field' }, h('label', { class: 'label', text: t('webPushContact') }), contact,
+          h('div', { class: 'hint', text: wp.managed ? t('managedBy', { v: 'NC_WEBPUSH_CONTACT' }) : t('webPushContactHint') })),
+        wpErr,
+        wp.managed ? null : h('div', { style: 'margin-top:12px;display:flex;justify-content:flex-end' }, h('button', { type: 'submit', class: 'btn primary' }, t('save')))),
+    ]);
+  };
+  const load = async () => {
+    try { draw(await api('GET', '/v1/push/settings')); }
+    catch (err) { clear(tgBody).appendChild(errorBox(err, load)); clear(wpBody); }
+  };
+  load();
+  return [
+    h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('send', 18), h('h2', { text: t('telegramBot') })), tgBody),
+    h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('ring', 18), h('h2', { text: t('webPushTitle') })), wpBody),
+  ];
+}
 
 async function viewSettings() {
   setTop({ title: t('settings'), nav: 'settings' });
@@ -1284,13 +1705,14 @@ async function viewSettings() {
       h('div', { class: 'card-body' }, seg([['auto', t('themeAuto')], ['light', t('light'), 'sun'], ['dark', t('dark'), 'moon']], state.theme, (k) => {
         state.theme = k; store.set('nc-admin-theme', k); applyTheme(); route();
       }))),
+    pushSettingsCards(),
     pwForm,
     h('div', { class: 'card' },
       h('div', { class: 'card-head' }, icon('info', 18), h('h2', { text: t('about') })),
       h('div', { class: 'card-body' },
         h('dl', { class: 'kv' }, h('dt', { text: t('version') }), h('dd', { class: 'ltr', style: 'text-align:start', text: session.version })),
         h('div', { class: 'actions-row', style: 'margin-top:14px' },
-          h('a', { class: 'btn sm', href: 'https://github.com/iprodev/NotifyCenter#readme', target: '_blank', rel: 'noopener' }, icon('external', 14), t('apiDocs')),
+          h('a', { class: 'btn sm', href: '/docs', target: '_blank', rel: 'noopener' }, icon('external', 14), t('apiDocs')),
           h('button', { class: 'btn sm danger', onclick: logout }, icon('logout', 14, 'flip'), t('signOut'))))));
 }
 

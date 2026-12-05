@@ -125,6 +125,7 @@ class NotifyItem {
     this.locale,
     this.direction = TextDirection.ltr,
     this.imageUrl,
+    this.url,
     this.actions = const [],
     this.data = const {},
     this.priority = 0,
@@ -136,6 +137,7 @@ class NotifyItem {
 
   factory NotifyItem.fromJson(Map<String, dynamic> json) {
     final image = json['imageUrl'] as String?;
+    final url = json['url'] as String?;
     final locale = json['locale'] as String?;
     final data = json['data'];
     return NotifyItem(
@@ -148,6 +150,7 @@ class NotifyItem {
       locale: locale == null || locale.isEmpty ? null : locale,
       direction: json['dir'] == 'rtl' ? TextDirection.rtl : TextDirection.ltr,
       imageUrl: image == null || image.isEmpty ? null : image,
+      url: url == null || url.isEmpty ? null : url,
       actions: [
         for (final a in (json['actions'] as List<dynamic>? ?? const []))
           NotifyAction.fromJson(a as Map<String, dynamic>),
@@ -183,6 +186,10 @@ class NotifyItem {
   final TextDirection direction;
 
   final String? imageUrl;
+
+  /// Opened when the notification itself is tapped: https://…, /path or an
+  /// app deep link.
+  final String? url;
   final List<NotifyAction> actions;
 
   /// Your own JSON payload, passed through unchanged.
@@ -213,6 +220,7 @@ class NotifyItem {
         locale: locale,
         direction: direction,
         imageUrl: imageUrl,
+        url: url,
         actions: actions,
         data: data,
         priority: priority,
@@ -291,4 +299,49 @@ class NotifyCenterException implements Exception {
   @override
   String toString() =>
       'NotifyCenterException(${statusCode ?? 'network'} $code): $message';
+}
+
+/// What the server offers for push. See [NotifyCenterClient.pushConfig].
+@immutable
+class PushConfig {
+  const PushConfig({this.webPush = false, this.webPushKey = '', this.fcm = false, this.telegram = false, this.telegramBot = ''});
+
+  factory PushConfig.fromJson(Map<String, dynamic> json) {
+    Map<String, dynamic> part(String k) => (json[k] as Map<String, dynamic>?) ?? const {};
+    return PushConfig(
+      webPush: part('webPush')['enabled'] == true,
+      webPushKey: part('webPush')['publicKey'] as String? ?? '',
+      fcm: part('fcm')['enabled'] == true,
+      telegram: part('telegram')['enabled'] == true,
+      telegramBot: part('telegram')['bot'] as String? ?? '',
+    );
+  }
+
+  /// Whether Web Push works, and the VAPID public key for browsers.
+  final bool webPush;
+  final String webPushKey;
+
+  /// Whether this app has Firebase credentials, so FCM tokens get pushes.
+  final bool fcm;
+
+  /// Whether the server has a Telegram bot, and its username.
+  final bool telegram;
+  final String telegramBot;
+}
+
+/// A one-time link that connects a user's Telegram account.
+@immutable
+class TelegramLink {
+  const TelegramLink({required this.url, required this.bot, required this.expiresAt});
+
+  factory TelegramLink.fromJson(Map<String, dynamic> json) => TelegramLink(
+        url: Uri.parse(json['url'] as String),
+        bot: json['bot'] as String? ?? '',
+        expiresAt: DateTime.tryParse(json['expiresAt'] as String? ?? '') ?? DateTime.now().add(const Duration(minutes: 15)),
+      );
+
+  /// `https://t.me/<bot>?start=<code>`. Open it with url_launcher.
+  final Uri url;
+  final String bot;
+  final DateTime expiresAt;
 }

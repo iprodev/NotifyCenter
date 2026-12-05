@@ -223,6 +223,79 @@ void main() {
     client.dispose();
   });
 
+  test('sends the user hash with every request', () async {
+    final server = FakeServer()..items = [itemJson('a')];
+    final client = NotifyCenterClient(
+      server: Uri.parse('https://nc.test'),
+      publicKey: 'pk_test',
+      user: '42',
+      userHash: 'abc123',
+      platform: 'android',
+      locale: 'fa',
+      realtime: false,
+      httpClient: server.client,
+      flushDelay: const Duration(hours: 1),
+    );
+    await client.refresh();
+    expect(server.requestsTo('/v1/inbox').single.url.queryParameters['userHash'], 'abc123');
+    client.markRead('a');
+    await client.flush();
+    expect((jsonDecode(server.requestsTo('/v1/inbox/events').single.body) as Map<String, dynamic>)['userHash'], 'abc123');
+    await client.markAllRead();
+    expect((jsonDecode(server.requestsTo('/v1/inbox/read-all').single.body) as Map<String, dynamic>)['userHash'], 'abc123');
+
+    await client.setUser('43', userHash: 'def456');
+    await Future<void>.delayed(Duration.zero);
+    expect(client.userHash, 'def456');
+    client.dispose();
+  });
+
+  test('reads links of notifications', () {
+    final item = NotifyItem.fromJson({...itemJson('a'), 'url': 'https://shop.example/orders/1'});
+    expect(item.url, 'https://shop.example/orders/1');
+    expect(item.copyWith(state: const NotifyState(read: true)).url, item.url);
+    expect(NotifyItem.fromJson(itemJson('b')).url, isNull);
+  });
+
+  test('registers push tokens and sends them again when the user changes', () async {
+    final server = FakeServer();
+    final client = newClient(server);
+    final config = await client.pushConfig();
+    expect(config.fcm, isTrue);
+    expect(config.telegramBot, 'shop_bot');
+
+    expect(await client.registerPushToken('tok-1'), isTrue);
+    var body = jsonDecode(server.requestsTo('/v1/push/subscriptions').single.body) as Map<String, dynamic>;
+    expect(body['type'], 'fcm');
+    expect(body['token'], 'tok-1');
+    expect(body['user'], 'u1');
+    expect(body['platform'], 'android');
+    expect(body['locale'], 'fa-IR');
+    expect(server.requestsTo('/v1/push/subscriptions').single.url.queryParameters['key'], 'pk_test');
+
+    await client.setUser('u2');
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    final subs = server.requestsTo('/v1/push/subscriptions');
+    expect(subs, hasLength(2));
+    body = jsonDecode(subs.last.body) as Map<String, dynamic>;
+    expect(body['user'], 'u2');
+
+    expect(await client.unregisterPushToken(), isTrue);
+    expect(client.pushToken, isNull);
+    expect(jsonDecode(server.requestsTo('/v1/push/unsubscribe').single.body), {'type': 'fcm', 'token': 'tok-1'});
+    client.dispose();
+  });
+
+  test('creates Telegram links', () async {
+    final server = FakeServer();
+    final client = newClient(server);
+    final link = await client.telegramLink();
+    expect(link.url.toString(), 'https://t.me/shop_bot?start=abc');
+    expect(link.bot, 'shop_bot');
+    expect(jsonDecode(server.requestsTo('/v1/push/telegram/link').single.body), {'user': 'u1', 'locale': 'fa-IR'});
+    client.dispose();
+  });
+
   test('platform names', () {
     expect(['android', 'ios', 'macos', 'windows', 'linux', 'fuchsia', 'web'], contains(NotifyCenterClient.defaultPlatform()));
   });

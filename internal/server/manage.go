@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,9 +19,16 @@ import (
 
 // principal is who is calling the management API.
 type principal struct {
-	admin   bool   // admin token or admin session
-	app     string // set when calling with an app's secret key
-	session bool   // signed in through the admin panel
+	admin   bool     // admin token or admin session
+	app     string   // set when calling with an app's secret key or a scoped key
+	scopes  []string // nil for the app's own secret key, which may do everything
+	keyID   string   // set for scoped keys
+	session bool     // signed in through the admin panel
+}
+
+// allows reports whether p may use scope.
+func (p principal) allows(scope string) bool {
+	return p.admin || p.scopes == nil || slices.Contains(p.scopes, scope)
 }
 
 type principalKey struct{}
@@ -42,13 +51,24 @@ func (s *Server) authenticate(r *http.Request) (principal, bool, error) {
 		}
 		if strings.HasPrefix(token, "sk_") {
 			app, err := s.store.AppBySecret(r.Context(), token)
+			if err == nil {
+				return principal{app: app.ID}, true, nil
+			}
+			if !errors.Is(err, store.ErrNotFound) {
+				return principal{}, false, err
+			}
+			key, err := s.store.KeyByToken(r.Context(), token)
 			if errors.Is(err, store.ErrNotFound) {
 				return principal{}, false, nil
 			}
 			if err != nil {
 				return principal{}, false, err
 			}
-			return principal{app: app.ID}, true, nil
+			if !key.Active(s.store.Now()) {
+				return principal{}, false, nil
+			}
+			s.touchKey(key.ID)
+			return principal{app: key.App, scopes: key.Scopes, keyID: key.ID}, true, nil
 		}
 		return principal{}, false, nil
 	}
@@ -63,7 +83,27 @@ func (s *Server) authenticate(r *http.Request) (principal, bool, error) {
 	return principal{admin: true, session: true}, true, nil
 }
 
-func (s *Server) guardManage(adminOnly bool, next http.HandlerFunc) http.Handler {
+// touchKey records key use at most once a minute per key.
+func (s *Server) touchKey(id string) {
+	now := time.Now()
+	s.keyTouchMu.Lock()
+	last, ok := s.keyTouch[id]
+	if ok && now.Sub(last) < time.Minute {
+		s.keyTouchMu.Unlock()
+		return
+	}
+	s.keyTouch[id] = now
+	s.keyTouchMu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := s.store.TouchKey(ctx, id); err != nil {
+			s.log.Warn("record key use", "error", err)
+		}
+	}()
+}
+
+func (s *Server) guardManage(adminOnly bool, scope string, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ip := clientIP(r, s.cfg.TrustProxy)
 		if ok, wait := s.manageLimit.allow(ip); !ok {
@@ -92,12 +132,21 @@ func (s *Server) guardManage(adminOnly bool, next http.HandlerFunc) http.Handler
 			writeError(w, http.StatusForbidden, "forbidden", "App keys can only manage notifications. Use the admin panel or admin token.")
 			return
 		}
+		if scope != "" && !p.allows(scope) {
+			writeError(w, http.StatusForbidden, "forbidden", "This key does not have the "+scope+" scope.")
+			return
+		}
 		next(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
 	})
 }
 
-func (s *Server) manage(next http.HandlerFunc) http.Handler { return s.guardManage(false, next) }
-func (s *Server) admin(next http.HandlerFunc) http.Handler  { return s.guardManage(true, next) }
+// manage allows the admin, the app's secret key and scoped keys with scope.
+func (s *Server) manage(scope string, next http.HandlerFunc) http.Handler {
+	return s.guardManage(false, scope, next)
+}
+
+// admin allows only the admin token and admin sessions.
+func (s *Server) admin(next http.HandlerFunc) http.Handler { return s.guardManage(true, "", next) }
 
 // loadOwned loads a notification the caller may access.
 func (s *Server) loadOwned(w http.ResponseWriter, r *http.Request) (model.Notification, bool) {
@@ -270,9 +319,107 @@ func (s *Server) handleArchive(archive bool) http.HandlerFunc {
 	}
 }
 
-// changed tells live clients of the notification's app to fetch again.
+// changed tells live clients of the notification's app to fetch again,
+// and wakes the push worker.
 func (s *Server) changed(n model.Notification) {
 	s.hub.publish(n.App, "", streamEvent{Type: "changed", ID: n.ID})
+	s.kickPush()
+}
+
+type broadcastInput struct {
+	model.NotificationInput
+	Apps    []string `json:"apps"`
+	AllApps bool     `json:"allApps"`
+}
+
+// handleBroadcast creates the same notification in several apps.
+func (s *Server) handleBroadcast(w http.ResponseWriter, r *http.Request) {
+	body, ok := readBody(w, r)
+	if !ok {
+		return
+	}
+	var in broadcastInput
+	if err := decodeStrict(body, &in); err != nil {
+		badJSON(w, err)
+		return
+	}
+	if in.App != "" {
+		writeValidation(w, &model.ValidationError{Fields: []model.FieldError{{Field: "app", Message: "use apps or allApps here"}}})
+		return
+	}
+	apps, err := s.store.ListApps(r.Context())
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	var targets []string
+	switch {
+	case in.AllApps && len(in.Apps) > 0:
+		writeValidation(w, &model.ValidationError{Fields: []model.FieldError{{Field: "apps", Message: "send either apps or allApps, not both"}}})
+		return
+	case in.AllApps:
+		for _, a := range apps {
+			targets = append(targets, a.ID)
+		}
+	default:
+		known := map[string]bool{}
+		for _, a := range apps {
+			known[a.ID] = true
+		}
+		seen := map[string]bool{}
+		for _, id := range in.Apps {
+			if !known[id] {
+				writeValidation(w, &model.ValidationError{Fields: []model.FieldError{{Field: "apps", Message: fmt.Sprintf("app %q does not exist", id)}}})
+				return
+			}
+			if !seen[id] {
+				seen[id] = true
+				targets = append(targets, id)
+			}
+		}
+	}
+	if len(targets) == 0 {
+		writeValidation(w, &model.ValidationError{Fields: []model.FieldError{{Field: "apps", Message: "choose at least one app, or send allApps: true"}}})
+		return
+	}
+	now := s.store.Now()
+	// Validate once, so an invalid body fails before anything is created.
+	check := in.NotificationInput
+	check.App = targets[0]
+	if err := check.Normalize(now); writeValidation(w, err) {
+		return
+	}
+	idem := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if len(idem) > 180 {
+		writeError(w, http.StatusBadRequest, "invalid_idempotency_key", "Idempotency-Key must be at most 180 characters here.")
+		return
+	}
+	created := make([]model.Notification, 0, len(targets))
+	for _, app := range targets {
+		one := in.NotificationInput
+		one.App = app
+		one.Translations = check.Translations
+		one.Actions = slices.Clone(check.Actions)
+		one.Data = check.Data
+		one.Target = check.Target
+		if err := one.Normalize(now); writeValidation(w, err) {
+			return
+		}
+		key := ""
+		if idem != "" {
+			key = idem + ":" + app
+		}
+		n, replayed, err := s.store.CreateNotification(r.Context(), one, key)
+		if err != nil {
+			s.internal(w, err)
+			return
+		}
+		if !replayed {
+			s.changed(n)
+		}
+		created = append(created, n)
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"notifications": created})
 }
 
 // handlePreview renders an unsaved notification the way a client in the

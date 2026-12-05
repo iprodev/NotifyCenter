@@ -6,7 +6,7 @@
 (function (global) {
   'use strict';
 
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
   var doc = global.document;
 
   // ---------------------------------------------------------------------------
@@ -14,14 +14,14 @@
   // ---------------------------------------------------------------------------
 
   var STRINGS = {
-    en: { title: 'Notifications', markAll: 'Mark all as read', empty: 'You’re all caught up', dismiss: 'Dismiss', close: 'Close', open: 'Open notifications', unread: '{n} unread', markRead: 'Mark as read', markUnread: 'Mark as unread' },
-    fa: { title: 'اعلان‌ها', markAll: 'خواندن همه', empty: 'اعلان تازه‌ای ندارید', dismiss: 'حذف', close: 'بستن', open: 'باز کردن اعلان‌ها', unread: '{n} خوانده‌نشده', markRead: 'علامت خوانده‌شده', markUnread: 'علامت خوانده‌نشده' },
-    ckb: { title: 'ئاگادارکردنەوەکان', markAll: 'هەمووی خوێندراوە', empty: 'هیچ ئاگادارکردنەوەیەکی نوێ نییە', dismiss: 'لابردن', close: 'داخستن', open: 'کردنەوەی ئاگادارکردنەوەکان', unread: '{n} نەخوێندراوە', markRead: 'وەک خوێندراوە', markUnread: 'وەک نەخوێندراوە' },
-    kmr: { title: 'Agahdarî', markAll: 'Hemûyan xwendî bike', empty: 'Agahdariyên nû tune ne', dismiss: 'Rake', close: 'Bigire', open: 'Agahdariyan veke', unread: '{n} nexwendî', markRead: 'Xwendî nîşan bide', markUnread: 'Nexwendî nîşan bide' },
-    ar: { title: 'الإشعارات', markAll: 'تعليم الكل كمقروء', empty: 'لا توجد إشعارات جديدة', dismiss: 'تجاهل', close: 'إغلاق', open: 'فتح الإشعارات', unread: '{n} غير مقروءة', markRead: 'تعليم كمقروء', markUnread: 'تعليم كغير مقروء' },
-    sv: { title: 'Aviseringar', markAll: 'Markera alla som lästa', empty: 'Inga nya aviseringar', dismiss: 'Avfärda', close: 'Stäng', open: 'Öppna aviseringar', unread: '{n} olästa', markRead: 'Markera som läst', markUnread: 'Markera som oläst' },
-    de: { title: 'Benachrichtigungen', markAll: 'Alle als gelesen markieren', empty: 'Keine neuen Benachrichtigungen', dismiss: 'Verwerfen', close: 'Schließen', open: 'Benachrichtigungen öffnen', unread: '{n} ungelesen', markRead: 'Als gelesen markieren', markUnread: 'Als ungelesen markieren' },
-    tr: { title: 'Bildirimler', markAll: 'Tümünü okundu işaretle', empty: 'Yeni bildirim yok', dismiss: 'Kaldır', close: 'Kapat', open: 'Bildirimleri aç', unread: '{n} okunmamış', markRead: 'Okundu işaretle', markUnread: 'Okunmadı işaretle' }
+    en: { title: 'Notifications', markAll: 'Mark all as read', empty: 'You’re all caught up', dismiss: 'Dismiss', close: 'Close', open: 'Open notifications', unread: '{n} unread', markRead: 'Mark as read', markUnread: 'Mark as unread', pushOn: 'Turn on notifications', telegram: 'Get them on Telegram' },
+    fa: { title: 'اعلان‌ها', markAll: 'خواندن همه', empty: 'اعلان تازه‌ای ندارید', dismiss: 'حذف', close: 'بستن', open: 'باز کردن اعلان‌ها', unread: '{n} خوانده‌نشده', markRead: 'علامت خوانده‌شده', markUnread: 'علامت خوانده‌نشده', pushOn: 'فعال کردن اعلان‌ها', telegram: 'دریافت در تلگرام' },
+    ckb: { title: 'ئاگادارکردنەوەکان', markAll: 'هەمووی خوێندراوە', empty: 'هیچ ئاگادارکردنەوەیەکی نوێ نییە', dismiss: 'لابردن', close: 'داخستن', open: 'کردنەوەی ئاگادارکردنەوەکان', unread: '{n} نەخوێندراوە', markRead: 'وەک خوێندراوە', markUnread: 'وەک نەخوێندراوە', pushOn: 'چالاککردنی ئاگادارکردنەوەکان', telegram: 'وەرگرتن لە تێلێگرام' },
+    kmr: { title: 'Agahdarî', markAll: 'Hemûyan xwendî bike', empty: 'Agahdariyên nû tune ne', dismiss: 'Rake', close: 'Bigire', open: 'Agahdariyan veke', unread: '{n} nexwendî', markRead: 'Xwendî nîşan bide', markUnread: 'Nexwendî nîşan bide', pushOn: 'Agahdariyan çalak bike', telegram: 'Li Telegramê bistîne' },
+    ar: { title: 'الإشعارات', markAll: 'تعليم الكل كمقروء', empty: 'لا توجد إشعارات جديدة', dismiss: 'تجاهل', close: 'إغلاق', open: 'فتح الإشعارات', unread: '{n} غير مقروءة', markRead: 'تعليم كمقروء', markUnread: 'تعليم كغير مقروء', pushOn: 'تفعيل الإشعارات', telegram: 'استلامها على تيليجرام' },
+    sv: { title: 'Aviseringar', markAll: 'Markera alla som lästa', empty: 'Inga nya aviseringar', dismiss: 'Avfärda', close: 'Stäng', open: 'Öppna aviseringar', unread: '{n} olästa', markRead: 'Markera som läst', markUnread: 'Markera som oläst', pushOn: 'Slå på aviseringar', telegram: 'Få dem i Telegram' },
+    de: { title: 'Benachrichtigungen', markAll: 'Alle als gelesen markieren', empty: 'Keine neuen Benachrichtigungen', dismiss: 'Verwerfen', close: 'Schließen', open: 'Benachrichtigungen öffnen', unread: '{n} ungelesen', markRead: 'Als gelesen markieren', markUnread: 'Als ungelesen markieren', pushOn: 'Benachrichtigungen aktivieren', telegram: 'In Telegram erhalten' },
+    tr: { title: 'Bildirimler', markAll: 'Tümünü okundu işaretle', empty: 'Yeni bildirim yok', dismiss: 'Kaldır', close: 'Kapat', open: 'Bildirimleri aç', unread: '{n} okunmamış', markRead: 'Okundu işaretle', markUnread: 'Okunmadı işaretle', pushOn: 'Bildirimleri aç', telegram: 'Telegram\'da al' }
   };
   var RTL = { ar: 1, fa: 1, he: 1, ur: 1, ps: 1, ckb: 1, sd: 1, ug: 1, yi: 1, dv: 1 };
 
@@ -46,7 +46,9 @@
     warning: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
     error: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/>',
     checks: '<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',
-    dot: '<circle cx="12" cy="12" r="4"/>'
+    dot: '<circle cx="12" cy="12" r="4"/>',
+    ring: '<path d="M10.27 21a2 2 0 0 0 3.46 0M22 8c0-2.3-.8-4.3-2-6M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33M4 2C2.8 3.7 2 5.7 2 8"/>',
+    send: '<path d="M14.54 21.69a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.03.94l7.93 3.18a2 2 0 0 1 1.11 1.11z"/><path d="m21.85 2.15-10.94 10.94"/>'
   };
   function icon(name, size) {
     var s = size || 20;
@@ -64,7 +66,8 @@
     '.nc[data-theme=dark]{--bg:#18191b;--fg:#edeef0;--mu:#a0a7b4;--bd:#2e3135;--hv:#222326;--sh:0 12px 32px -8px rgba(0,0,0,.7),0 2px 6px rgba(0,0,0,.4);',
     '--i:#70b8ff;--ib:#0d2847;--s:#4cc38a;--sb:#132d21;--w:#ffca16;--wb:#302008;--e:#ff9592;--eb:#3b1219}',
     '.nc *{box-sizing:border-box;margin:0;padding:0;font:inherit;color:inherit}',
-    '.nc button{cursor:pointer;background:none;border:0;-webkit-tap-highlight-color:transparent}',
+    ':where(.nc) button{cursor:pointer;background:none;border:0;-webkit-tap-highlight-color:transparent}',
+    '.nc [hidden]{display:none!important}',
     '.nc :focus-visible{outline:2px solid var(--a);outline-offset:2px;border-radius:6px}',
     '.nc a{color:var(--a);text-decoration:underline;text-underline-offset:2px}',
     '.nc svg{display:block;flex:none}',
@@ -117,6 +120,9 @@
     '.btn:hover{background:var(--hv)}',
     '.btn.primary{background:var(--a);border-color:var(--a);color:#fff}',
     '.btn.primary:hover{filter:brightness(1.08);background:var(--a)}',
+    '.foot{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px 12px;border-top:1px solid var(--bd)}',
+    '.foot .btn{flex:1 1 auto;gap:6px}',
+    '.has-url{cursor:pointer}',
     '.lv.info{background:var(--ib);color:var(--i)}.lv.success{background:var(--sb);color:var(--s)}.lv.warning{background:var(--wb);color:var(--w)}.lv.error{background:var(--eb);color:var(--e)}',
     // toasts
     '.toasts{position:fixed;display:flex;flex-direction:column;gap:10px;width:380px;max-width:calc(100vw - 24px);pointer-events:none}',
@@ -296,6 +302,8 @@
     if (!this.server) throw new Error('NotifyCenter: set the "server" option');
     this.key = opts.key;
     this.user = opts.user ? String(opts.user) : anonymousId(opts.key);
+    this.userHash = opts.user && opts.userHash ? String(opts.userHash) : '';
+    this.serviceWorker = opts.serviceWorker || '';
     this.locale = opts.locale || (doc && doc.documentElement.lang) || (global.navigator && navigator.language) || 'en';
     this.platform = opts.platform || 'web';
     this.version = opts.version || '';
@@ -339,7 +347,7 @@
     return this.server + path + '?' + q.join('&');
   };
   Client.prototype._context = function () {
-    return { user: this.user, platform: this.platform, locale: this.locale, version: this.version, tags: this.tags.join(',') };
+    return { user: this.user, userHash: this.userHash, platform: this.platform, locale: this.locale, version: this.version, tags: this.tags.join(',') };
   };
 
   Client.prototype.start = function () {
@@ -350,6 +358,7 @@
     global.addEventListener('pagehide', this._onHide);
     this.refresh();
     this._connect();
+    this._syncPush();
     return this;
   };
 
@@ -381,7 +390,7 @@
     var c = this._context();
     var headers = { 'X-App-Key': this.key };
     if (this._etag) headers['If-None-Match'] = this._etag;
-    var url = this.server + '/v1/inbox?' + ['user', 'platform', 'locale', 'version', 'tags']
+    var url = this.server + '/v1/inbox?' + ['user', 'userHash', 'platform', 'locale', 'version', 'tags']
       .filter(function (k) { return c[k]; })
       .map(function (k) { return k + '=' + encodeURIComponent(c[k]); }).join('&');
     this._fetching = fetch(url, { headers: headers, cache: 'no-store', credentials: 'omit' })
@@ -432,7 +441,7 @@
     var self = this;
     if (!this.realtime || this._stopped || typeof global.EventSource !== 'function') return;
     if (this._es && this._es.readyState !== 2) return;
-    var es = new EventSource(this._url('/v1/stream', { user: this.user }));
+    var es = new EventSource(this._url('/v1/stream', { user: this.user, userHash: this.userHash }));
     this._es = es;
     var again = function () { self.refresh(); };
     es.addEventListener('ready', function () { self._schedule(); });
@@ -475,7 +484,7 @@
     clearTimeout(this._flushTimer);
     if (!this._queue.length) return;
     var events = this._queue.splice(0, 100);
-    var body = JSON.stringify({ user: this.user, events: events });
+    var body = JSON.stringify({ user: this.user, userHash: this.userHash || undefined, events: events });
     var self = this;
     fetch(this._url('/v1/inbox/events'), {
       method: 'POST', body: body, keepalive: !!beacon, credentials: 'omit',
@@ -496,14 +505,16 @@
     var c = this._context();
     return fetch(this._url('/v1/inbox/read-all'), {
       method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ user: c.user, platform: c.platform, locale: c.locale, version: c.version, tags: this.tags })
+      body: JSON.stringify({ user: c.user, userHash: c.userHash || undefined, platform: c.platform, locale: c.locale, version: c.version, tags: this.tags })
     }).catch(function (err) { self._emit('error', err); });
   };
 
-  Client.prototype.setUser = function (user) {
+  Client.prototype.setUser = function (user, userHash) {
     this._flush();
     this.user = user ? String(user) : anonymousId(this.key);
+    this.userHash = user && userHash ? String(userHash) : '';
     this._reset();
+    this._syncPush();
   };
   Client.prototype.setLocale = function (locale) { this.locale = locale; this._reset(); };
   Client.prototype.setTags = function (tags) { this.tags = tags || []; this._reset(); };
@@ -514,6 +525,191 @@
     this.loaded = false;
     if (this._es) { this._es.close(); this._es = null; }
     if (!this._stopped) { this.refresh(); this._connect(); }
+  };
+
+  // ---------------------------------------------------------------------------
+  // Push: Web Push in this browser and Telegram
+  // ---------------------------------------------------------------------------
+
+  Client.prototype._post = function (path, body) {
+    // text/plain keeps it a simple request, without a CORS preflight.
+    return fetch(this._url(path), {
+      method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body)
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (b) {
+        if (!res.ok) {
+          var err = new Error((b.error && b.error.message) || ('HTTP ' + res.status));
+          err.status = res.status;
+          err.code = b.error && b.error.code;
+          throw err;
+        }
+        return b;
+      });
+    });
+  };
+
+  /** What this server offers: {webPush:{enabled, publicKey}, fcm:{enabled}, telegram:{enabled, bot}}. */
+  Client.prototype.pushConfig = function () {
+    var self = this;
+    if (!this._pushConfig) {
+      this._pushConfig = fetch(this._url('/v1/push/config'), { credentials: 'omit', cache: 'no-store' })
+        .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+        .catch(function (err) { self._pushConfig = null; throw err; });
+    }
+    return this._pushConfig;
+  };
+
+  function pushSupported() {
+    return !!(global.isSecureContext && global.navigator && navigator.serviceWorker && global.PushManager && global.Notification);
+  }
+
+  function b64urlBytes(str) {
+    var raw = atob(str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4));
+    var out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  // Waits until the registration has an active worker; pushManager needs one.
+  function activeRegistration(reg) {
+    if (reg.active) return Promise.resolve(reg);
+    return new Promise(function (resolve, reject) {
+      var w = reg.installing || reg.waiting;
+      if (!w) { reject(new Error('NotifyCenter: the service worker did not install')); return; }
+      w.addEventListener('statechange', function () {
+        if (w.state === 'activated') resolve(reg);
+        if (w.state === 'redundant') reject(new Error('NotifyCenter: the service worker failed to install'));
+      });
+    });
+  }
+
+  Client.prototype._registration = function (register) {
+    var sw = this.serviceWorker;
+    if (!sw || !pushSupported()) return Promise.resolve(null);
+    var scope = new URL(sw, global.location.href).href.replace(/[^/]*$/, '');
+    return (register ? navigator.serviceWorker.register(sw) : navigator.serviceWorker.getRegistration(scope))
+      .then(function (reg) { return reg ? activeRegistration(reg) : null; });
+  };
+
+  /**
+   * Web Push state of this browser: "unsupported" (no service worker set, or
+   * the browser cannot), "denied" (blocked by the user), "on" or "off".
+   */
+  Client.prototype.pushState = function () {
+    if (!this.serviceWorker || !pushSupported()) return Promise.resolve('unsupported');
+    if (Notification.permission === 'denied') return Promise.resolve('denied');
+    return this._registration(false)
+      .then(function (reg) { return reg ? reg.pushManager.getSubscription() : null; })
+      .then(function (sub) { return sub && Notification.permission === 'granted' ? 'on' : 'off'; })
+      .catch(function () { return 'off'; });
+  };
+
+  Client.prototype._sendSubscription = function (sub) {
+    var c = this._context();
+    return this._post('/v1/push/subscriptions', {
+      user: c.user, userHash: c.userHash || undefined, type: 'webpush', subscription: sub.toJSON(),
+      platform: c.platform, locale: c.locale, version: c.version, tags: this.tags
+    });
+  };
+
+  /**
+   * Asks for permission and subscribes this browser to push notifications.
+   * Call it from a click: browsers only ask for permission after a user
+   * gesture. Resolves to true when push is on.
+   */
+  Client.prototype.subscribePush = function () {
+    var self = this;
+    if (!this.serviceWorker) return Promise.reject(new Error('NotifyCenter: set the serviceWorker option to use push'));
+    if (!pushSupported()) return Promise.reject(new Error('NotifyCenter: this browser cannot receive push notifications'));
+    // Ask first, while the click still counts as a user gesture.
+    return Promise.resolve(Notification.requestPermission()).then(function (permission) {
+      if (permission !== 'granted') return false;
+      return Promise.all([self.pushConfig(), self._registration(true)]).then(function (r) {
+        var config = r[0], reg = r[1];
+        if (!config.webPush || !config.webPush.enabled) throw new Error('NotifyCenter: Web Push is off on the server');
+        var key = b64urlBytes(config.webPush.publicKey);
+        return reg.pushManager.getSubscription().then(function (sub) {
+          if (sub && sub.options && sub.options.applicationServerKey) {
+            var cur = new Uint8Array(sub.options.applicationServerKey), same = cur.length === key.length;
+            for (var i = 0; same && i < cur.length; i++) same = cur[i] === key[i];
+            if (!same) return sub.unsubscribe().then(function () { return null; });
+          }
+          return sub;
+        }).then(function (sub) {
+          return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+        });
+      }).then(function (sub) {
+        return self._sendSubscription(sub);
+      }).then(function () {
+        self._remember();
+        self._emit('push', { state: 'on' });
+        return true;
+      });
+    });
+  };
+
+  /** Stops push notifications in this browser. */
+  Client.prototype.unsubscribePush = function () {
+    var self = this;
+    return this._registration(false)
+      .then(function (reg) { return reg ? reg.pushManager.getSubscription() : null; })
+      .then(function (sub) {
+        if (!sub) return;
+        return self._post('/v1/push/unsubscribe', { type: 'webpush', endpoint: sub.endpoint })
+          .catch(function () { /* the server removes it on the next send anyway */ })
+          .then(function () { return sub.unsubscribe(); });
+      })
+      .then(function () {
+        var s = storage();
+        if (s) s.removeItem('nc:push:' + self.key);
+        self._emit('push', { state: 'off' });
+      });
+  };
+
+  Client.prototype._pushSig = function () {
+    return [this.user, this.locale, this.version, this.tags.join(','), new Date().toISOString().slice(0, 10)].join('|');
+  };
+  Client.prototype._remember = function () {
+    var s = storage();
+    if (s) s.setItem('nc:push:' + this.key, this._pushSig());
+  };
+
+  // _syncPush tells the server about an existing subscription again when the
+  // user, language or version changed, and once a day, so a subscription the
+  // browser renewed on its own is picked up.
+  Client.prototype._syncPush = function () {
+    var self = this, s = storage();
+    if (!this.serviceWorker || !pushSupported() || Notification.permission !== 'granted') return;
+    if (s && s.getItem('nc:push:' + this.key) === this._pushSig()) return;
+    this._registration(false)
+      .then(function (reg) { return reg ? reg.pushManager.getSubscription() : null; })
+      .then(function (sub) { if (sub) return self._sendSubscription(sub).then(function () { self._remember(); }); })
+      .catch(function (err) { self._emit('error', err); });
+  };
+
+  /**
+   * A one-time link that connects the user's Telegram account; it is valid
+   * for a few minutes. Resolves to {url, bot, expiresAt}.
+   */
+  Client.prototype.telegramLink = function () {
+    var c = this._context();
+    return this._post('/v1/push/telegram/link', { user: c.user, userHash: c.userHash || undefined, locale: c.locale });
+  };
+
+  /** Opens Telegram to connect the user. Call it from a click. */
+  Client.prototype.openTelegram = function () {
+    var self = this;
+    // Open the window now, while the click allows pop-ups, and point it at
+    // the link once it arrives.
+    var win = global.open('', '_blank');
+    return this.telegramLink().then(function (link) {
+      if (win && !win.closed) win.location.href = link.url; else global.location.href = link.url;
+      return link;
+    }, function (err) {
+      if (win) win.close();
+      self._emit('error', err);
+      throw err;
+    });
   };
 
   // ---------------------------------------------------------------------------
@@ -605,7 +801,7 @@
       x.addEventListener('click', function (e) { e.stopPropagation(); handlers.dismiss(item); });
       tools.appendChild(x);
     }
-    var row = el('div', { class: 'item' + (item.state.read ? '' : ' unread'), dir: item.dir, role: 'listitem', tabindex: '0' }, [
+    var row = el('div', { class: 'item' + (item.state.read ? '' : ' unread') + (item.url ? ' has-url' : ''), dir: item.dir, role: 'listitem', tabindex: '0' }, [
       levelIcon(item),
       el('div', { class: 'main' }, [
         el('div', { class: 't', text: item.title }),
@@ -708,9 +904,18 @@
     closeBtn.addEventListener('click', function () { self.close(); });
     this.countEl = el('span', { class: 'count' });
     this.list = el('div', { class: 'list', role: 'list' });
+    this.pushBtn = el('button', { type: 'button', class: 'btn', hidden: true, html: icon('ring', 16) }, [el('span', { text: t.pushOn })]);
+    this.pushBtn.addEventListener('click', function () {
+      self.pushBtn.disabled = true;
+      self.c.subscribePush().catch(function (err) { self.c._emit('error', err); }).then(function () { self.pushBtn.disabled = false; self._updateFoot(); });
+    });
+    this.tgBtn = el('button', { type: 'button', class: 'btn', hidden: true, html: icon('send', 16) }, [el('span', { text: t.telegram })]);
+    this.tgBtn.addEventListener('click', function () { self.c.openTelegram().catch(function () { /* reported as an error event */ }); });
+    this.foot = el('div', { class: 'foot', hidden: true }, [this.pushBtn, this.tgBtn]);
     this.panel = el('div', { class: 'panel', role: 'dialog', 'aria-label': t.title, hidden: true }, [
       el('div', { class: 'head' }, [el('h2', { text: t.title }), this.countEl, this.markAllBtn, closeBtn]),
-      this.list
+      this.list,
+      this.foot
     ]);
     w.appendChild(this.panel);
 
@@ -761,7 +966,25 @@
     requestAnimationFrame(function () { self.panel.classList.add('open'); });
     if (this.bellBtn) this.bellBtn.setAttribute('aria-expanded', 'true');
     this.c.items.forEach(function (i) { if (i.inbox && !i.state.seen) self.c.markSeen(i.id); });
+    this._updateFoot();
     this.c._emit('open');
+  };
+
+  // _updateFoot shows the push and Telegram buttons when they can be used.
+  Widget.prototype._updateFoot = function () {
+    var self = this, o = this.o, c = this.c;
+    var wantPush = o.pushButton !== false && !!c.serviceWorker;
+    var wantTg = o.telegramButton === true || (o.telegramButton !== false && !!o.telegram);
+    if (!wantPush && !wantTg) return;
+    Promise.all([
+      wantPush ? c.pushState() : 'unsupported',
+      c.pushConfig().catch(function () { return {}; })
+    ]).then(function (r) {
+      var state = r[0], cfg = r[1] || {};
+      self.pushBtn.hidden = !(state === 'off' && cfg.webPush && cfg.webPush.enabled);
+      self.tgBtn.hidden = !(wantTg && cfg.telegram && cfg.telegram.enabled);
+      self.foot.hidden = self.pushBtn.hidden && self.tgBtn.hidden;
+    });
   };
 
   Widget.prototype.close = function () {
@@ -787,7 +1010,11 @@
       if (from === 'modal') this._closeModal(item, false); else this.render();
     }
     if (!proceed || !action.url) return;
-    var url = safeHref(action.url);
+    this._go(action.url);
+  };
+
+  Widget.prototype._go = function (href) {
+    var url = safeHref(href);
     if (!url) return;
     if (/^https?:/i.test(url)) {
       var sameOrigin = false;
@@ -796,6 +1023,33 @@
     } else {
       global.location.assign(url);
     }
+  };
+
+  // _open handles a click on the notification itself: it follows its link.
+  Widget.prototype._open = function (item, from) {
+    if (!item.url) return false;
+    this.c.track(item.id, 'click');
+    var handler = this.o.onOpen;
+    var proceed = handler ? handler(item) !== false : true;
+    this.c._emit('click', { item: item });
+    if (from === 'toast') this._removeToast(item.id);
+    if (from === 'banner' && item.dismissible) { this.closedPopups[item.id] = 1; this.render(); }
+    if (proceed) this._go(item.url);
+    return true;
+  };
+
+  // linkable makes a toast or banner follow the notification's link when it
+  // is clicked outside its buttons.
+  Widget.prototype._linkable = function (node, item, from) {
+    if (!item.url) return node;
+    var self = this;
+    node.classList.add('has-url');
+    node.addEventListener('click', function (e) {
+      var t = e.target;
+      while (t && t !== node) { if (t.tagName === 'BUTTON' || t.tagName === 'A') return; t = t.parentNode; }
+      self._open(item, from);
+    });
+    return node;
   };
 
   // render redraws the widget. Rendering marks items as seen, which emits a
@@ -825,7 +1079,7 @@
     var inboxItems = c.items.filter(function (i) { return i.inbox; })
       .sort(function (a, b) { return a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0; });
     var listSig = JSON.stringify([Math.floor(Date.now() / 60000), inboxItems.map(function (i) {
-      return [i.id, i.title, i.html, i.state.read, i.actions, i.imageUrl, i.dir, i.level, i.dismissible];
+      return [i.id, i.title, i.html, i.state.read, i.actions, i.imageUrl, i.dir, i.level, i.dismissible, i.url];
     })]);
     if (listSig !== this._listSig) {
       this._listSig = listSig;
@@ -834,7 +1088,7 @@
         this.list.appendChild(el('div', { class: 'empty' }, [el('div', { class: 'ill', html: icon('bell', 26) }), el('div', { text: t.empty })]));
       }
       var handlers = {
-        open: function (i) { if (!i.state.read) c.markRead(i.id); },
+        open: function (i) { if (!self._open(i, 'inbox') && !i.state.read) c.markRead(i.id); },
         toggle: function (i) { if (i.state.read) c.markUnread(i.id); else c.markRead(i.id); },
         dismiss: function (i) { c.dismiss(i.id); },
         action: function (a, i) { self._action(a, i, 'inbox'); }
@@ -849,14 +1103,14 @@
       var banners = c.items.filter(function (i) { return i.display === 'banner' && !i.state.dismissed && !self.closedPopups[i.id]; }).slice(0, 3);
       // Rebuild only when the banners themselves change, so their entry
       // animation does not replay on every update.
-      var sig = JSON.stringify(banners.map(function (i) { return [i.id, i.title, i.html, i.level, i.dir, i.actions, i.dismissible]; }));
+      var sig = JSON.stringify(banners.map(function (i) { return [i.id, i.title, i.html, i.level, i.dir, i.actions, i.dismissible, i.url]; }));
       if (sig !== this._bannerSig) {
         this._bannerSig = sig;
         this.banners.textContent = '';
         banners.forEach(function (i) {
-          self.banners.appendChild(renderBanner(i, t, function (a) { self._action(a, i, 'banner'); }, function () {
+          self.banners.appendChild(self._linkable(renderBanner(i, t, function (a) { self._action(a, i, 'banner'); }, function () {
             self.closedPopups[i.id] = 1; c.dismiss(i.id); self.render();
-          }));
+          }), i, 'banner'));
         });
       }
       banners.forEach(function (i) { if (!i.state.seen) c.markSeen(i.id); });
@@ -881,7 +1135,7 @@
     this.shownToasts[item.id] = 1;
     this.toastCount++;
     this.c.markSeen(item.id);
-    var node = renderToast(item, t, function (a) { self._action(a, item, 'toast'); }, function () { self._removeToast(item.id); });
+    var node = this._linkable(renderToast(item, t, function (a) { self._action(a, item, 'toast'); }, function () { self._removeToast(item.id); }), item, 'toast');
     node.setAttribute('data-id', item.id);
     var dur = this.o.toastDuration == null ? 6000 : this.o.toastDuration;
     if (item.data && typeof item.data.duration === 'number') dur = item.data.duration;
@@ -951,6 +1205,10 @@
    * @param {string} opts.key        the app's public key (pk_…)
    * @param {string} [opts.server]   server URL; defaults to where this script was loaded from
    * @param {string} [opts.user]     your user ID; an anonymous device ID is used when omitted
+   * @param {string} [opts.userHash] HMAC-SHA256(signing secret, user) from your server, when the app requires signed users
+   * @param {string} [opts.serviceWorker] path of your service worker that imports /sdk/push-sw.js; turns on push
+   * @param {boolean} [opts.pushButton]   false hides the "Turn on notifications" button in the panel
+   * @param {boolean} [opts.telegram]     true shows a "Get them on Telegram" button when the server has a bot
    * @param {string} [opts.locale]   e.g. "fa", "ckb", "sv"; defaults to <html lang> or the browser
    * @param {string} [opts.platform] defaults to "web"
    * @param {string} [opts.version]  your app version, for version targeting
@@ -962,6 +1220,7 @@
    * @param {string} [opts.theme]    auto | light | dark
    * @param {string} [opts.accent]   CSS colour for buttons and highlights
    * @param {Function} [opts.onAction] called with (action, item); return false to stop navigation
+   * @param {Function} [opts.onOpen]   called with (item) when a notification with a link is clicked; return false to stop navigation
    */
   function init(opts) {
     opts = opts || {};
@@ -979,7 +1238,13 @@
       dismiss: function (id) { client.dismiss(id); },
       markAllRead: function () { return client.markAllRead(); },
       track: function (id, type) { client.track(id, type); },
-      setUser: function (u) { client.setUser(u); },
+      setUser: function (u, hash) { client.setUser(u, hash); },
+      pushConfig: function () { return client.pushConfig(); },
+      pushState: function () { return client.pushState(); },
+      subscribePush: function () { return client.subscribePush(); },
+      unsubscribePush: function () { return client.unsubscribePush(); },
+      telegramLink: function () { return client.telegramLink(); },
+      openTelegram: function () { return client.openTelegram(); },
       setLocale: function (l) { client.setLocale(l); },
       setTags: function (t) { client.setTags(t); },
       setVersion: function (v) { client.setVersion(v); },

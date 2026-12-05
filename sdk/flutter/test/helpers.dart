@@ -58,6 +58,18 @@ class FakeServer {
         return _json({'applied': 1}, 200);
       case '/v1/inbox/read-all':
         return _json({'updated': 1}, 200);
+      case '/v1/push/config':
+        return _json({
+          'webPush': {'enabled': true, 'publicKey': 'BKey'},
+          'fcm': {'enabled': true},
+          'telegram': {'enabled': true, 'bot': 'shop_bot'},
+        }, 200);
+      case '/v1/push/subscriptions':
+        return _json({'id': 'sub_1', 'type': 'fcm', 'fcmConfigured': true}, 201);
+      case '/v1/push/unsubscribe':
+        return _json({'removed': true}, 200);
+      case '/v1/push/telegram/link':
+        return _json({'url': 'https://t.me/shop_bot?start=abc', 'bot': 'shop_bot', 'expiresAt': '2026-03-01T12:15:00Z'}, 201);
     }
     return _json({'error': {'code': 'not_found', 'message': 'no'}}, 404);
   });

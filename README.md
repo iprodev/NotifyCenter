@@ -1,8 +1,8 @@
 # NotifyCenter
 
-Self-hosted in-app notifications for all your apps: one small Go binary with an admin panel, a REST API, live updates and a drop-in web widget.
+Self-hosted in-app and push notifications for all your apps: one small Go binary with an admin panel, a REST API, live updates and a drop-in web widget.
 
-You write a notification once in the admin panel, or send it from your backend, and it shows up inside your websites and apps as a **bell inbox**, a **toast**, a **banner** or a **modal**. You can target it at specific users, platforms, languages, tags or app versions.
+You write a notification once in the admin panel, or send it from your backend, and it shows up inside your websites and apps as a **bell inbox**, a **toast**, a **banner** or a **modal**, and if you like as a **push notification** in browsers, on Android and iOS through Firebase, and in **Telegram**. You can target it at specific users, platforms, languages, tags or app versions.
 
 [![CI](https://github.com/iprodev/NotifyCenter/actions/workflows/ci.yml/badge.svg)](https://github.com/iprodev/NotifyCenter/actions/workflows/ci.yml)
 
@@ -10,7 +10,7 @@ You write a notification once in the admin panel, or send it from your backend, 
 |---|---|---|
 | ![Dashboard](docs/screenshots/admin-dashboard.png) | ![Composer](docs/screenshots/admin-mobile-fa.png) | ![Widget](docs/screenshots/widget-inbox.png) ![Modal](docs/screenshots/widget-modal.png) |
 
-[راهنمای فارسی](docs/README.fa.md) · [API reference](docs/API.md)
+[راهنمای فارسی](docs/README.fa.md) · [API reference](docs/API.md) · SDKs: [browser](web/sdk) · [Flutter](sdk/flutter) · [PHP](sdk/php) · [Go](sdk/go) · [WordPress](sdk/wordpress/notifycenter)
 
 ## Features
 
@@ -19,9 +19,13 @@ You write a notification once in the admin panel, or send it from your backend, 
 - **Translations and RTL.** Add a translation per language, and each client gets its own language. Text direction is detected per notification, so Persian, Sorani Kurdish and Arabic display correctly next to English or Swedish.
 - **Scheduling.** Start now or later, end never or at a set time (or `ttl` in seconds), and save drafts. Ended and archived notifications are cleaned up after a retention period.
 - **Live delivery.** Clients get updates over Server-Sent Events. They poll with ETags when no stream is open, so unchanged inboxes cost a `304`.
+- **Push notifications.** Add `"push": true` and the notification also goes out through Web Push (no setup: the server makes its own VAPID keys), Firebase Cloud Messaging (each app brings its own Firebase project) and a Telegram bot, which uses long polling and so needs no public address. Users connect Telegram with a one-time link; you can connect your own chats and groups to get every push of an app.
+- **Links.** A notification can carry a `url` that opens when it is clicked, in the widget, in the browser push and as a Telegram button.
+- **Several apps at once.** Publish the same notification to a list of apps or to all of them.
 - **Per-user state and stats.** Seen, read, clicked and dismissed are tracked for each user, and the panel shows totals and a 14-day chart.
 - **Safe content.** Bodies are plain text or a small, escaped Markdown subset, rendered on the server. Links are filtered and dangerous URL schemes are rejected.
-- **Mobile-first admin panel** in English and Persian, with light and dark themes. It installs to your home screen and has no CDN dependencies.
+- **Mobile-first admin panel** in English and Persian, with light and dark themes. It installs to your home screen, can receive the pushes itself, and has no CDN dependencies.
+- **Documentation on the server.** `/docs` shows the API reference, `/openapi.json` describes it for tools, and `/llms.txt` is a short guide for AI assistants.
 - **Simple to run.** A single binary with SQLite (pure Go, no CGO). There are Docker images for amd64, arm64 and armv7, a one-line installer and graceful shutdown.
 
 ## How it works
@@ -35,10 +39,13 @@ Create an **app** for each project. Every app has two keys:
 
 | Key | Where it goes | What it can do |
 |-----|---------------|----------------|
-| Public key `pk_…` | Websites, mobile apps | Read the inbox for a user, report seen/read/click/dismiss |
+| Public key `pk_…` | Websites, mobile apps | Read the inbox for a user, report seen/read/click/dismiss, subscribe to push |
 | Secret key `sk_…` | Your servers only | Create, list, edit and delete that app's notifications |
+| API keys `sk_…` | Your services | Like the secret key, but limited to publishing or managing, with an optional expiry, revocable one by one |
 
 The admin panel signs in with a password. It can also use an optional `NC_ADMIN_TOKEN` for scripts.
+
+**Signed users.** Anyone who has the public key could ask for any user's inbox. Turn on *Require signed user IDs* for an app, and clients must also send `userHash = HMAC-SHA256(signing secret, user ID)`, which your server computes. The app's page has code for PHP, Node.js, Go and Python.
 
 ## Run it
 
@@ -60,6 +67,8 @@ curl -fsSL https://raw.githubusercontent.com/iprodev/NotifyCenter/main/scripts/i
 ```
 
 This line installs the latest release as a hardened systemd service and prints the admin URL and a generated password. Running it again upgrades in place. It works from a phone SSH app such as Termius or JuiceSSH.
+
+**Deploy from GitHub.** Add the secrets `DEPLOY_HOST`, `DEPLOY_USER` and `DEPLOY_SSH_KEY` to your fork or copy of this repository, then open **Actions → Deploy → Run workflow** (the GitHub app has this too). It runs the installer on your server over SSH and checks that the server answers. Set the variable `DEPLOY_ON_RELEASE` to `true` to deploy every release automatically. The top of [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) lists every setting.
 
 ### Binary
 
@@ -87,9 +96,19 @@ On first start without `NC_ADMIN_PASSWORD`, a random admin password is printed o
     user: currentUser.id,   // optional; an anonymous device ID is used otherwise
     locale: 'fa',           // optional; defaults to <html lang> or the browser
     bell: '#bell',          // put the bell inside #bell; true = floating button
+    serviceWorker: '/nc-sw.js', // optional: offers push notifications
   });
 </script>
 ```
+
+For push, add a file named `nc-sw.js` at the root of your site with these two lines, because browsers only accept service workers from the site's own origin:
+
+```js
+self.NC_SERVER = 'https://YOUR-SERVER';
+importScripts(self.NC_SERVER + '/sdk/push-sw.js');
+```
+
+The inbox panel then shows a **Turn on notifications** button. You can also call `nc.subscribePush()` from your own button.
 
 The widget runs in a Shadow DOM, so your CSS and its CSS never clash. It follows the system dark mode and mirrors itself for right-to-left languages. Each app's admin page has a **test page** link that opens a ready-made demo page connected to that app, so you can try notifications without a site.
 
@@ -98,6 +117,9 @@ The widget runs in a Shadow DOM, so your CSS and its CSS never clash. It follows
 | `key` | — | App public key (required) |
 | `server` | where the script was loaded from | NotifyCenter URL |
 | `user` | anonymous device ID | Your user's ID, for per-user state and targeting |
+| `userHash` | — | Needed when the app requires signed users |
+| `serviceWorker` | — | Path of your service worker; turns on Web Push |
+| `telegram` | `false` | Show a **Get them on Telegram** button when the server has a bot |
 | `locale` | `<html lang>` / browser | Content language, e.g. `fa`, `ckb`, `sv` |
 | `uiLocale` | `locale` | Language of the widget's own labels (en, fa, ckb, kmr, ar, sv, de, tr) |
 | `platform` | `web` | For platform targeting |
@@ -114,8 +136,11 @@ The widget runs in a Shadow DOM, so your CSS and its CSS never clash. It follows
 | `realtime` | `true` | Use the live stream when available |
 | `strings` | | Override UI labels, e.g. `{ title: 'Updates' }` |
 | `onAction(action, item)` | | Called on button clicks; return `false` to stop navigation |
+| `onOpen(item)` | | Called when a notification with a `url` is clicked; return `false` to stop navigation |
 
-The object it returns has `items` and `unread`, plus `open()`, `close()`, `toggle()`, `refresh()`, `markRead(id)`, `markUnread(id)`, `dismiss(id)`, `markAllRead()`, `setUser(id)`, `setLocale(l)`, `setTags(t)`, `setVersion(v)`, `on(event, fn)` and `destroy()`. The events are `change`, `notification` (a new one arrived), `action`, `open`, `close` and `error`.
+The object it returns has `items` and `unread`, plus `open()`, `close()`, `toggle()`, `refresh()`, `markRead(id)`, `markUnread(id)`, `dismiss(id)`, `markAllRead()`, `setUser(id, hash)`, `setLocale(l)`, `setTags(t)`, `setVersion(v)`, `subscribePush()`, `unsubscribePush()`, `pushState()`, `openTelegram()`, `on(event, fn)` and `destroy()`. The events are `change`, `notification` (a new one arrived), `action`, `click`, `push`, `open`, `close` and `error`. TypeScript types are at `/sdk/notifycenter.d.ts`.
+
+On WordPress, the [plugin](sdk/wordpress/notifycenter) does all of this from a settings page, signs user IDs, serves the service worker and can announce new posts.
 
 ## Send notifications from your backend
 
@@ -130,30 +155,31 @@ curl -X POST https://YOUR-SERVER/v1/notifications \
     "body": "Order **#1042** is on its way.",
     "format": "markdown",
     "translations": { "fa": { "title": "سفارش دریافت شد", "body": "سفارش **۱۰۴۲** در راه است." } },
-    "actions": [{ "label": "Track", "url": "/orders/1042" }],
+    "url": "https://shop.example/orders/1042",
+    "push": true,
+    "actions": [{ "label": "Track", "url": "/orders/1042/track" }],
     "target": { "users": ["42"] },
     "ttl": 86400
   }'
 ```
 
-PHP:
+The `Idempotency-Key` header makes retries safe: the same key returns the same notification instead of creating a second one. With the admin token, `POST /v1/notifications/broadcast` with `"apps": ["shop", "blog"]` or `"allApps": true` publishes to several apps.
+
+Client libraries: [PHP](sdk/php) (one file, no dependencies) and [Go](sdk/go):
 
 ```php
-$ch = curl_init('https://YOUR-SERVER/v1/notifications');
-curl_setopt_array($ch, [
-    CURLOPT_POST => true,
-    CURLOPT_RETURNTRANSFER => true,
-    CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . getenv('NOTIFYCENTER_SECRET'), 'Content-Type: application/json'],
-    CURLOPT_POSTFIELDS => json_encode(['title' => 'New order', 'target' => ['users' => [(string) $userId]]]),
-]);
-$notification = json_decode(curl_exec($ch), true);
+$nc = new NotifyCenter\Client('https://YOUR-SERVER', getenv('NOTIFYCENTER_SECRET'));
+$nc->send($userId, 'New order', "Order #$orderId was placed", ['url' => $orderUrl, 'push' => true]);
 ```
 
-The `Idempotency-Key` header makes retries safe: the same key returns the same notification instead of creating a second one.
+```go
+nc := notifycenter.New("https://YOUR-SERVER", os.Getenv("NOTIFYCENTER_SECRET"))
+nc.Send(ctx, []string{userID}, "New order", "Order #1042 was placed", notifycenter.IdempotencyKey("order-1042"))
+```
 
 ## Mobile apps (Flutter, Kotlin, Swift)
 
-Native apps use the same client API as the widget:
+The [Flutter package](sdk/flutter) has a client, a bell, an inbox and popups, and registers Firebase tokens for push with `registerPushToken(token)`. Other native apps use the same client API as the widget:
 
 ```dart
 final uri = Uri.parse('https://YOUR-SERVER/v1/inbox?user=$userId&platform=android&locale=fa&version=$appVersion');
@@ -165,7 +191,7 @@ await http.post(Uri.parse('https://YOUR-SERVER/v1/inbox/events?key=pk_…'),
     body: jsonEncode({'user': userId, 'events': [{'id': id, 'type': 'read'}]}));
 ```
 
-Each item has `display`, `level`, `title`, `html`, `text` (plain), `dir`, `actions`, `imageUrl`, `data` and the user's `state`. For live updates, open `GET /v1/stream?key=…&user=…` (Server-Sent Events) and fetch again on `changed` or `state`. Without a stream, poll every `pollAfter` seconds with `If-None-Match`. See [docs/API.md](docs/API.md).
+Each item has `display`, `level`, `title`, `html`, `text` (plain), `dir`, `url`, `actions`, `imageUrl`, `data` and the user's `state`. For push, send the device's FCM token to `POST /v1/push/subscriptions?key=pk_…` with `{"user": "42", "type": "fcm", "token": "…"}` and put the app's Firebase service account JSON on its page in the admin panel. For live updates, open `GET /v1/stream?key=…&user=…` (Server-Sent Events) and fetch again on `changed` or `state`. Without a stream, poll every `pollAfter` seconds with `If-None-Match`. See [docs/API.md](docs/API.md).
 
 ## Configuration
 
@@ -183,17 +209,22 @@ Every setting is a flag (`notifycenter serve -h`) or an environment variable:
 | `NC_SESSION_TTL` | `168h` | Admin session lifetime |
 | `NC_MAX_STREAMS` | `5000` | Maximum open live streams (20 per IP) |
 | `NC_TLS_CERT`, `NC_TLS_KEY` | — | Serve HTTPS directly |
+| `NC_TELEGRAM_BOT_TOKEN` | — | Telegram bot for push. Can also be set in the panel |
+| `NC_WEBPUSH_CONTACT` | the project page | `mailto:` or `https://` contact that Web Push services see |
+| `NC_PUSH_ALLOWED_HOSTS` | — | Extra Web Push service hosts to accept, comma separated |
 | `NC_LOG_LEVEL`, `NC_LOG_FORMAT` | `info`, `text` | `debug`…`error`; `text` or `json` |
 
 Back up by copying `notifycenter.db` (stop the service first, or use `sqlite3 notifycenter.db ".backup copy.db"`).
 
 ## Security
 
-- Secret keys and session tokens are stored only as SHA-256 hashes. The admin password uses PBKDF2-SHA256 with 600,000 iterations.
+- Secret keys, API keys and session tokens are stored only as SHA-256 hashes. The admin password uses PBKDF2-SHA256 with 600,000 iterations.
 - Sign-in locks an IP out for 15 minutes after 5 failures, and every API has per-IP rate limits.
 - The admin session cookie is `HttpOnly` and `SameSite=Strict`. Changes made with it also need an `X-Requested-With` header, which blocks cross-site requests. The panel is served with a strict Content Security Policy and cannot be framed.
 - An app's **allowed websites** setting limits which origins can use its public key in browsers.
 - The live stream only says *that* something changed, never *what*. Content is fetched with the app key.
+- With signed users, a public key alone cannot read another user's inbox or subscribe them to push.
+- Web Push payloads are end-to-end encrypted (RFC 8291), and subscriptions are only accepted for known push services. Firebase private keys are never returned by the API.
 
 ## Development
 
@@ -201,6 +232,8 @@ Back up by copying `notifycenter.db` (stop the service first, or use `sqlite3 no
 go test ./...                 # unit and HTTP tests
 go run ./cmd/notifycenter     # http://localhost:8080/admin/
 ```
+
+`docs/openapi.json` is generated by `python3 docs/openapi.py docs/openapi.json`; a test checks that every route is in it.
 
 The admin panel (`web/admin`) and the SDK (`web/sdk`) are plain JavaScript with no build step. They are embedded into the binary. Releases are built by GitHub Actions: open **Actions → Release → Run workflow** and enter a version. This publishes binaries for Linux, macOS, Windows and FreeBSD, and a multi-arch image to `ghcr.io/iprodev/notifycenter`.
 

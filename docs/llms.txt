@@ -1,0 +1,60 @@
+# NotifyCenter
+
+> NotifyCenter is a self-hosted notification service: one Go binary with an admin panel. Apps get in-app notifications (a bell with an inbox, toasts, banners, modals), translated per user and laid out right to left for Persian, Kurdish and Arabic, plus push notifications through Web Push, Firebase Cloud Messaging and Telegram. This server is at {base}.
+
+Each project is an **app** with a public key (`pk_…`, safe in browsers and mobile apps) and a secret key (`sk_…`, servers only). Scoped API keys (`sk_…`) can be limited to publishing or managing. The admin token works for every app.
+
+## Docs
+
+- [API reference]({base}/docs): every endpoint, field and error
+- [OpenAPI 3.1]({base}/openapi.json): machine-readable description of the API
+- [Full guide]({base}/llms-full.txt): this guide followed by the whole API reference
+- [Source and SDKs](https://github.com/iprodev/NotifyCenter): browser, Flutter, PHP, Go and WordPress
+
+## Publish a notification (server side)
+
+```
+POST {base}/v1/notifications
+Authorization: Bearer sk_…
+Content-Type: application/json
+Idempotency-Key: order-1042-shipped
+
+{"display": "toast", "level": "success", "title": "Order shipped", "body": "It arrives **Friday**.",
+ "format": "markdown", "url": "https://shop.example/orders/1042", "push": true,
+ "translations": {"fa": {"title": "سفارش ارسال شد"}}, "target": {"users": ["42"]}}
+```
+
+- `display`: `inbox` (listed under the bell), `toast`, `banner` or `modal`. `level`: `info`, `success`, `warning`, `error`.
+- `target` narrows the audience: `users`, `platforms`, `locales`, `tags`, `minVersion`, `maxVersion`. Empty means everyone.
+- `url` opens on click; `actions` adds up to 3 buttons `{id, label, url}`; `data` is your own JSON.
+- `push: true` also sends it to subscribed browsers, phones and Telegram chats when it starts.
+- `startsAt`, `endsAt` or `ttl` (seconds) schedule it. `draft: true` keeps it unsent.
+- With the admin token, `POST /v1/notifications/broadcast` with `"apps": [...]` or `"allApps": true` publishes to several apps.
+
+## Show notifications in a website
+
+```html
+<script src="{base}/sdk/notifycenter.js"></script>
+<script>
+  NotifyCenter.init({ key: 'pk_…', user: 'USER_ID', locale: 'fa', serviceWorker: '/nc-sw.js' });
+</script>
+```
+
+For push, the site serves `/nc-sw.js` containing: `self.NC_SERVER = '{base}'; importScripts(self.NC_SERVER + '/sdk/push-sw.js');`. TypeScript types: `{base}/sdk/notifycenter.d.ts`.
+
+## Read notifications from any client
+
+`GET {base}/v1/inbox?user=42&platform=android&locale=fa&version=1.2.0` with header `X-App-Key: pk_…` returns `{items, unread, pollAfter}`. Each item has `id, display, level, title, html, text, dir, url, actions, data, state{seen, read, clicked, dismissed}`. Report what the user did with `POST /v1/inbox/events` `{"user": "42", "events": [{"id": "…", "type": "read"}]}` (types: seen, read, click, dismiss, unread). `GET /v1/stream?key=pk_…&user=42` is a Server-Sent Events stream that says when to fetch again.
+
+## Signed users
+
+If the app requires signed users, every client request also carries `userHash = hex(HMAC-SHA256(signing secret, user ID))`, computed on your server, as the `userHash` query parameter or body field or the `X-User-Hash` header. IDs starting with `anon-` need no hash but only see notifications for everyone.
+
+## Push for mobile apps and Telegram
+
+- FCM: put the Firebase service account JSON on the app's page in the admin panel, then register each device: `POST /v1/push/subscriptions?key=pk_…` `{"user": "42", "type": "fcm", "token": "<FCM token>", "platform": "android", "locale": "fa"}`.
+- Telegram: after a bot token is set in Settings, `POST /v1/push/telegram/link?key=pk_…` `{"user": "42"}` returns a one-time `https://t.me/<bot>?start=…` link for the user to open.
+
+## Errors
+
+Errors look like `{"error": {"code": "invalid_input", "message": "…", "fields": [{"field": "title", "message": "is required"}]}}`. Unknown JSON fields are rejected with `400 bad_json`.

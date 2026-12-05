@@ -1,0 +1,114 @@
+# Installs or upgrades NotifyCenter on your server over SSH, with
+# scripts/install.sh. Run it from the Actions tab (also in the GitHub app):
+# Deploy → Run workflow.
+#
+# Repository secrets (Settings → Secrets and variables → Actions):
+#   DEPLOY_HOST         server address
+#   DEPLOY_USER         SSH user; root, or a user that may run sudo without a password
+#   DEPLOY_SSH_KEY      private key of that user (the public key goes in ~/.ssh/authorized_keys)
+#   DEPLOY_PORT         optional, default 22
+#   DEPLOY_KNOWN_HOSTS  optional, the output of `ssh-keyscan your-server`; without it the
+#                       server's key is accepted on first sight
+# Repository variables:
+#   DEPLOY_URL          optional public URL, e.g. https://notify.example.com, checked after deploying
+#   DEPLOY_ON_RELEASE   "true" to deploy every published release automatically
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to install, e.g. 1.1.0. Leave empty for the latest release."
+        required: false
+        default: ""
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || vars.DEPLOY_ON_RELEASE == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HOST: ${{ secrets.DEPLOY_HOST }}
+      SSH_USER: ${{ secrets.DEPLOY_USER }}
+      PORT: ${{ secrets.DEPLOY_PORT }}
+      VERSION: ${{ inputs.version || github.event.release.tag_name }}
+    steps:
+      - name: Check the settings
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [ -z "$HOST" ] || [ -z "$SSH_USER" ] || [ -z "$KEY" ]; then
+            echo "::error::Add the DEPLOY_HOST, DEPLOY_USER and DEPLOY_SSH_KEY secrets first (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+          VERSION="${VERSION#v}"
+          if [ -n "$VERSION" ] && ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "::error::\"$VERSION\" is not a version like 1.1.0."
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "PORT=${PORT:-22}" >> "$GITHUB_ENV"
+
+      - name: Set up SSH
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "$KNOWN_HOSTS" ]; then
+            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            echo "::warning::DEPLOY_KNOWN_HOSTS is not set, so the server's key is trusted without checking."
+            ssh-keyscan -p "$PORT" -T 20 "$HOST" > ~/.ssh/known_hosts 2>/dev/null
+          fi
+          cat > ~/.ssh/config <<CONF
+          Host server
+            HostName $HOST
+            Port $PORT
+            User $SSH_USER
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ServerAliveInterval 20
+            ConnectTimeout 20
+          CONF
+
+      - name: Install or upgrade
+        run: |
+          ssh server "NC_VERSION='$VERSION' bash -s" <<'REMOTE'
+          set -euo pipefail
+          as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }
+          curl -fsSL https://raw.githubusercontent.com/iprodev/NotifyCenter/main/scripts/install.sh \
+            | as_root env NC_VERSION="$NC_VERSION" bash
+          port=$(as_root sed -n 's/^NC_ADDR=.*:\([0-9]*\)$/\1/p' /etc/notifycenter.env | tail -n1 || true)
+          for i in $(seq 1 20); do
+            if curl -fsS "http://127.0.0.1:${port:-8080}/healthz"; then echo; exit 0; fi
+            sleep 1
+          done
+          echo "NotifyCenter does not answer on port ${port:-8080}" >&2
+          as_root journalctl -u notifycenter -n 40 --no-pager || true
+          exit 1
+          REMOTE
+
+      - name: Check the public URL
+        if: vars.DEPLOY_URL != ''
+        env:
+          URL: ${{ vars.DEPLOY_URL }}
+        run: |
+          for i in $(seq 1 10); do
+            if curl -fsS "${URL%/}/healthz"; then echo; exit 0; fi
+            sleep 3
+          done
+          echo "::error::${URL%/}/healthz does not answer."
+          exit 1

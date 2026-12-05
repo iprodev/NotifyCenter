@@ -123,5 +123,27 @@ foreach ($transports as $transport) {
     }
 }
 
+// Links, push and signed users.
+$nc = new Client($server, $secret, ['timeout' => 5]);
+$n = $nc->publish(['title' => 'With a link', 'url' => 'https://example.com/orders/7', 'push' => true]);
+check($n['url'] === 'https://example.com/orders/7' && $n['push'] === true, 'publish keeps url and push');
+check(Client::userHash('us_secret', 42) === hash_hmac('sha256', '42', 'us_secret'), 'userHash is HMAC-SHA256 in hex');
+check(strlen(Client::userHash('s', 'u')) === 64, 'userHash is 64 hex characters');
+try {
+    $nc->broadcastApps('*', ['title' => 'x']);
+    check(false, 'broadcastApps needs the admin token');
+} catch (ApiException $e) {
+    check($e->status === 403 || $e->status === 401, 'broadcastApps with an app key is refused');
+}
+$admin = getenv('NC_E2E_ADMIN') ?: '';
+if ($admin !== '') {
+    $root = new Client($server, $admin, ['timeout' => 5]);
+    $created = $root->broadcastApps('*', ['title' => 'Maintenance tonight', 'display' => 'banner'], 'maint-' . bin2hex(random_bytes(4)));
+    check(count($created) >= 1 && $created[0]['title'] === 'Maintenance tonight', 'broadcastApps to every app');
+    $apps = array_column($created, 'app');
+    $one = $root->broadcastApps([$apps[0]], ['title' => 'Only one']);
+    check(count($one) === 1 && $one[0]['app'] === $apps[0], 'broadcastApps to listed apps');
+}
+
 echo "passed: $passed, failed: $failures\n";
 exit($failures === 0 ? 0 : 1);

@@ -274,3 +274,58 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("admin password changed")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
+
+func (s *Server) handleRotateSigningSecret(w http.ResponseWriter, r *http.Request) {
+	app, err := s.store.RotateSigningSecret(r.Context(), r.PathValue("id"))
+	if s.appError(w, err) {
+		return
+	}
+	s.log.Info("app signing secret rotated", "app", app.ID)
+	writeJSON(w, http.StatusOK, app)
+}
+
+func (s *Server) handleListKeys(w http.ResponseWriter, r *http.Request) {
+	if _, err := s.store.GetApp(r.Context(), r.PathValue("id")); s.appError(w, err) {
+		return
+	}
+	keys, err := s.store.ListKeys(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": keys})
+}
+
+func (s *Server) handleCreateKey(w http.ResponseWriter, r *http.Request) {
+	body, ok := readBody(w, r)
+	if !ok {
+		return
+	}
+	var in model.KeyInput
+	if err := decodeStrict(body, &in); err != nil {
+		badJSON(w, err)
+		return
+	}
+	if err := in.Normalize(); writeValidation(w, err) {
+		return
+	}
+	key, token, err := s.store.CreateKey(r.Context(), r.PathValue("id"), in)
+	if s.appError(w, err) {
+		return
+	}
+	s.log.Info("key created", "app", key.App, "key", key.ID, "scopes", key.Scopes)
+	writeJSON(w, http.StatusCreated, map[string]any{"key": key, "token": token})
+}
+
+func (s *Server) handleRevokeKey(w http.ResponseWriter, r *http.Request) {
+	key, err := s.store.RevokeKey(r.Context(), r.PathValue("id"), r.PathValue("key"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "This app has no key with this ID.")
+		return
+	} else if err != nil {
+		s.internal(w, err)
+		return
+	}
+	s.log.Info("key revoked", "app", key.App, "key", key.ID)
+	writeJSON(w, http.StatusOK, key)
+}

@@ -188,6 +188,11 @@ class _NotifyCenterPopupsState extends State<NotifyCenterPopups> {
                 onAction: (_) {
                   if (banners[i].dismissible) _close(banners[i], dismiss: false);
                 },
+                onOpen: () {
+                  final b = banners[i];
+                  unawaited(runNotifyOpen(context, b));
+                  if (b.dismissible) _close(b, dismiss: false);
+                },
               ),
             Expanded(
               child: MediaQuery.removePadding(
@@ -257,12 +262,14 @@ class _BannerView extends StatelessWidget {
     required this.topInset,
     required this.onClose,
     required this.onAction,
+    required this.onOpen,
   });
 
   final NotifyItem item;
   final double topInset;
   final VoidCallback onClose;
   final void Function(NotifyAction action) onAction;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -273,38 +280,41 @@ class _BannerView extends StatelessWidget {
       textDirection: item.direction,
       child: Material(
         color: c.background,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(16, topInset + 10, 8, 10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Icon(notifyLevelIcon(item.level), color: c.foreground, size: 20),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(item.title, style: textStyle?.copyWith(fontWeight: FontWeight.w700)),
-                    if (item.html.isNotEmpty || item.text.isNotEmpty)
-                      NotificationBody(item: item, style: textStyle?.copyWith(color: c.foreground.withValues(alpha: 0.9))),
-                    if (item.actions.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Theme(
-                        data: theme.copyWith(
-                          colorScheme: theme.colorScheme.copyWith(primary: c.foreground, onPrimary: c.background),
-                        ),
-                        child: NotificationActions(item: item, dense: true, onPressed: onAction),
-                      ),
-                    ],
-                  ],
+        child: InkWell(
+          onTap: item.url != null ? onOpen : null,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, topInset + 10, 8, 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(notifyLevelIcon(item.level), color: c.foreground, size: 20),
                 ),
-              ),
-              if (item.dismissible)
-                _CloseButton(color: c.foreground, onPressed: onClose, label: NotifyCenterScope.dataOf(context).strings.dismiss),
-            ],
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(item.title, style: textStyle?.copyWith(fontWeight: FontWeight.w700)),
+                      if (item.html.isNotEmpty || item.text.isNotEmpty)
+                        NotificationBody(item: item, style: textStyle?.copyWith(color: c.foreground.withValues(alpha: 0.9))),
+                      if (item.actions.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Theme(
+                          data: theme.copyWith(
+                            colorScheme: theme.colorScheme.copyWith(primary: c.foreground, onPrimary: c.background),
+                          ),
+                          child: NotificationActions(item: item, dense: true, onPressed: onAction),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (item.dismissible)
+                  _CloseButton(color: c.foreground, onPressed: onClose, label: NotifyCenterScope.dataOf(context).strings.dismiss),
+              ],
+            ),
           ),
         ),
       ),
@@ -358,31 +368,39 @@ class _ToastView extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Stack(
         children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(14, 14, 6, 14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                NotifyLevelBadge(level: item.level, size: 34),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(item.title, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-                      if (item.html.isNotEmpty || item.text.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        NotificationBody(item: item),
+          InkWell(
+            onTap: item.url == null
+                ? null
+                : () {
+                    unawaited(runNotifyOpen(context, item));
+                    onClose();
+                  },
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(14, 14, 6, 14),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  NotifyLevelBadge(level: item.level, size: 34),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item.title, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                        if (item.html.isNotEmpty || item.text.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          NotificationBody(item: item),
+                        ],
+                        if (item.actions.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          NotificationActions(item: item, dense: true, onPressed: (_) => onClose()),
+                        ],
                       ],
-                      if (item.actions.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        NotificationActions(item: item, dense: true, onPressed: (_) => onClose()),
-                      ],
-                    ],
+                    ),
                   ),
-                ),
-                _CloseButton(onPressed: onClose, label: strings.close, color: theme.colorScheme.onSurfaceVariant),
-              ],
+                  _CloseButton(onPressed: onClose, label: strings.close, color: theme.colorScheme.onSurfaceVariant),
+                ],
+              ),
             ),
           ),
           if (duration > Duration.zero)

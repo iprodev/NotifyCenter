@@ -4,14 +4,17 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/iprodev/notifycenter/internal/config"
+	"github.com/iprodev/notifycenter/internal/model"
 	"github.com/iprodev/notifycenter/internal/store"
 )
 
@@ -28,6 +31,13 @@ type Server struct {
 	manageLimit *limiter
 	loginLimit  *limiter
 	guard       *loginGuard
+
+	keyTouchMu sync.Mutex
+	keyTouch   map[string]time.Time
+
+	pushKick chan struct{}
+	push     pushState
+	runCtx   context.Context
 }
 
 // New creates a server. web holds the admin panel under admin/ and the
@@ -37,7 +47,7 @@ func New(cfg config.Config, st *store.Store, log *slog.Logger, web fs.FS, versio
 	if err != nil {
 		return nil, err
 	}
-	return &Server{
+	srv := &Server{
 		cfg:         cfg,
 		store:       st,
 		log:         log,
@@ -48,7 +58,13 @@ func New(cfg config.Config, st *store.Store, log *slog.Logger, web fs.FS, versio
 		manageLimit: newLimiter(600, 120),
 		loginLimit:  newLimiter(10, 5),
 		guard:       newLoginGuard(),
-	}, nil
+		keyTouch:    map[string]time.Time{},
+		pushKick:    make(chan struct{}, 1),
+	}
+	if err := srv.initPush(context.Background()); err != nil {
+		return nil, fmt.Errorf("set up push: %w", err)
+	}
+	return srv, nil
 }
 
 // Handler returns the root HTTP handler.
@@ -62,19 +78,25 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/inbox/events", s.client(s.handleEvents))
 	mux.Handle("POST /v1/inbox/read-all", s.client(s.handleReadAll))
 	mux.Handle("GET /v1/stream", s.client(s.handleStream))
-	for _, p := range []string{"/v1/inbox", "/v1/inbox/events", "/v1/inbox/read-all", "/v1/stream"} {
+	mux.Handle("GET /v1/push/config", s.client(s.handlePushConfig))
+	mux.Handle("POST /v1/push/subscriptions", s.client(s.handlePushSubscribe))
+	mux.Handle("POST /v1/push/unsubscribe", s.client(s.handlePushUnsubscribe))
+	mux.Handle("POST /v1/push/telegram/link", s.client(s.handleTelegramLink))
+	for _, p := range []string{"/v1/inbox", "/v1/inbox/events", "/v1/inbox/read-all", "/v1/stream",
+		"/v1/push/config", "/v1/push/subscriptions", "/v1/push/unsubscribe", "/v1/push/telegram/link"} {
 		mux.HandleFunc("OPTIONS "+p, s.handlePreflight)
 	}
 
-	// Management API: app secret key, admin token or admin session.
-	mux.Handle("GET /v1/notifications", s.manage(s.handleListNotifications))
-	mux.Handle("POST /v1/notifications", s.manage(s.handleCreateNotification))
-	mux.Handle("GET /v1/notifications/{id}", s.manage(s.handleGetNotification))
-	mux.Handle("PATCH /v1/notifications/{id}", s.manage(s.handleUpdateNotification))
-	mux.Handle("DELETE /v1/notifications/{id}", s.manage(s.handleDeleteNotification))
-	mux.Handle("POST /v1/notifications/{id}/archive", s.manage(s.handleArchive(true)))
-	mux.Handle("POST /v1/notifications/{id}/unarchive", s.manage(s.handleArchive(false)))
-	mux.Handle("POST /v1/preview", s.manage(s.handlePreview))
+	// Management API: app secret key, scoped keys, admin token or admin session.
+	mux.Handle("GET /v1/notifications", s.manage(model.ScopeManage, s.handleListNotifications))
+	mux.Handle("POST /v1/notifications", s.manage(model.ScopePublish, s.handleCreateNotification))
+	mux.Handle("POST /v1/notifications/broadcast", s.admin(s.handleBroadcast))
+	mux.Handle("GET /v1/notifications/{id}", s.manage(model.ScopeManage, s.handleGetNotification))
+	mux.Handle("PATCH /v1/notifications/{id}", s.manage(model.ScopeManage, s.handleUpdateNotification))
+	mux.Handle("DELETE /v1/notifications/{id}", s.manage(model.ScopeManage, s.handleDeleteNotification))
+	mux.Handle("POST /v1/notifications/{id}/archive", s.manage(model.ScopeManage, s.handleArchive(true)))
+	mux.Handle("POST /v1/notifications/{id}/unarchive", s.manage(model.ScopeManage, s.handleArchive(false)))
+	mux.Handle("POST /v1/preview", s.manage(model.ScopePublish, s.handlePreview))
 
 	// Admin API: admin token or admin session only.
 	mux.Handle("GET /v1/apps", s.admin(s.handleListApps))
@@ -84,7 +106,22 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /v1/apps/{id}", s.admin(s.handleDeleteApp))
 	mux.Handle("POST /v1/apps/{id}/rotate-secret", s.admin(s.handleRotateSecret))
 	mux.Handle("POST /v1/apps/{id}/rotate-public-key", s.admin(s.handleRotatePublicKey))
+	mux.Handle("POST /v1/apps/{id}/rotate-signing-secret", s.admin(s.handleRotateSigningSecret))
+	mux.Handle("GET /v1/apps/{id}/keys", s.admin(s.handleListKeys))
+	mux.Handle("POST /v1/apps/{id}/keys", s.admin(s.handleCreateKey))
+	mux.Handle("DELETE /v1/apps/{id}/keys/{key}", s.admin(s.handleRevokeKey))
 	mux.Handle("GET /v1/overview", s.admin(s.handleOverview))
+
+	// Push administration.
+	mux.Handle("GET /v1/push/settings", s.admin(s.handleGetPushSettings))
+	mux.Handle("PATCH /v1/push/settings", s.admin(s.handleUpdatePushSettings))
+	mux.Handle("GET /v1/apps/{id}/push", s.admin(s.handleAppPush))
+	mux.Handle("PUT /v1/apps/{id}/push/fcm", s.admin(s.handleSetFCM))
+	mux.Handle("DELETE /v1/apps/{id}/push/fcm", s.admin(s.handleDeleteFCM))
+	mux.Handle("POST /v1/apps/{id}/push/telegram", s.admin(s.handleOwnerTelegram))
+	mux.Handle("POST /v1/apps/{id}/push/owner", s.admin(s.handleOwnerWebPush))
+	mux.Handle("DELETE /v1/apps/{id}/push/subscriptions/{sub}", s.admin(s.handleDeleteSubscription))
+	mux.Handle("POST /v1/apps/{id}/push/test", s.admin(s.handlePushTest))
 
 	// Admin sign-in.
 	mux.HandleFunc("POST /v1/auth/login", s.handleLogin)
@@ -95,6 +132,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "There is no such API endpoint.")
 	})
+
+	// Documentation.
+	mux.HandleFunc("GET /docs", s.handleDocs)
+	mux.HandleFunc("GET /openapi.json", s.handleOpenAPI)
+	mux.HandleFunc("GET /llms.txt", s.handleLLMs)
+	mux.HandleFunc("GET /llms-full.txt", s.handleLLMsFull)
 
 	// Static files.
 	mux.HandleFunc("GET /sdk/{file}", s.handleSDK)
@@ -181,6 +224,12 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 
 // Run starts the background jobs and blocks until ctx ends.
 func (s *Server) Run(ctx context.Context) {
+	s.push.tgMu.Lock()
+	s.runCtx = ctx
+	s.push.tgMu.Unlock()
+	s.restartTelegram(ctx)
+	go s.runPush(ctx)
+
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
 	sweep := time.NewTicker(time.Minute)
@@ -204,6 +253,9 @@ func (s *Server) Run(ctx context.Context) {
 			last = now
 			for _, t := range trans {
 				s.hub.publish(t.App, "", streamEvent{Type: "changed", ID: t.ID})
+			}
+			if len(trans) > 0 {
+				s.kickPush()
 			}
 		case <-sweep.C:
 			s.clientLimit.sweep()
@@ -254,4 +306,12 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// kickPush wakes the push worker without waiting.
+func (s *Server) kickPush() {
+	select {
+	case s.pushKick <- struct{}{}:
+	default:
+	}
 }

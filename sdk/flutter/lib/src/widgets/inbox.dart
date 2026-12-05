@@ -175,7 +175,11 @@ class NotificationTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: unread ? () => client.markRead(item.id) : null,
+          onTap: item.url != null
+              ? () => unawaited(runNotifyOpen(context, item))
+              : unread
+                  ? () => client.markRead(item.id)
+                  : null,
           onLongPress: () => unread ? client.markRead(item.id) : client.markUnread(item.id),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),

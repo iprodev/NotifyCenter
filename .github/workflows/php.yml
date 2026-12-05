@@ -44,6 +44,7 @@ jobs:
           echo "NC_E2E_SERVER=http://127.0.0.1:8080" >> "$GITHUB_ENV"
           echo "NC_E2E_KEY=$(echo "$app" | jq -r .publicKey)" >> "$GITHUB_ENV"
           echo "NC_E2E_SECRET=$(echo "$app" | jq -r .secretKey)" >> "$GITHUB_ENV"
+          echo "NC_E2E_ADMIN=ci-admin-token-0123456789" >> "$GITHUB_ENV"
 
       - name: Test
         run: php sdk/php/tests/run.php

@@ -69,6 +69,41 @@ $n = $nc->publish([
 
 `DateTimeInterface` values for `startsAt` and `endsAt` are converted for you. Empty `data` and `translations` arrays are sent as JSON objects.
 
+## Links and push
+
+`url` opens when the notification is clicked. With `push`, it is also sent as a push notification to the browsers, phones and Telegram chats that subscribed to the app:
+
+```php
+$nc->send($userId, 'Your order shipped', 'It arrives on Friday.', [
+    'url'  => "https://shop.example/orders/$orderId",
+    'push' => true,
+]);
+```
+
+## Several apps
+
+With the admin token instead of an app's secret key, one call publishes to several apps, or to all of them with `'*'`:
+
+```php
+$admin = new NotifyCenter\Client('https://notify.example.com', getenv('NOTIFYCENTER_ADMIN_TOKEN'));
+$admin->broadcastApps('*', ['display' => 'banner', 'title' => 'Maintenance tonight at 23:00']);
+$admin->broadcastApps(['shop', 'blog'], ['title' => 'New terms of service']);
+```
+
+## Signed users
+
+When the app requires signed users, give the browser or app a hash next to the user ID, so nobody can read another user's inbox with the public key:
+
+```php
+$hash = NotifyCenter\Client::userHash(getenv('NOTIFYCENTER_SIGNING_SECRET'), $user->id);
+```
+
+```html
+<script>
+  NotifyCenter.init({ key: 'pk_…', user: '<?= $user->id ?>', userHash: '<?= $hash ?>' });
+</script>
+```
+
 ## Errors
 
 Every failure throws `NotifyCenter\ApiException`:
