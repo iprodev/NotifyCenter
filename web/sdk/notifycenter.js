@@ -125,10 +125,13 @@
     '.has-url{cursor:pointer}',
     '.lv.info{background:var(--ib);color:var(--i)}.lv.success{background:var(--sb);color:var(--s)}.lv.warning{background:var(--wb);color:var(--w)}.lv.error{background:var(--eb);color:var(--e)}',
     // toasts
-    '.toasts{position:fixed;display:flex;flex-direction:column;gap:10px;width:380px;max-width:calc(100vw - 24px);pointer-events:none}',
-    '.toasts.top-end{top:16px;inset-inline-end:16px}.toasts.top-start{top:16px;inset-inline-start:16px}',
-    '.toasts.bottom-end{bottom:16px;inset-inline-end:16px;flex-direction:column-reverse}.toasts.bottom-start{bottom:16px;inset-inline-start:16px;flex-direction:column-reverse}',
-    '.toast{position:relative;display:flex;gap:12px;padding:14px;padding-inline-end:40px;background:var(--bg);border:1px solid var(--bd);border-radius:14px;box-shadow:var(--sh);pointer-events:auto;overflow:hidden;animation:tin .22s cubic-bezier(.2,.9,.3,1.2)}',
+    '.toasts{position:fixed;display:flex;flex-direction:column;align-items:flex-end;gap:10px;max-width:calc(100vw - 24px);pointer-events:none}',
+    '.toasts.top-end{top:16px;inset-inline-end:16px}.toasts.top-start{top:16px;inset-inline-start:16px;align-items:flex-start}',
+    '.toasts.bottom-end{bottom:16px;inset-inline-end:16px;flex-direction:column-reverse}.toasts.bottom-start{bottom:16px;inset-inline-start:16px;flex-direction:column-reverse;align-items:flex-start}',
+    '.toasts.top-center{top:16px;left:50%;transform:translateX(-50%);align-items:center}.toasts.bottom-center{bottom:16px;left:50%;transform:translateX(-50%);flex-direction:column-reverse;align-items:center}',
+    '.toast{position:relative;display:flex;gap:12px;width:380px;max-width:100%;padding:14px;padding-inline-end:40px;background:var(--bg);border:1px solid var(--bd);border-radius:14px;box-shadow:var(--sh);pointer-events:auto;overflow:hidden;animation:tin .22s cubic-bezier(.2,.9,.3,1.2)}',
+    '.toast.sz-small{width:300px;padding:10px;padding-inline-end:36px;gap:10px;font-size:13px}.toast.sz-small .lv{width:28px;height:28px}',
+    '.toast.sz-large{width:460px;padding:18px;padding-inline-end:44px;font-size:15px}.toast.sz-large .t{font-size:16px}',
     '.toast.out{animation:tout .18s ease forwards}',
     '.toast .lv{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center}',
     '.toast .main{flex:1;min-width:0}.toast .t{font-weight:600}',
@@ -142,6 +145,9 @@
     // banners
     '.banners{position:fixed;top:0;left:0;right:0;display:flex;flex-direction:column}',
     '.banners.inline{position:static}',
+    '.banners.bottom{top:auto;bottom:0;flex-direction:column-reverse}.banners.bottom .banner{border-bottom:0;border-top:1px solid var(--bd)}',
+    '.banner.sz-small{min-height:36px;padding:5px 14px;font-size:13px}',
+    '.banner.sz-large{min-height:64px;padding:16px 20px;font-size:16px}.banner.sz-large .t{font-size:17px}',
     '.banner{display:flex;align-items:center;gap:12px;padding:10px 16px;min-height:48px;border-bottom:1px solid var(--bd);animation:bin .25s ease}',
     '.banner .main{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px}',
     '.banner .t{font-weight:700}.banner .body{color:inherit;opacity:.9;margin:0}',
@@ -156,7 +162,9 @@
     '@media (max-width:640px){.banner{flex-wrap:wrap;align-items:flex-start}.banner .acts{width:100%;padding-inline-start:32px}}',
     // modal
     '.overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(10,10,14,.5);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);animation:fade .2s ease}',
+    '.overlay.pos-top{align-items:flex-start}.overlay.pos-bottom{align-items:flex-end}',
     '.modal{position:relative;width:100%;max-width:440px;max-height:calc(100vh - 40px);overflow:auto;background:var(--bg);border-radius:20px;box-shadow:var(--sh);animation:pop .24s cubic-bezier(.2,.9,.3,1.15)}',
+    '.modal.sz-small{max-width:360px}.modal.sz-large{max-width:600px}',
     '.modal .hero{display:block;width:100%;max-height:220px;object-fit:cover;background:var(--hv)}',
     '.modal .inner{padding:24px}',
     '.modal .lv{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;margin-bottom:14px}',
@@ -165,11 +173,11 @@
     '.modal .acts{margin-top:20px;flex-direction:row-reverse;justify-content:flex-start}',
     '.modal .btn{min-height:40px;padding:8px 18px;font-size:14px;border-radius:11px}',
     '.modal .x{position:absolute;top:12px;inset-inline-end:12px;background:var(--bg);box-shadow:0 0 0 1px var(--bd)}',
-    '@media (max-width:480px){.overlay{align-items:flex-end;padding:0}.modal{max-width:none;border-radius:20px 20px 0 0;max-height:90vh}.modal .acts{flex-direction:column-reverse}.modal .btn{width:100%}}',
+    '@media (max-width:480px){.overlay{align-items:flex-end;padding:0}.modal,.modal.sz-small,.modal.sz-large{max-width:none;border-radius:20px 20px 0 0;max-height:90vh}.modal .acts{flex-direction:column-reverse}.modal .btn{width:100%}.overlay.pos-top{align-items:flex-start}.overlay.pos-top .modal{border-radius:0 0 20px 20px}}',
     '@keyframes fade{from{opacity:0}}',
     '@keyframes pop{from{opacity:0;transform:translateY(12px) scale(.97)}}',
     // phones: inbox as bottom sheet
-    '@media (max-width:520px){.panel:not(.static){left:0!important;right:0!important;bottom:0!important;top:auto!important;width:100%;max-width:none;max-height:85vh;border-radius:18px 18px 0 0;transform:translateY(16px)}.panel.open{transform:none}.toasts{inset-inline:12px!important;width:auto}}',
+    '@media (max-width:520px){.panel:not(.static){left:0!important;right:0!important;bottom:0!important;top:auto!important;width:100%;max-width:none;max-height:85vh;border-radius:18px 18px 0 0;transform:translateY(16px)}.panel.open{transform:none}.toasts{inset-inline:12px!important;width:auto;transform:none!important;align-items:stretch!important}.toast{width:auto!important}}',
     // static rendering for previews
     '.static{position:relative!important;inset:auto!important;opacity:1!important;transform:none!important;pointer-events:auto!important;animation:none!important;max-width:100%}',
     '.overlay.static{min-height:340px;border-radius:12px}',
@@ -743,10 +751,17 @@
     return el('img', { class: cls || 'img', src: item.imageUrl, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
   }
 
+  // appearanceOf returns the item's display settings, or an empty object.
+  function appearanceOf(item) { return (item && item.appearance) || {}; }
+  function sizeClass(item) {
+    var s = appearanceOf(item).size;
+    return s === 'small' || s === 'large' ? ' sz-' + s : '';
+  }
+
   function renderToast(item, t, onAction, onClose) {
     var x = el('button', { type: 'button', class: 'iconbtn x', 'aria-label': t.close, html: icon('x', 16) });
     x.addEventListener('click', onClose);
-    return el('div', { class: 'toast ' + item.level, dir: item.dir, role: item.level === 'error' ? 'alert' : 'status' }, [
+    return el('div', { class: 'toast ' + item.level + sizeClass(item), dir: item.dir, role: item.level === 'error' ? 'alert' : 'status' }, [
       levelIcon(item),
       el('div', { class: 'main' }, [el('div', { class: 't', text: item.title }), bodyNode(item), actionButtons(item, onAction)]),
       x
@@ -759,7 +774,7 @@
       close = el('button', { type: 'button', class: 'iconbtn', 'aria-label': t.dismiss, html: icon('x', 18) });
       close.addEventListener('click', onClose);
     }
-    return el('div', { class: 'banner ' + item.level, dir: item.dir, role: 'region', 'aria-label': item.title }, [
+    return el('div', { class: 'banner ' + item.level + sizeClass(item), dir: item.dir, role: 'region', 'aria-label': item.title }, [
       el('div', { html: icon(item.level, 20) }),
       el('div', { class: 'main' }, [el('span', { class: 't', text: item.title }), bodyNode(item)]),
       actionButtons(item, onAction),
@@ -775,7 +790,7 @@
       close.addEventListener('click', onClose);
     }
     var titleId = 'nc-t-' + item.id;
-    var modal = el('div', { class: 'modal', dir: item.dir, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, [
+    var modal = el('div', { class: 'modal' + sizeClass(item), dir: item.dir, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, [
       hero,
       el('div', { class: 'inner' }, [
         hero ? null : levelIcon(item, 22),
@@ -829,6 +844,9 @@
     this.isOpen = false;
     this.shownToasts = {};
     this.closedPopups = {};
+    this.readyAt = {};     // id -> time a delayed popup may appear
+    this.timedShown = {};  // banners and modals with a duration, shown on this page
+    this.toastHosts = {};
     this.toastCount = 0;
     this.modalItem = null;
     this._lastFocus = null;
@@ -874,11 +892,13 @@
       this._root(bh).appendChild(this.banners);
     } else {
       this.banners = el('div', { class: 'banners' });
+      this.bannersBottom = el('div', { class: 'banners bottom' });
       w.appendChild(this.banners);
+      w.appendChild(this.bannersBottom);
     }
-    this.toasts = el('div', { class: 'toasts ' + (o.toastPosition || 'top-end'), 'aria-live': 'polite' });
+    this.toastLayer = el('div');
     this.modalLayer = el('div');
-    w.appendChild(this.toasts);
+    w.appendChild(this.toastLayer);
     w.appendChild(this.modalLayer);
 
     // Bell and panel.
@@ -1100,34 +1120,79 @@
     var o = this.o;
     // Banners: every live, undismissed banner.
     if (o.banners !== false) {
-      var banners = c.items.filter(function (i) { return i.display === 'banner' && !i.state.dismissed && !self.closedPopups[i.id]; }).slice(0, 3);
+      var banners = c.items.filter(function (i) {
+        return i.display === 'banner' && !i.state.dismissed && !self.closedPopups[i.id] && self._timedOK(i) && self._ready(i);
+      }).slice(0, 3);
       // Rebuild only when the banners themselves change, so their entry
       // animation does not replay on every update.
-      var sig = JSON.stringify(banners.map(function (i) { return [i.id, i.title, i.html, i.level, i.dir, i.actions, i.dismissible, i.url]; }));
+      var sig = JSON.stringify(banners.map(function (i) { return [i.id, i.title, i.html, i.level, i.dir, i.actions, i.dismissible, i.url, i.appearance]; }));
       if (sig !== this._bannerSig) {
         this._bannerSig = sig;
         this.banners.textContent = '';
+        if (this.bannersBottom) this.bannersBottom.textContent = '';
         banners.forEach(function (i) {
-          self.banners.appendChild(self._linkable(renderBanner(i, t, function (a) { self._action(a, i, 'banner'); }, function () {
+          var host = appearanceOf(i).position === 'bottom' && self.bannersBottom ? self.bannersBottom : self.banners;
+          host.appendChild(self._linkable(renderBanner(i, t, function (a) { self._action(a, i, 'banner'); }, function () {
             self.closedPopups[i.id] = 1; c.dismiss(i.id); self.render();
           }), i, 'banner'));
         });
       }
-      banners.forEach(function (i) { if (!i.state.seen) c.markSeen(i.id); });
+      banners.forEach(function (i) {
+        self._startTimed(i, function () { self.closedPopups[i.id] = 1; self.render(); });
+        if (!i.state.seen) c.markSeen(i.id);
+      });
     }
     // Toasts: unseen ones, at most three at a time.
     if (o.toasts !== false) {
-      c.items.filter(function (i) { return i.display === 'toast' && !i.state.seen && !self.shownToasts[i.id]; })
+      c.items.filter(function (i) { return i.display === 'toast' && !i.state.seen && !self.shownToasts[i.id] && self._ready(i); })
         .slice(0, Math.max(0, 3 - this.toastCount))
         .forEach(function (i) { self._showToast(i); });
     }
     // Modal: the highest priority one that is still open.
     if (o.modals !== false && !this.modalItem) {
       var m = c.items.filter(function (i) {
-        return i.display === 'modal' && !i.state.dismissed && !(i.dismissible && i.state.clicked) && !self.closedPopups[i.id];
+        return i.display === 'modal' && !i.state.dismissed && !(i.dismissible && i.state.clicked) && !self.closedPopups[i.id] && self._timedOK(i) && self._ready(i);
       })[0];
       if (m) this._showModal(m);
     }
+  };
+
+  // _ready reports whether a popup's delay has passed, and schedules a
+  // render for when it does.
+  Widget.prototype._ready = function (item) {
+    var delay = appearanceOf(item).delay;
+    if (!(delay > 0)) return true;
+    var now = Date.now(), self = this;
+    if (!this.readyAt[item.id]) {
+      this.readyAt[item.id] = now + delay * 1000;
+      setTimeout(function () { self.render(); }, delay * 1000 + 20);
+    }
+    return now >= this.readyAt[item.id];
+  };
+
+  // _timedOK: a banner or modal with a duration is shown once, like a
+  // toast: only while unseen, or while it is already on this page.
+  Widget.prototype._timedOK = function (item) {
+    return !(appearanceOf(item).duration > 0) || !item.state.seen || !!this.timedShown[item.id];
+  };
+
+  // _startTimed starts the close timer of a banner or modal with a duration.
+  Widget.prototype._startTimed = function (item, close) {
+    var d = appearanceOf(item).duration;
+    if (!(d > 0) || this.timedShown[item.id]) return;
+    this.timedShown[item.id] = setTimeout(close, d * 1000);
+  };
+
+  // _toastHost returns the container for toasts at one position.
+  Widget.prototype._toastHost = function (item) {
+    var allowed = { 'top-start': 1, 'top-center': 1, 'top-end': 1, 'bottom-start': 1, 'bottom-center': 1, 'bottom-end': 1 };
+    var pos = appearanceOf(item).position || this.o.toastPosition || 'top-end';
+    if (!allowed[pos]) pos = 'top-end';
+    if (!this.toastHosts[pos]) {
+      this.toastHosts[pos] = el('div', { class: 'toasts ' + pos, 'aria-live': 'polite' });
+      this.toastLayer.appendChild(this.toastHosts[pos]);
+    }
+    return this.toastHosts[pos];
   };
 
   Widget.prototype._showToast = function (item) {
@@ -1137,8 +1202,12 @@
     this.c.markSeen(item.id);
     var node = this._linkable(renderToast(item, t, function (a) { self._action(a, item, 'toast'); }, function () { self._removeToast(item.id); }), item, 'toast');
     node.setAttribute('data-id', item.id);
+    // Duration: the notification's appearance (seconds), else the older
+    // data.duration (milliseconds), else the page's toastDuration.
     var dur = this.o.toastDuration == null ? 6000 : this.o.toastDuration;
-    if (item.data && typeof item.data.duration === 'number') dur = item.data.duration;
+    var a = appearanceOf(item);
+    if (typeof a.duration === 'number') dur = a.duration * 1000;
+    else if (item.data && typeof item.data.duration === 'number') dur = item.data.duration;
     if (dur > 0) {
       var bar = el('div', { class: 'bar' });
       bar.style.animation = 'bar ' + dur + 'ms linear forwards';
@@ -1148,11 +1217,11 @@
       node.addEventListener('mouseenter', function () { clearTimeout(timer); left -= Date.now() - started; bar.style.animationPlayState = 'paused'; });
       node.addEventListener('mouseleave', function () { started = Date.now(); bar.style.animationPlayState = 'running'; timer = setTimeout(function () { self._removeToast(item.id); }, Math.max(800, left)); });
     }
-    this.toasts.appendChild(node);
+    this._toastHost(item).appendChild(node);
   };
 
   Widget.prototype._removeToast = function (id) {
-    var node = this.toasts.querySelector('[data-id="' + id + '"]');
+    var node = this.toastLayer.querySelector('[data-id="' + id + '"]');
     if (!node || node.classList.contains('out')) return;
     node.classList.add('out');
     var self = this;
@@ -1169,7 +1238,9 @@
     this._lastFocus = doc.activeElement;
     this.c.markSeen(item.id);
     var modal = renderModal(item, this.t, function (a) { self._action(a, item, 'modal'); }, function () { self._closeModal(item, true); });
-    var overlay = el('div', { class: 'overlay' }, [modal]);
+    var pos = appearanceOf(item).position;
+    var overlay = el('div', { class: 'overlay' + (pos === 'top' || pos === 'bottom' ? ' pos-' + pos : '') }, [modal]);
+    this._startTimed(item, function () { if (self.modalItem && self.modalItem.id === item.id) self._closeModal(item, false); });
     overlay.addEventListener('click', function (e) { if (e.target === overlay && item.dismissible) self._closeModal(item, true); });
     this.modalLayer.appendChild(overlay);
     var focusable = modal.querySelector('.btn, .x');
@@ -1216,7 +1287,8 @@
    * @param {boolean} [opts.ui]      false for data only (no bell or popups)
    * @param {boolean|string|Element} [opts.bell] true: floating bell; selector or element: bell inside it; false: none
    * @param {string} [opts.bellPosition]  bottom-end | bottom-start | top-end | top-start
-   * @param {string} [opts.toastPosition] top-end | top-start | bottom-end | bottom-start
+   * @param {string} [opts.toastPosition] top-end | top-center | top-start | bottom-end | bottom-center | bottom-start; a notification's own position wins
+   * @param {number} [opts.toastDuration] milliseconds a toast stays (default 6000, 0 = until closed); a notification's own duration wins
    * @param {string} [opts.theme]    auto | light | dark
    * @param {string} [opts.accent]   CSS colour for buttons and highlights
    * @param {Function} [opts.onAction] called with (action, item); return false to stop navigation
@@ -1283,12 +1355,15 @@
       case 'toast':
         node = el('div', { class: 'toasts static' }, [renderToast(item, t, noop, noop)]);
         node.style.width = '100%';
+        var tp = appearanceOf(item).position || '';
+        node.style.alignItems = /-start$/.test(tp) ? 'flex-start' : /-center$/.test(tp) ? 'center' : 'flex-end';
         break;
       case 'banner':
         node = el('div', { class: 'banners static' }, [renderBanner(item, t, noop, noop)]);
         break;
       case 'modal':
         node = el('div', { class: 'overlay static' }, [renderModal(item, t, noop, noop)]);
+        node.style.justifyContent = 'center';
         break;
       default:
         var list = el('div', { class: 'list', role: 'list' }, [renderItem(item, t, opts.locale || item.locale, { open: noop, toggle: noop, dismiss: noop, action: noop })]);

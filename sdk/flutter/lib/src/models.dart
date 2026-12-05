@@ -111,6 +111,65 @@ class NotifyState {
   int get hashCode => Object.hash(seen, read, clicked, dismissed);
 }
 
+/// Display settings of a toast, banner or modal, set in the admin panel or
+/// the API. Fields that are null fall back to the widget's own settings.
+@immutable
+class NotifyAppearance {
+  const NotifyAppearance({this.position, this.size, this.duration, this.delay});
+
+  factory NotifyAppearance.fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return const NotifyAppearance();
+    Duration? seconds(Object? v) => v is num && v >= 0 ? Duration(milliseconds: (v * 1000).round()) : null;
+    final position = json['position'];
+    final size = json['size'];
+    return NotifyAppearance(
+      position: position is String && position.isNotEmpty ? position : null,
+      size: size is String && size.isNotEmpty ? size : null,
+      duration: seconds(json['duration']),
+      delay: seconds(json['delay']),
+    );
+  }
+
+  /// Toasts: `top-start`, `top-center`, `top-end`, `bottom-start`,
+  /// `bottom-center` or `bottom-end`. Banners: `top` or `bottom`. Modals:
+  /// `center`, `top` or `bottom`.
+  final String? position;
+
+  /// `small`, `medium` or `large`.
+  final String? size;
+
+  /// How long it stays before closing by itself; zero keeps it until it is
+  /// closed. A banner or modal with a duration is shown only once.
+  final Duration? duration;
+
+  /// How long to wait before showing it.
+  final Duration? delay;
+
+  /// Whether it belongs at the bottom of the screen.
+  bool get atBottom => position != null && position!.startsWith('bottom');
+
+  /// Whether it closes by itself.
+  bool get timed => duration != null && duration! > Duration.zero;
+
+  Map<String, dynamic> toJson() => {
+        if (position != null) 'position': position,
+        if (size != null) 'size': size,
+        if (duration != null) 'duration': duration!.inMilliseconds / 1000,
+        if (delay != null) 'delay': delay!.inMilliseconds / 1000,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      other is NotifyAppearance &&
+      other.position == position &&
+      other.size == size &&
+      other.duration == duration &&
+      other.delay == delay;
+
+  @override
+  int get hashCode => Object.hash(position, size, duration, delay);
+}
+
 /// A notification as one user on one device receives it.
 @immutable
 class NotifyItem {
@@ -131,6 +190,7 @@ class NotifyItem {
     this.priority = 0,
     this.dismissible = true,
     this.inbox = true,
+    this.appearance = const NotifyAppearance(),
     this.endsAt,
     this.state = const NotifyState(),
   });
@@ -159,6 +219,7 @@ class NotifyItem {
       priority: (json['priority'] as num?)?.toInt() ?? 0,
       dismissible: json['dismissible'] != false,
       inbox: json['inbox'] != false,
+      appearance: NotifyAppearance.fromJson(json['appearance']),
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
       endsAt: DateTime.tryParse(json['endsAt'] as String? ?? ''),
       state: NotifyState.fromJson(json['state'] as Map<String, dynamic>?),
@@ -201,6 +262,10 @@ class NotifyItem {
   /// Whether the notification is also listed in the inbox.
   final bool inbox;
 
+  /// How a toast, banner or modal is shown: position, size, duration and
+  /// delay.
+  final NotifyAppearance appearance;
+
   /// When the notification started being delivered.
   final DateTime createdAt;
   final DateTime? endsAt;
@@ -226,6 +291,7 @@ class NotifyItem {
         priority: priority,
         dismissible: dismissible,
         inbox: inbox,
+        appearance: appearance,
         endsAt: endsAt,
         state: state ?? this.state,
       );

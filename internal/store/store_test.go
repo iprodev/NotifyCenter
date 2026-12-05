@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -78,5 +79,33 @@ func TestDatabaseIsPrivate(t *testing.T) {
 	s.Close()
 	if st, _ := os.Stat(path); st.Mode().Perm() != 0o600 {
 		t.Fatalf("an existing world-readable database was left %v", st.Mode().Perm())
+	}
+}
+
+func TestOpenUpgradesReleasedSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v13.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(migrations[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = 1; PRAGMA application_id = %d", schemaID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO apps(id, name, public_key, secret_hash, secret_hint, signing_secret, created_at, updated_at)
+		VALUES('shop', 'Shop', 'pk_x', 'h', 'hint', 'us_x', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatalf("a 1.3 database should be upgraded: %v", err)
+	}
+	defer s.Close()
+	app, err := s.GetApp(t.Context(), "shop")
+	if err != nil || app.Appearance == nil {
+		t.Fatalf("upgraded app: %+v %v", app, err)
 	}
 }

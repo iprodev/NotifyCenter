@@ -18,7 +18,7 @@ import (
 const notificationCols = `n.id, n.app_id, n.display, n.level, n.title, n.body, n.format, n.translations,
   n.image_url, n.actions, n.data, n.priority, n.dismissible, n.inbox, n.user_count, n.platforms,
   n.locales, n.tags, n.min_version, n.max_version, n.starts_at, n.ends_at, n.draft, n.archived_at,
-  n.created_at, n.updated_at, n.url, n.push, n.pushed_at, n.push_sent, n.push_failed, n.push_opened`
+  n.created_at, n.updated_at, n.url, n.push, n.pushed_at, n.push_sent, n.push_failed, n.push_opened, n.appearance`
 
 // stored is a notification row plus the columns the model does not expose.
 type stored struct {
@@ -31,7 +31,7 @@ type stored struct {
 
 func scanNotification(row interface{ Scan(...any) error }, extra ...any) (stored, error) {
 	var n stored
-	var translations, actions, data, platforms, locales, tags string
+	var translations, actions, data, platforms, locales, tags, appearance string
 	var dismissible, inbox, draft, push int
 	var starts, created, updated int64
 	var ends, archived, pushed sql.NullInt64
@@ -39,7 +39,7 @@ func scanNotification(row interface{ Scan(...any) error }, extra ...any) (stored
 		&n.ID, &n.App, &n.Display, &n.Level, &n.Title, &n.Body, &n.Format, &translations,
 		&n.ImageURL, &actions, &data, &n.Priority, &dismissible, &inbox, &n.userCount, &platforms,
 		&locales, &tags, &n.Target.MinVersion, &n.Target.MaxVersion, &starts, &ends, &draft, &archived,
-		&created, &updated, &n.URL, &push, &pushed, &n.pushSent, &n.pushFailed, &n.pushOpened,
+		&created, &updated, &n.URL, &push, &pushed, &n.pushSent, &n.pushFailed, &n.pushOpened, &appearance,
 	}
 	if err := row.Scan(append(dest, extra...)...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -57,6 +57,7 @@ func scanNotification(row interface{ Scan(...any) error }, extra ...any) (stored
 	_ = json.Unmarshal([]byte(platforms), &n.Target.Platforms)
 	_ = json.Unmarshal([]byte(locales), &n.Target.Locales)
 	_ = json.Unmarshal([]byte(tags), &n.Target.Tags)
+	_ = json.Unmarshal([]byte(appearance), &n.Appearance)
 	if n.Translations == nil {
 		n.Translations = map[string]model.Translation{}
 	}
@@ -120,13 +121,13 @@ func (s *Store) CreateNotification(ctx context.Context, in model.NotificationInp
 	_, err = tx.ExecContext(ctx, `
 INSERT INTO notifications(id, app_id, display, level, title, body, format, translations, image_url, actions, data,
   priority, dismissible, inbox, user_count, platforms, locales, tags, min_version, max_version, starts_at, ends_at,
-  draft, archived_at, idempotency_key, created_at, updated_at, url, push)
-VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
+  draft, archived_at, idempotency_key, created_at, updated_at, url, push, appearance)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
 		id, in.App, in.Display, in.Level, in.Title, in.Body, in.Format, mustJSON(in.Translations), in.ImageURL,
 		mustJSON(in.Actions), string(in.Data), in.Priority, boolInt(*in.Dismissible), boolInt(*in.Inbox),
 		len(in.Target.Users), mustJSON(in.Target.Platforms), mustJSON(in.Target.Locales), mustJSON(in.Target.Tags),
 		in.Target.MinVersion, in.Target.MaxVersion, ms(*in.StartsAt), nullMS(in.EndsAt), boolInt(in.Draft),
-		idem, ms(now), ms(now), in.URL, boolInt(in.Push))
+		idem, ms(now), ms(now), in.URL, boolInt(in.Push), mustJSON(in.Appearance))
 	if err != nil {
 		if isUnique(err) && idemKey != "" {
 			// A concurrent request with the same key won the race.
@@ -179,13 +180,14 @@ func (s *Store) UpdateNotification(ctx context.Context, id string, in model.Noti
 	res, err := tx.ExecContext(ctx, `
 UPDATE notifications SET display = ?, level = ?, title = ?, body = ?, format = ?, translations = ?, image_url = ?,
   actions = ?, data = ?, priority = ?, dismissible = ?, inbox = ?, user_count = ?, platforms = ?, locales = ?,
-  tags = ?, min_version = ?, max_version = ?, starts_at = ?, ends_at = ?, draft = ?, updated_at = ?, url = ?, push = ?
+  tags = ?, min_version = ?, max_version = ?, starts_at = ?, ends_at = ?, draft = ?, updated_at = ?, url = ?, push = ?,
+  appearance = ?
 WHERE id = ?`,
 		in.Display, in.Level, in.Title, in.Body, in.Format, mustJSON(in.Translations), in.ImageURL,
 		mustJSON(in.Actions), string(in.Data), in.Priority, boolInt(*in.Dismissible), boolInt(*in.Inbox),
 		len(in.Target.Users), mustJSON(in.Target.Platforms), mustJSON(in.Target.Locales), mustJSON(in.Target.Tags),
 		in.Target.MinVersion, in.Target.MaxVersion, ms(*in.StartsAt), nullMS(in.EndsAt), boolInt(in.Draft),
-		ms(now), in.URL, boolInt(in.Push), id)
+		ms(now), in.URL, boolInt(in.Push), mustJSON(in.Appearance), id)
 	if err != nil {
 		return model.Notification{}, err
 	}

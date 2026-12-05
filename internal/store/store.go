@@ -269,6 +269,11 @@ CREATE TABLE telegram_links (
   expires_at INTEGER NOT NULL
 ) WITHOUT ROWID;
 `,
+	// 2: display settings per notification, and defaults per app
+	`
+ALTER TABLE notifications ADD COLUMN appearance TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE apps ADD COLUMN appearance TEXT NOT NULL DEFAULT '{}';
+`,
 }
 
 // ErrOldSchema means the database was made by a development build whose

@@ -99,6 +99,9 @@ func UserHash(signingSecret, userID string) string {
 // Bool returns a pointer to v, for Dismissible and Inbox.
 func Bool(v bool) *bool { return &v }
 
+// Int returns a pointer to v, for Appearance.Duration and Appearance.Delay.
+func Int(v int) *int { return &v }
+
 // Time returns a pointer to t, for StartsAt and EndsAt.
 func Time(t time.Time) *time.Time { return &t }
 
@@ -108,6 +111,22 @@ type Action struct {
 	Label string `json:"label"`
 	// URL is https://…, /path or an app deep link.
 	URL string `json:"url,omitempty"`
+}
+
+// Appearance sets how a toast, banner or modal is shown. Unset fields use
+// the app's defaults for the display type.
+type Appearance struct {
+	// Position: toasts top-start, top-center, top-end, bottom-start,
+	// bottom-center or bottom-end; banners top or bottom; modals center,
+	// top or bottom.
+	Position string `json:"position,omitempty"`
+	// Size: small, medium or large.
+	Size string `json:"size,omitempty"`
+	// Duration in seconds before it closes by itself; Int(0) keeps it open
+	// until closed. A banner or modal with a duration is shown only once.
+	Duration *int `json:"duration,omitempty"`
+	// Delay in seconds before it appears.
+	Delay *int `json:"delay,omitempty"`
 }
 
 // Translation replaces the text for one locale. Actions holds button labels
@@ -160,6 +179,8 @@ type Notification struct {
 	Priority    int   `json:"priority,omitempty"`
 	Dismissible *bool `json:"dismissible,omitempty"`
 	Inbox       *bool `json:"inbox,omitempty"`
+	// Appearance overrides the app's display settings for this one.
+	Appearance *Appearance `json:"appearance,omitempty"`
 	// Push also sends it as a push notification (Web Push, FCM, Telegram)
 	// when it starts.
 	Push     bool       `json:"push,omitempty"`

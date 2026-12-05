@@ -121,6 +121,8 @@ type NotificationInput struct {
 	Priority     int                    `json:"priority"`
 	Dismissible  *bool                  `json:"dismissible"`
 	Inbox        *bool                  `json:"inbox"`
+	// Appearance overrides the app's display settings for this one.
+	Appearance Appearance `json:"appearance"`
 	// Push also delivers the notification as a push message (Web Push,
 	// FCM and Telegram) when it starts.
 	Push     bool       `json:"push"`
@@ -287,6 +289,8 @@ func (in *NotificationInput) Normalize(now time.Time) error {
 		in.Inbox = &def
 	}
 
+	in.Appearance.normalize(in.Display, "appearance", ve)
+
 	normalizeTarget(&in.Target, ve)
 
 	if in.StartsAt == nil {
@@ -425,6 +429,8 @@ type AppInput struct {
 	Name               string   `json:"name"`
 	AllowedOrigins     []string `json:"allowedOrigins"`
 	RequireSignedUsers *bool    `json:"requireSignedUsers"`
+	// Appearance replaces the default display settings when not nil.
+	Appearance AppAppearance `json:"appearance"`
 }
 
 // Normalize validates an app input. When creating, the ID is required.
@@ -457,6 +463,9 @@ func (in *AppInput) Normalize(creating bool) error {
 	}
 	sort.Strings(origins)
 	in.AllowedOrigins = origins
+	if in.Appearance != nil {
+		in.Appearance.normalize(ve)
+	}
 	return ve.orNil()
 }
 

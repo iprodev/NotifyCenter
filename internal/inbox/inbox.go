@@ -31,6 +31,9 @@ type Item struct {
 	Priority    int             `json:"priority"`
 	Dismissible bool            `json:"dismissible"`
 	Inbox       bool            `json:"inbox"`
+	// Appearance is the notification's display settings merged over the
+	// app's defaults for its display type. Absent when nothing is set.
+	Appearance *model.Appearance `json:"appearance,omitempty"`
 	CreatedAt   time.Time       `json:"createdAt"`
 	EndsAt      *time.Time      `json:"endsAt,omitempty"`
 	State       model.UserState `json:"state"`
@@ -112,8 +115,9 @@ func Localize(n model.Notification, locale string) (title, body string, actions 
 	return title, body, actions, used
 }
 
-// ToItem renders one notification for a client.
-func ToItem(n model.Notification, state model.UserState, locale string) Item {
+// ToItem renders one notification for a client. defaults are the app's
+// display settings per display type; nil is fine.
+func ToItem(n model.Notification, state model.UserState, locale string, defaults model.AppAppearance) Item {
 	title, body, actions, used := Localize(n, locale)
 	fallback := "ltr"
 	if textfmt.RTLLocale(used) {
@@ -123,7 +127,12 @@ func ToItem(n model.Notification, state model.UserState, locale string) Item {
 	if len(data) == 0 {
 		data = json.RawMessage("{}")
 	}
+	var appearance *model.Appearance
+	if a := n.Appearance.Over(defaults.For(n.Display)); !a.IsZero() && n.Display != model.DisplayInbox {
+		appearance = &a
+	}
 	return Item{
+		Appearance:  appearance,
 		ID:          n.ID,
 		Display:     n.Display,
 		Level:       n.Level,
@@ -148,7 +157,7 @@ func ToItem(n model.Notification, state model.UserState, locale string) Item {
 // Build applies targeting and renders the candidates for one client.
 // Dismissed notifications are left out unless includeDismissed is set.
 // unread counts inbox notifications the user has neither read nor dismissed.
-func Build(cands []store.Candidate, c model.ClientContext, includeDismissed bool) (items []Item, unread int) {
+func Build(cands []store.Candidate, c model.ClientContext, includeDismissed bool, defaults model.AppAppearance) (items []Item, unread int) {
 	items = []Item{}
 	for _, cand := range cands {
 		if !Matches(cand.Target, c) {
@@ -160,7 +169,7 @@ func Build(cands []store.Candidate, c model.ClientContext, includeDismissed bool
 		if cand.State.Dismissed && !includeDismissed {
 			continue
 		}
-		items = append(items, ToItem(cand.Notification, cand.State, c.Locale))
+		items = append(items, ToItem(cand.Notification, cand.State, c.Locale, defaults))
 	}
 	return items, unread
 }

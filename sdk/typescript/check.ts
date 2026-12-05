@@ -8,3 +8,13 @@ nc.subscribePush().then((ok: boolean) => ok);
 nc.pushState().then((s) => s === 'on');
 const c = new NotifyCenter.Client({ key: 'pk' });
 c.setUser('7', 'hash');
+
+// Display settings arrive on items.
+function describe(item: NotifyCenter.Item): string {
+  const a = item.appearance;
+  if (!a) return 'default';
+  const pos: string = a.position ?? 'default';
+  const secs: number = a.duration ?? 6;
+  return `${pos} ${a.size ?? 'medium'} ${secs}s after ${a.delay ?? 0}s`;
+}
+void describe;
