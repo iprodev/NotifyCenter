@@ -75,6 +75,11 @@ func (s *Server) handlePreflight(w http.ResponseWriter, r *http.Request) {
 // client wraps a client API handler: it resolves the app from its public
 // key, enforces the app's allowed origins and rate limits by IP.
 func (s *Server) client(next http.HandlerFunc) http.Handler {
+	return s.clientWith(s.clientLimit, next)
+}
+
+// clientWith is client with its own rate limit.
+func (s *Server) clientWith(limit *limiter, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		origin := r.Header.Get("Origin")
@@ -84,7 +89,7 @@ func (s *Server) client(next http.HandlerFunc) http.Handler {
 			h.Set("Access-Control-Allow-Origin", "*")
 		}
 
-		if ok, wait := s.clientLimit.allow(limitKey(s.px.clientIP(r))); !ok {
+		if ok, wait := limit.allow(limitKey(s.px.clientIP(r))); !ok {
 			retryAfter(w, wait)
 			writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests. Slow down.")
 			return
@@ -175,6 +180,8 @@ type inboxResponse struct {
 	Items     []inbox.Item `json:"items"`
 	Unread    int          `json:"unread"`
 	PollAfter int          `json:"pollAfter"`
+	// Analytics tells the SDK to send page views and events.
+	Analytics bool `json:"analytics,omitempty"`
 }
 
 func (s *Server) buildInbox(ctx context.Context, app model.App, c model.ClientContext, includeDismissed, targeted bool) ([]inbox.Item, int, error) {
@@ -208,7 +215,7 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(inboxResponse{Items: items, Unread: unread, PollAfter: int(s.cfg.PollInterval.Seconds())}); err != nil {
+	if err := enc.Encode(inboxResponse{Items: items, Unread: unread, PollAfter: int(s.cfg.PollInterval.Seconds()), Analytics: app.Analytics.Enabled}); err != nil {
 		s.internal(w, err)
 		return
 	}

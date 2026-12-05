@@ -100,6 +100,9 @@ func (s *Server) handleDeleteApp(w http.ResponseWriter, r *http.Request) {
 	if s.appError(w, s.store.DeleteApp(r.Context(), id)) {
 		return
 	}
+	if err := s.analytics.DeleteApp(r.Context(), id); err != nil {
+		s.log.Warn("delete app statistics", "app", id, "error", err)
+	}
 	s.hub.publish(id, "", streamEvent{Type: "changed"})
 	s.log.Info("app deleted", "app", id)
 	w.WriteHeader(http.StatusNoContent)

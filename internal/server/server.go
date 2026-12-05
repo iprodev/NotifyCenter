@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/iprodev/notifycenter/internal/analytics"
 	"github.com/iprodev/notifycenter/internal/config"
 	"github.com/iprodev/notifycenter/internal/model"
 	"github.com/iprodev/notifycenter/internal/store"
@@ -27,15 +28,20 @@ type Server struct {
 	assets  *assets
 	version string
 
-	clientLimit *limiter
-	manageLimit *limiter
-	loginLimit  *limiter
-	deviceLimit *limiter
-	guard       *loginGuard
-	px          proxies
+	clientLimit  *limiter
+	manageLimit  *limiter
+	loginLimit   *limiter
+	deviceLimit  *limiter
+	collectLimit *limiter
+	guard        *loginGuard
+	px           proxies
 
 	keyTouchMu sync.Mutex
 	keyTouch   map[string]time.Time
+
+	analytics     *analytics.Store
+	collector     *analytics.Collector
+	collectorDone chan struct{}
 
 	pushKick chan struct{}
 	push     pushState
@@ -44,26 +50,30 @@ type Server struct {
 
 // New creates a server. web holds the admin panel under admin/ and the
 // browser SDK under sdk/.
-func New(cfg config.Config, st *store.Store, log *slog.Logger, web fs.FS, version string) (*Server, error) {
+func New(cfg config.Config, st *store.Store, an *analytics.Store, log *slog.Logger, web fs.FS, version string) (*Server, error) {
 	a, err := loadAssets(web)
 	if err != nil {
 		return nil, err
 	}
 	srv := &Server{
-		cfg:         cfg,
-		store:       st,
-		log:         log,
-		hub:         newHub(cfg.MaxStreams, 20),
-		assets:      a,
-		version:     version,
-		clientLimit: newLimiter(240, 120),
-		manageLimit: newLimiter(600, 120),
-		loginLimit:  newLimiter(10, 5),
-		deviceLimit: newLimiter(20, 10),
-		guard:       newLoginGuard(),
-		px:          proxies{nets: cfg.Proxies, header: cfg.ProxyHeader},
-		keyTouch:    map[string]time.Time{},
-		pushKick:    make(chan struct{}, 1),
+		cfg:           cfg,
+		store:         st,
+		log:           log,
+		hub:           newHub(cfg.MaxStreams, 20),
+		assets:        a,
+		version:       version,
+		clientLimit:   newLimiter(240, 120),
+		manageLimit:   newLimiter(600, 120),
+		loginLimit:    newLimiter(10, 5),
+		deviceLimit:   newLimiter(20, 10),
+		collectLimit:  newLimiter(1200, 600),
+		guard:         newLoginGuard(),
+		px:            proxies{nets: cfg.Proxies, header: cfg.ProxyHeader},
+		keyTouch:      map[string]time.Time{},
+		pushKick:      make(chan struct{}, 1),
+		analytics:     an,
+		collector:     analytics.NewCollector(an, log),
+		collectorDone: make(chan struct{}),
 	}
 	if err := srv.initPush(context.Background()); err != nil {
 		return nil, fmt.Errorf("set up push: %w", err)
@@ -89,6 +99,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/push/open/{token}", s.handlePushOpen)
 	mux.HandleFunc("POST /v1/push/opened", s.handlePushOpened)
 	mux.HandleFunc("OPTIONS /v1/push/opened", handlePreflight)
+	mux.Handle("POST /v1/collect", s.clientWith(s.collectLimit, s.handleCollect))
+	mux.HandleFunc("OPTIONS /v1/collect", s.handlePreflight)
 	for _, p := range []string{"/v1/inbox", "/v1/inbox/events", "/v1/inbox/read-all", "/v1/stream",
 		"/v1/push/config", "/v1/push/subscriptions", "/v1/push/unsubscribe", "/v1/push/telegram/link"} {
 		mux.HandleFunc("OPTIONS "+p, s.handlePreflight)
@@ -110,6 +122,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/users/{user}/devices", s.manage(model.ScopeManage, s.handleUserDevices))
 	mux.Handle("DELETE /v1/users/{user}/devices", s.manage(model.ScopeManage, s.handleDeleteUserDevices))
 	mux.Handle("POST /v1/users/{user}/notifications", s.manage(model.ScopePublish, s.handleNotifyUser))
+	mux.Handle("DELETE /v1/users/{user}/analytics", s.manage(model.ScopeManage, s.handleDeleteUserAnalytics))
+
+	// Site statistics.
+	mux.Handle("GET /v1/analytics", s.manage(model.ScopeManage, s.handleAnalytics))
 
 	// Admin API: admin token or admin session only.
 	mux.Handle("GET /v1/apps", s.admin(s.handleListApps))
@@ -253,6 +269,10 @@ func (s *Server) Run(ctx context.Context) {
 	s.restartTelegram(ctx)
 	go s.runPush(ctx)
 	go s.runTelegramQueue(ctx)
+	go func() {
+		s.collector.Run(ctx)
+		close(s.collectorDone)
+	}()
 
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
@@ -315,10 +335,27 @@ func (s *Server) purge(ctx context.Context) {
 	if err := s.store.Optimize(ctx); err != nil && ctx.Err() == nil {
 		s.log.Warn("optimize", "error", err)
 	}
+	ares, err := s.analytics.Purge(ctx, ago(s.cfg.AnalyticsDays))
+	if err != nil && ctx.Err() == nil {
+		s.log.Warn("analytics purge", "error", err)
+	}
+	if ares.Hits > 0 {
+		s.log.Info("purged old page views and events", "hits", ares.Hits)
+	}
 }
 
 // Shutdown ends every live stream so the HTTP server can stop.
 func (s *Server) Shutdown() { s.hub.close() }
+
+// Drain waits until the page views still in memory are written, after the
+// context given to Run has ended.
+func (s *Server) Drain(timeout time.Duration) {
+	select {
+	case <-s.collectorDone:
+	case <-time.After(timeout):
+		s.log.Warn("analytics: gave up waiting for the last write")
+	}
+}
 
 func retryAfter(w http.ResponseWriter, d time.Duration) {
 	secs := int(d.Seconds() + 0.999)

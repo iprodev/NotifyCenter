@@ -408,6 +408,10 @@ CREATE TRIGGER user_states_count_update AFTER UPDATE OF seen_at, read_at, clicke
   UPDATE user_activity SET last_seen = NEW.seen_at WHERE OLD.seen_at IS NULL AND NEW.seen_at IS NOT NULL AND app_id = NEW.app_id AND user_id = NEW.user_id AND last_seen < NEW.seen_at;
 END;
 `,
+	// 3: site statistics settings per app
+	`
+ALTER TABLE apps ADD COLUMN analytics TEXT NOT NULL DEFAULT '{}';
+`,
 }
 
 // ErrOldSchema means the database was made by a development build whose

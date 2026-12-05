@@ -28,6 +28,9 @@
    "name": "Users"
   },
   {
+   "name": "Analytics"
+  },
+  {
    "name": "Apps"
   },
   {
@@ -239,6 +242,89 @@
       }
      }
     }
+   }
+  },
+  "/v1/collect": {
+   "post": {
+    "summary": "Send page views and events for site statistics",
+    "tags": [
+     "Client"
+    ],
+    "responses": {
+     "202": {
+      "description": "Taken",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "accepted": {
+           "type": "integer"
+          },
+          "reason": {
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "publicKey": []
+     },
+     {
+      "publicKeyQuery": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "user": {
+          "type": "string",
+          "description": "Signed-in user, or an anonymous device ID"
+         },
+         "userHash": {
+          "type": "string"
+         },
+         "anonymous": {
+          "type": "boolean",
+          "description": "Count signed-out visitors by device ID; only with their consent"
+         },
+         "events": {
+          "type": "array",
+          "items": {
+           "$ref": "#/components/schemas/CollectEvent"
+          },
+          "minItems": 1,
+          "maxItems": 50
+         }
+        },
+        "required": [
+         "events"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "description": "Ignored (accepted: 0) when statistics are off for the app, or for bots. Plain text bodies are accepted, for sendBeacon."
    }
   },
   "/v1/inbox/read-all": {
@@ -1510,6 +1596,156 @@
      },
      {
       "session": []
+     }
+    ],
+    "description": "Scope: manage."
+   }
+  },
+  "/v1/users/{user}/analytics": {
+   "parameters": [
+    {
+     "name": "user",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "app",
+     "in": "query",
+     "required": false,
+     "description": "App ID, with the admin token",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "delete": {
+    "summary": "Delete a user's page views, events and profile",
+    "tags": [
+     "Users"
+    ],
+    "responses": {
+     "200": {
+      "description": "Removed",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "removed": {
+           "type": "integer"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Scope: manage."
+   }
+  },
+  "/v1/analytics": {
+   "get": {
+    "summary": "Site statistics of an app",
+    "tags": [
+     "Analytics"
+    ],
+    "responses": {
+     "200": {
+      "description": "Report",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AnalyticsReport"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "app",
+      "in": "query",
+      "required": false,
+      "description": "App ID, with the admin token",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "days",
+      "in": "query",
+      "required": false,
+      "description": "Last N days, 1 to 400",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "required": false,
+      "description": "First day, YYYY-MM-DD",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "required": false,
+      "description": "Last day, YYYY-MM-DD",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "description": "Rows per list, up to 100",
+      "schema": {
+       "type": "integer"
+      }
      }
     ],
     "description": "Scope: manage."
@@ -3561,6 +3797,176 @@
     "additionalProperties": false,
     "description": "Default display settings per display type."
    },
+   "CollectEvent": {
+    "type": "object",
+    "properties": {
+     "type": {
+      "type": "string",
+      "enum": [
+       "pageview",
+       "event"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "Event name"
+     },
+     "url": {
+      "type": "string",
+      "description": "The page; only its path and utm_source, utm_medium, utm_campaign and ref are kept"
+     },
+     "path": {
+      "type": "string",
+      "description": "For apps: a screen, like /settings, instead of url"
+     },
+     "referrer": {
+      "type": "string"
+     },
+     "props": {
+      "type": "object",
+      "description": "Up to 2 KB"
+     },
+     "value": {
+      "type": "number",
+      "description": "An amount, such as revenue"
+     }
+    },
+    "required": [
+     "type"
+    ],
+    "additionalProperties": false
+   },
+   "AnalyticsTotals": {
+    "type": "object",
+    "properties": {
+     "visitors": {
+      "type": "integer"
+     },
+     "pageviews": {
+      "type": "integer"
+     },
+     "sessions": {
+      "type": "integer"
+     },
+     "events": {
+      "type": "integer"
+     },
+     "bounceRate": {
+      "type": "number"
+     },
+     "pagesPerSession": {
+      "type": "number"
+     }
+    },
+    "additionalProperties": false
+   },
+   "AnalyticsRow": {
+    "type": "object",
+    "properties": {
+     "value": {
+      "type": "string"
+     },
+     "hits": {
+      "type": "integer"
+     },
+     "sessions": {
+      "type": "integer"
+     },
+     "amount": {
+      "type": "number"
+     }
+    },
+    "additionalProperties": false
+   },
+   "AnalyticsReport": {
+    "type": "object",
+    "properties": {
+     "app": {
+      "type": "string"
+     },
+     "from": {
+      "type": "string"
+     },
+     "to": {
+      "type": "string"
+     },
+     "totals": {
+      "$ref": "#/components/schemas/AnalyticsTotals"
+     },
+     "previous": {
+      "$ref": "#/components/schemas/AnalyticsTotals"
+     },
+     "days": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "day": {
+         "type": "string"
+        },
+        "visitors": {
+         "type": "integer"
+        },
+        "pageviews": {
+         "type": "integer"
+        },
+        "sessions": {
+         "type": "integer"
+        },
+        "events": {
+         "type": "integer"
+        }
+       },
+       "additionalProperties": false
+      }
+     },
+     "lists": {
+      "type": "object",
+      "description": "page, entry, source, medium, campaign, device, browser, os, country and event",
+      "additionalProperties": {
+       "type": "array",
+       "items": {
+        "$ref": "#/components/schemas/AnalyticsRow"
+       }
+      }
+     },
+     "current": {
+      "type": "integer",
+      "description": "Visitors in the last five minutes"
+     },
+     "users": {
+      "type": "object",
+      "properties": {
+       "active": {
+        "type": "integer"
+       },
+       "new": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "integer"
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "additionalProperties": false
+   },
+   "AppAnalytics": {
+    "type": "object",
+    "properties": {
+     "enabled": {
+      "type": "boolean"
+     },
+     "attributionHours": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 720
+     }
+    },
+    "additionalProperties": false
+   },
    "NotificationInput": {
     "type": "object",
     "properties": {
@@ -3930,6 +4336,9 @@
      "appearance": {
       "$ref": "#/components/schemas/AppAppearance"
      },
+     "analytics": {
+      "$ref": "#/components/schemas/AppAnalytics"
+     },
      "createdAt": {
       "type": "string",
       "format": "date-time"
@@ -4000,6 +4409,9 @@
      "appearance": {
       "$ref": "#/components/schemas/AppAppearance",
       "description": "Replaces all display defaults; {} clears them"
+     },
+     "analytics": {
+      "$ref": "#/components/schemas/AppAnalytics"
      }
     },
     "additionalProperties": false
