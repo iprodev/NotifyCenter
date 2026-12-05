@@ -1,0 +1,60 @@
+name: Flutter SDK
+
+on:
+  push:
+    branches: [main]
+    paths: ["sdk/flutter/**", "internal/**", "cmd/**", ".github/workflows/flutter.yml"]
+  pull_request:
+    paths: ["sdk/flutter/**", "internal/**", "cmd/**", ".github/workflows/flutter.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  flutter:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/flutter
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Start a NotifyCenter server for the end-to-end test
+        working-directory: .
+        run: |
+          go build -o /tmp/notifycenter ./cmd/notifycenter
+          NC_DATA_DIR=/tmp/ncdata NC_ADDR=127.0.0.1:8080 NC_ADMIN_TOKEN=ci-admin-token-0123456789 \
+            /tmp/notifycenter > /tmp/notifycenter.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/healthz && break; sleep 1; done
+          app=$(curl -sf -X POST http://127.0.0.1:8080/v1/apps \
+            -H 'Authorization: Bearer ci-admin-token-0123456789' -d '{"id":"flutter-e2e","name":"Flutter E2E"}')
+          echo "NC_E2E_SERVER=http://127.0.0.1:8080" >> "$GITHUB_ENV"
+          echo "NC_E2E_KEY=$(echo "$app" | jq -r .publicKey)" >> "$GITHUB_ENV"
+          echo "NC_E2E_SECRET=$(echo "$app" | jq -r .secretKey)" >> "$GITHUB_ENV"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter --version
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test --reporter expanded
+
+      - name: Analyze the example
+        working-directory: sdk/flutter/example
+        run: flutter pub get && flutter analyze
+
+      - name: Check formatting (report only)
+        run: dart format --output=none --line-length 120 lib test example/lib || true
+
+      - name: Server log
+        if: failure()
+        working-directory: .
+        run: cat /tmp/notifycenter.log
