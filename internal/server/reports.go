@@ -131,7 +131,7 @@ func (s *Server) handleDeliveries(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	cursor, _ := strconv.ParseInt(q.Get("cursor"), 10, 64)
 	f := store.DeliveryFilter{Status: q.Get("status"), Kind: q.Get("kind"), User: q.Get("user"), Limit: limit, Cursor: cursor}
-	total, byKind, err := s.store.DeliveryReport(r.Context(), n.ID)
+	total, byKind, pruned, err := s.store.DeliveryReport(r.Context(), n.ID)
 	if err != nil {
 		s.internal(w, err)
 		return
@@ -145,9 +145,9 @@ func (s *Server) handleDeliveries(w http.ResponseWriter, r *http.Request) {
 	if next > 0 {
 		nextCursor = strconv.FormatInt(next, 10)
 	}
-	// The per-device log is kept for NC_DELIVERY_DAYS; after that only the
-	// totals in the stats remain.
-	pruned := false
+	// The per-device log is kept for NC_DELIVERY_DAYS; after that the
+	// counts per channel remain. Pushes from before the counters existed
+	// only have the totals in the stats.
 	if st := n.Stats; total.Total == 0 && st != nil && st.PushSent+st.PushFailed > 0 {
 		pruned = true
 		total = store.DeliveryCounts{Total: st.PushSent + st.PushFailed, Delivered: st.PushSent, Failed: st.PushFailed, Opened: st.PushOpened}

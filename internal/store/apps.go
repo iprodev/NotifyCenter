@@ -124,15 +124,27 @@ func (s *Store) ListApps(ctx context.Context) ([]model.App, error) {
 	return apps, nil
 }
 
+// appCounts counts the notifications of each app by status. Totals come
+// from app_counts, which triggers keep; the counts that depend on the
+// clock come from short index ranges, so the cost does not grow with the
+// number of notifications.
 func (s *Store) appCounts(ctx context.Context) (map[string]model.AppCounts, error) {
+	return s.statusCounts(ctx, "")
+}
+
+func (s *Store) statusCounts(ctx context.Context, app string) (map[string]model.AppCounts, error) {
 	now := ms(s.Now())
+	filter, args := "", []any{now}
+	if app != "" {
+		filter, args = " WHERE c.app_id = ?2", append(args, app)
+	}
 	rows, err := s.db.QueryContext(ctx, `
-SELECT app_id,
-  SUM(CASE WHEN archived_at IS NULL AND draft = 0 AND starts_at <= ?1 AND (ends_at IS NULL OR ends_at > ?1) THEN 1 ELSE 0 END),
-  SUM(CASE WHEN archived_at IS NULL AND draft = 0 AND starts_at > ?1 THEN 1 ELSE 0 END),
-  SUM(CASE WHEN archived_at IS NULL AND draft = 1 THEN 1 ELSE 0 END),
-  COUNT(*)
-FROM notifications GROUP BY app_id`, now)
+SELECT c.app_id, c.total, c.live, c.draft,
+  (SELECT COUNT(*) FROM notifications n INDEXED BY idx_notifications_live
+   WHERE n.app_id = c.app_id AND n.draft = 0 AND n.archived_at IS NULL AND n.starts_at > ?1),
+  (SELECT COUNT(*) FROM notifications n INDEXED BY idx_notifications_ended
+   WHERE n.app_id = c.app_id AND n.draft = 0 AND n.archived_at IS NULL AND n.ends_at IS NOT NULL AND n.ends_at <= ?1)
+FROM app_counts c`+filter, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -141,9 +153,11 @@ FROM notifications GROUP BY app_id`, now)
 	for rows.Next() {
 		var id string
 		var c model.AppCounts
-		if err := rows.Scan(&id, &c.Active, &c.Scheduled, &c.Draft, &c.Total); err != nil {
+		var live, ended int
+		if err := rows.Scan(&id, &c.Total, &live, &c.Draft, &c.Scheduled, &ended); err != nil {
 			return nil, err
 		}
+		c.Active = max(0, live-c.Scheduled-ended)
 		out[id] = c
 	}
 	return out, rows.Err()

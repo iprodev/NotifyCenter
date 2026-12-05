@@ -62,7 +62,7 @@ class HomePage extends StatelessWidget {
 
 | Widget | |
 |---|---|
-| `NotifyCenterPopups` | Banners (they push the app down), toasts and modals. Options: `banners`, `toasts`, `modals`, `toastDuration`, `toastPosition`, `maxToasts` |
+| `NotifyCenterPopups` | Banners (they push the app down, or sit at the bottom), toasts and modals. Options: `banners`, `toasts`, `modals`, `toastDuration`, `toastPosition`, `maxToasts`. Each notification's `appearance` (position, size, duration, delay, set in the admin panel) wins over these |
 | `NotificationBell` | Icon button with the unread count; opens the inbox sheet unless you pass `onPressed` |
 | `NotificationInbox` | The inbox list with a header and "mark all as read". Use it in a page or drawer |
 | `showNotificationInbox(context)` | Opens the inbox as a bottom sheet |

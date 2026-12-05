@@ -600,6 +600,11 @@ func (s *Store) PurgeData(ctx context.Context, r Retention) (PurgeResult, error)
 			return out, err
 		}
 	}
+	// The dashboard looks back 90 days at most; older activity can go.
+	if _, err := s.deleteInBatches(ctx, `DELETE FROM user_activity WHERE (app_id, user_id) IN (
+  SELECT app_id, user_id FROM user_activity INDEXED BY idx_user_activity_seen WHERE last_seen < ?1 LIMIT ?2)`, ms(s.Now().AddDate(0, 0, -91))); err != nil {
+		return out, err
+	}
 	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < ?`, ms(s.Now()))
 	return out, err
 }

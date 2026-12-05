@@ -544,23 +544,25 @@ type DeliveryCounts struct {
 }
 
 // DeliveryReport counts the deliveries of a notification in total and per
-// kind (webpush, fcm, telegram, webhook).
-func (s *Store) DeliveryReport(ctx context.Context, notificationID string) (DeliveryCounts, map[string]DeliveryCounts, error) {
+// kind (webpush, fcm, telegram, webhook). The counts are kept up to date by
+// triggers, so this is a few rows however large the push was. pruned is
+// true when the per-device log has been cleaned up and only counts remain.
+func (s *Store) DeliveryReport(ctx context.Context, notificationID string) (total DeliveryCounts, byKind map[string]DeliveryCounts, pruned bool, err error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT kind, COUNT(*), COALESCE(SUM(status = 'pending'), 0), COALESCE(SUM(status = 'delivered'), 0),
-       COALESCE(SUM(status = 'failed'), 0), COALESCE(SUM(opened_at IS NOT NULL), 0)
-FROM push_deliveries WHERE notification_id = ? GROUP BY kind`, notificationID)
+SELECT kind, total, pending, delivered, failed, opened FROM delivery_counts WHERE notification_id = ?`, notificationID)
 	if err != nil {
-		return DeliveryCounts{}, nil, err
+		return total, nil, false, err
 	}
 	defer rows.Close()
-	var total DeliveryCounts
-	byKind := map[string]DeliveryCounts{}
+	byKind = map[string]DeliveryCounts{}
 	for rows.Next() {
 		var kind string
 		var c DeliveryCounts
 		if err := rows.Scan(&kind, &c.Total, &c.Pending, &c.Delivered, &c.Failed, &c.Opened); err != nil {
-			return total, nil, err
+			return total, nil, false, err
+		}
+		if c.Total == 0 {
+			continue
 		}
 		byKind[kind] = c
 		total.Total += c.Total
@@ -569,7 +571,17 @@ FROM push_deliveries WHERE notification_id = ? GROUP BY kind`, notificationID)
 		total.Failed += c.Failed
 		total.Opened += c.Opened
 	}
-	return total, byKind, rows.Err()
+	if err := rows.Err(); err != nil {
+		return total, nil, false, err
+	}
+	if total.Total > 0 {
+		var any int
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM push_deliveries INDEXED BY idx_push_deliveries_notification WHERE notification_id = ?)`, notificationID).Scan(&any); err != nil {
+			return total, nil, false, err
+		}
+		pruned = any == 0
+	}
+	return total, byKind, pruned, nil
 }
 
 // DeliveryFilter selects deliveries of a notification.

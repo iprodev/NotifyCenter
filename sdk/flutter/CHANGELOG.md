@@ -1,3 +1,12 @@
+## Unreleased
+
+- Display settings: `NotifyItem.appearance` (`NotifyAppearance` with
+  `position`, `size`, `duration` and `delay`). `NotifyCenterPopups` uses
+  them: toasts at the top or bottom, aligned to the start, center or end
+  and sized; banners at the top or bottom; modals as a top or bottom sheet
+  or in the middle, in three widths; popups that wait before appearing;
+  banners and modals that close by themselves and then show only once.
+
 ## 1.2.0
 
 - `trackPushOpen()` counts opened pushes in the delivery report.

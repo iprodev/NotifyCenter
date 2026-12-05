@@ -412,6 +412,9 @@ func TestRetention(t *testing.T) {
 	if rep["pruned"] != true || sum["delivered"].(float64) != 1 || len(rep["items"].([]any)) != 0 || rep["detailsDays"].(float64) != 30 {
 		t.Fatalf("after the delivery log expired: %v", rep)
 	}
+	if wp, _ := rep["byKind"].(map[string]any)["webpush"].(map[string]any); wp == nil || wp["delivered"].(float64) != 1 {
+		t.Fatalf("the counts per channel should outlive the log: %v", rep["byKind"])
+	}
 
 	// After half a year personal notifications go, even without an end;
 	// notifications for everyone without an end stay.

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func TestOpenRefusesOldDevelopmentDatabases(t *testing.T) {
@@ -98,6 +99,16 @@ func TestOpenUpgradesReleasedSchema(t *testing.T) {
 		VALUES('shop', 'Shop', 'pk_x', 'h', 'hint', 'us_x', 1, 1)`); err != nil {
 		t.Fatal(err)
 	}
+	now := time.Now().UnixMilli()
+	const cols = `display, level, body, format, translations, image_url, actions, data, priority, dismissible, inbox, user_count,
+		platforms, locales, tags, min_version, max_version`
+	const vals = `'inbox', 'info', '', 'text', '{}', '', '[]', '{}', 0, 1, 1, 0, '[]', '[]', '[]', '', ''`
+	if _, err := db.Exec(`INSERT INTO notifications(id, app_id, title, starts_at, created_at, updated_at, draft, `+cols+`) VALUES
+		('n1', 'shop', 'Live', ?1, ?1, ?1, 0, `+vals+`), ('n2', 'shop', 'Draft', ?1, ?1, ?1, 1, `+vals+`), ('n3', 'shop', 'Later', ?2, ?1, ?1, 0, `+vals+`);
+		INSERT INTO user_states(notification_id, user_id, app_id, seen_at, read_at) VALUES ('n1', 'u1', 'shop', ?1, ?1), ('n1', 'u2', 'shop', ?1, NULL)`,
+		now-1000, now+3600_000); err != nil {
+		t.Fatal(err)
+	}
 	db.Close()
 	s, err := Open(path)
 	if err != nil {
@@ -107,5 +118,12 @@ func TestOpenUpgradesReleasedSchema(t *testing.T) {
 	app, err := s.GetApp(t.Context(), "shop")
 	if err != nil || app.Appearance == nil {
 		t.Fatalf("upgraded app: %+v %v", app, err)
+	}
+	if c := app.Counts; c.Total != 3 || c.Active != 1 || c.Draft != 1 || c.Scheduled != 1 {
+		t.Fatalf("counts after the upgrade: %+v", c)
+	}
+	o, err := s.Overview(t.Context(), "shop", 7)
+	if err != nil || o.Period.Seen != 2 || o.Period.Read != 1 || o.Users != 2 {
+		t.Fatalf("activity after the upgrade: %+v %v", o, err)
 	}
 }

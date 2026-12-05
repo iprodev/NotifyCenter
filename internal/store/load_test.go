@@ -163,8 +163,11 @@ func TestLoad(t *testing.T) {
 		_, err := s.UserSubscriptions(ctx, "shop", user(i))
 		return err
 	})
-	check("delivery report", 10, 300*time.Millisecond, func(int) error {
-		_, _, err := s.DeliveryReport(ctx, pushed)
+	check("delivery report", 100, 10*time.Millisecond, func(int) error {
+		total, _, _, err := s.DeliveryReport(ctx, pushed)
+		if err == nil && total.Total != devices {
+			return fmt.Errorf("report counts %d deliveries, want %d", total.Total, devices)
+		}
 		return err
 	})
 	check("delivery list page", 50, 20*time.Millisecond, func(int) error {
@@ -175,8 +178,11 @@ func TestLoad(t *testing.T) {
 		_, _, err := s.ListNotifications(ctx, ListFilter{App: "shop", Limit: 30})
 		return err
 	})
-	check("dashboard", 5, 2*time.Second, func(int) error {
-		_, err := s.Overview(ctx, "", 14)
+	check("dashboard", 50, 50*time.Millisecond, func(int) error {
+		o, err := s.Overview(ctx, "", 14)
+		if err == nil && (o.Total != created+21 || o.Scheduled != 20 || o.Active != created+1 || o.Users != users) {
+			return fmt.Errorf("dashboard says %+v", o)
+		}
 		return err
 	})
 

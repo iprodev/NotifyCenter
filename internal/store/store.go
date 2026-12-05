@@ -269,10 +269,144 @@ CREATE TABLE telegram_links (
   expires_at INTEGER NOT NULL
 ) WITHOUT ROWID;
 `,
-	// 2: display settings per notification, and defaults per app
+	// 2: display settings, and counters that keep the dashboard fast
 	`
 ALTER TABLE notifications ADD COLUMN appearance TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE apps ADD COLUMN appearance TEXT NOT NULL DEFAULT '{}';
+
+-- The triggers below never use OR IGNORE or ON CONFLICT: inside a trigger
+-- those give way to the conflict handling of the statement that fired it.
+
+-- Notification counts per app, kept by triggers. Counts that depend on the
+-- clock (scheduled, ended) come from small index ranges instead.
+CREATE TABLE app_counts (
+  app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE,
+  total  INTEGER NOT NULL DEFAULT 0,
+  live   INTEGER NOT NULL DEFAULT 0, -- not a draft and not archived
+  draft  INTEGER NOT NULL DEFAULT 0  -- drafts that are not archived
+) WITHOUT ROWID;
+INSERT INTO app_counts(app_id, total, live, draft)
+  SELECT app_id, COUNT(*), SUM(draft = 0 AND archived_at IS NULL), SUM(draft = 1 AND archived_at IS NULL)
+  FROM notifications GROUP BY app_id;
+CREATE INDEX idx_notifications_ended ON notifications(app_id, ends_at) WHERE draft = 0 AND archived_at IS NULL AND ends_at IS NOT NULL;
+
+CREATE TRIGGER notifications_count_insert AFTER INSERT ON notifications BEGIN
+  INSERT INTO app_counts(app_id) SELECT NEW.app_id WHERE NOT EXISTS (SELECT 1 FROM app_counts WHERE app_id = NEW.app_id);
+  UPDATE app_counts SET total = total + 1,
+    live = live + (NEW.draft = 0 AND NEW.archived_at IS NULL),
+    draft = draft + (NEW.draft = 1 AND NEW.archived_at IS NULL)
+  WHERE app_id = NEW.app_id;
+END;
+CREATE TRIGGER notifications_count_delete AFTER DELETE ON notifications BEGIN
+  UPDATE app_counts SET total = total - 1,
+    live = live - (OLD.draft = 0 AND OLD.archived_at IS NULL),
+    draft = draft - (OLD.draft = 1 AND OLD.archived_at IS NULL)
+  WHERE app_id = OLD.app_id;
+END;
+CREATE TRIGGER notifications_count_update AFTER UPDATE OF draft, archived_at ON notifications BEGIN
+  UPDATE app_counts SET
+    live = live - (OLD.draft = 0 AND OLD.archived_at IS NULL) + (NEW.draft = 0 AND NEW.archived_at IS NULL),
+    draft = draft - (OLD.draft = 1 AND OLD.archived_at IS NULL) + (NEW.draft = 1 AND NEW.archived_at IS NULL)
+  WHERE app_id = NEW.app_id;
+END;
+
+-- Interactions per app and UTC day, counted when a user first sees, reads,
+-- clicks or dismisses a notification. They outlive the notifications.
+CREATE TABLE daily_stats (
+  app_id    TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  day       TEXT NOT NULL,
+  seen      INTEGER NOT NULL DEFAULT 0,
+  read      INTEGER NOT NULL DEFAULT 0,
+  clicked   INTEGER NOT NULL DEFAULT 0,
+  dismissed INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (app_id, day)
+) WITHOUT ROWID;
+INSERT INTO daily_stats(app_id, day, seen, read, clicked, dismissed)
+  SELECT app_id, day, SUM(s), SUM(r), SUM(c), SUM(d) FROM (
+    SELECT app_id, strftime('%Y-%m-%d', seen_at / 1000, 'unixepoch') AS day, 1 AS s, 0 AS r, 0 AS c, 0 AS d FROM user_states WHERE seen_at IS NOT NULL
+    UNION ALL SELECT app_id, strftime('%Y-%m-%d', read_at / 1000, 'unixepoch'), 0, 1, 0, 0 FROM user_states WHERE read_at IS NOT NULL
+    UNION ALL SELECT app_id, strftime('%Y-%m-%d', clicked_at / 1000, 'unixepoch'), 0, 0, 1, 0 FROM user_states WHERE clicked_at IS NOT NULL
+    UNION ALL SELECT app_id, strftime('%Y-%m-%d', dismissed_at / 1000, 'unixepoch'), 0, 0, 0, 1 FROM user_states WHERE dismissed_at IS NOT NULL
+  ) GROUP BY app_id, day;
+
+-- Delivery counts per notification and channel, kept by triggers so a
+-- report never counts the log, and kept when old log rows are deleted.
+CREATE TABLE delivery_counts (
+  notification_id TEXT NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+  kind            TEXT NOT NULL,
+  total           INTEGER NOT NULL DEFAULT 0,
+  pending         INTEGER NOT NULL DEFAULT 0,
+  delivered       INTEGER NOT NULL DEFAULT 0,
+  failed          INTEGER NOT NULL DEFAULT 0,
+  opened          INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (notification_id, kind)
+) WITHOUT ROWID;
+INSERT INTO delivery_counts(notification_id, kind, total, pending, delivered, failed, opened)
+  SELECT notification_id, kind, COUNT(*), SUM(status = 'pending'), SUM(status = 'delivered'), SUM(status = 'failed'), SUM(opened_at IS NOT NULL)
+  FROM push_deliveries GROUP BY notification_id, kind;
+CREATE TRIGGER push_deliveries_count_insert AFTER INSERT ON push_deliveries BEGIN
+  INSERT INTO delivery_counts(notification_id, kind) SELECT NEW.notification_id, NEW.kind
+    WHERE NOT EXISTS (SELECT 1 FROM delivery_counts WHERE notification_id = NEW.notification_id AND kind = NEW.kind);
+  UPDATE delivery_counts SET total = total + 1,
+    pending = pending + (NEW.status = 'pending'), delivered = delivered + (NEW.status = 'delivered'),
+    failed = failed + (NEW.status = 'failed'), opened = opened + (NEW.opened_at IS NOT NULL)
+  WHERE notification_id = NEW.notification_id AND kind = NEW.kind;
+END;
+CREATE TRIGGER push_deliveries_count_update AFTER UPDATE OF status, opened_at ON push_deliveries BEGIN
+  UPDATE delivery_counts SET
+    pending = pending - (OLD.status = 'pending') + (NEW.status = 'pending'),
+    delivered = delivered - (OLD.status = 'delivered') + (NEW.status = 'delivered'),
+    failed = failed - (OLD.status = 'failed') + (NEW.status = 'failed'),
+    opened = opened - (OLD.opened_at IS NOT NULL) + (NEW.opened_at IS NOT NULL)
+  WHERE notification_id = NEW.notification_id AND kind = NEW.kind;
+END;
+
+-- When each user last saw something new, for the active-user count.
+CREATE TABLE user_activity (
+  app_id    TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  user_id   TEXT NOT NULL,
+  last_seen INTEGER NOT NULL,
+  PRIMARY KEY (app_id, user_id)
+) WITHOUT ROWID;
+CREATE INDEX idx_user_activity_app ON user_activity(app_id, last_seen);
+CREATE INDEX idx_user_activity_seen ON user_activity(last_seen);
+INSERT INTO user_activity(app_id, user_id, last_seen)
+  SELECT app_id, user_id, MAX(seen_at) FROM user_states WHERE seen_at IS NOT NULL GROUP BY app_id, user_id;
+
+CREATE TRIGGER user_states_count_insert AFTER INSERT ON user_states BEGIN
+  INSERT INTO daily_stats(app_id, day) SELECT NEW.app_id, strftime('%Y-%m-%d', NEW.seen_at / 1000, 'unixepoch') WHERE NEW.seen_at IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM daily_stats WHERE app_id = NEW.app_id AND day = strftime('%Y-%m-%d', NEW.seen_at / 1000, 'unixepoch'));
+  UPDATE daily_stats SET seen = seen + 1 WHERE NEW.seen_at IS NOT NULL AND app_id = NEW.app_id AND day = strftime('%Y-%m-%d', NEW.seen_at / 1000, 'unixepoch');
+  INSERT INTO daily_stats(app_id, day) SELECT NEW.app_id, strftime('%Y-%m-%d', NEW.read_at / 1000, 'unixepoch') WHERE NEW.read_at IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM daily_stats WHERE app_id = NEW.app_id AND day = strftime('%Y-%m-%d', NEW.read_at / 1000, 'unixepoch'));
+  UPDATE daily_stats SET read = read + 1 WHERE NEW.read_at IS NOT NULL AND app_id = NEW.app_id AND day = strftime('%Y-%m-%d', NEW.read_at / 1000, 'unixepoch');
+  INSERT INTO daily_stats(app_id, day) SELECT NEW.app_id, strftime('%Y-%m-%d', NEW.clicked_at / 1000, 'unixepoch') WHERE NEW.clicked_at IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM daily_stats WHERE app_id = NEW.app_id AND day = strftime('%Y-%m-%d', NEW.clicked_at / 1000, 'unixepoch'));
+  UPDATE daily_stats SET clicked = clicked + 1 WHERE NEW.clicked_at IS NOT NULL AND app_id = NEW.app_id AND day = strftime('%Y-%m-%d', NEW.clicked_at / 1000, 'unixepoch');
+  INSERT INTO daily_stats(app_id, day) SELECT NEW.app_id, strftime('%Y-%m-%d', NEW.dismissed_at / 1000, 'unixepoch') WHERE NEW.dismissed_at IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM daily_stats WHERE app_id = NEW.app_id AND day = strftime('%Y-%m-%d', NEW.dismissed_at / 1000, 'unixepoch'));
+  UPDATE daily_stats SET dismissed = dismissed + 1 WHERE NEW.dismissed_at IS NOT NULL AND app_id = NEW.app_id AND day = strftime('%Y-%m-%d', NEW.dismissed_at / 1000, 'unixepoch');
+  INSERT INTO user_activity(app_id, user_id, last_seen) SELECT NEW.app_id, NEW.user_id, NEW.seen_at WHERE NEW.seen_at IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM user_activity WHERE app_id = NEW.app_id AND user_id = NEW.user_id);
+  UPDATE user_activity SET last_seen = NEW.seen_at WHERE NEW.seen_at IS NOT NULL AND app_id = NEW.app_id AND user_id = NEW.user_id AND last_seen < NEW.seen_at;
+END;
+CREATE TRIGGER user_states_count_update AFTER UPDATE OF seen_at, read_at, clicked_at, dismissed_at ON user_states BEGIN
+  INSERT INTO daily_stats(app_id, day) SELECT NEW.app_id, strftime('%Y-%m-%d', NEW.seen_at / 1000, 'unixepoch') WHERE OLD.seen_at IS NULL AND NEW.seen_at IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM daily_stats WHERE app_id = NEW.app_id AND day = strftime('%Y-%m-%d', NEW.seen_at / 1000, 'unixepoch'));
+  UPDATE daily_stats SET seen = seen + 1 WHERE OLD.seen_at IS NULL AND NEW.seen_at IS NOT NULL AND app_id = NEW.app_id AND day = strftime('%Y-%m-%d', NEW.seen_at / 1000, 'unixepoch');
+  INSERT INTO daily_stats(app_id, day) SELECT NEW.app_id, strftime('%Y-%m-%d', NEW.read_at / 1000, 'unixepoch') WHERE OLD.read_at IS NULL AND NEW.read_at IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM daily_stats WHERE app_id = NEW.app_id AND day = strftime('%Y-%m-%d', NEW.read_at / 1000, 'unixepoch'));
+  UPDATE daily_stats SET read = read + 1 WHERE OLD.read_at IS NULL AND NEW.read_at IS NOT NULL AND app_id = NEW.app_id AND day = strftime('%Y-%m-%d', NEW.read_at / 1000, 'unixepoch');
+  INSERT INTO daily_stats(app_id, day) SELECT NEW.app_id, strftime('%Y-%m-%d', NEW.clicked_at / 1000, 'unixepoch') WHERE OLD.clicked_at IS NULL AND NEW.clicked_at IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM daily_stats WHERE app_id = NEW.app_id AND day = strftime('%Y-%m-%d', NEW.clicked_at / 1000, 'unixepoch'));
+  UPDATE daily_stats SET clicked = clicked + 1 WHERE OLD.clicked_at IS NULL AND NEW.clicked_at IS NOT NULL AND app_id = NEW.app_id AND day = strftime('%Y-%m-%d', NEW.clicked_at / 1000, 'unixepoch');
+  INSERT INTO daily_stats(app_id, day) SELECT NEW.app_id, strftime('%Y-%m-%d', NEW.dismissed_at / 1000, 'unixepoch') WHERE OLD.dismissed_at IS NULL AND NEW.dismissed_at IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM daily_stats WHERE app_id = NEW.app_id AND day = strftime('%Y-%m-%d', NEW.dismissed_at / 1000, 'unixepoch'));
+  UPDATE daily_stats SET dismissed = dismissed + 1 WHERE OLD.dismissed_at IS NULL AND NEW.dismissed_at IS NOT NULL AND app_id = NEW.app_id AND day = strftime('%Y-%m-%d', NEW.dismissed_at / 1000, 'unixepoch');
+  INSERT INTO user_activity(app_id, user_id, last_seen) SELECT NEW.app_id, NEW.user_id, NEW.seen_at WHERE OLD.seen_at IS NULL AND NEW.seen_at IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM user_activity WHERE app_id = NEW.app_id AND user_id = NEW.user_id);
+  UPDATE user_activity SET last_seen = NEW.seen_at WHERE OLD.seen_at IS NULL AND NEW.seen_at IS NOT NULL AND app_id = NEW.app_id AND user_id = NEW.user_id AND last_seen < NEW.seen_at;
+END;
 `,
 }
 

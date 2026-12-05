@@ -99,6 +99,7 @@ Live notifications for one user on one device.
     "priority": 0,
     "dismissible": true,
     "inbox": false,
+    "appearance": { "position": "bottom-start", "size": "small", "duration": 10 },
     "createdAt": "2026-12-05T15:00:34.164Z",
     "endsAt": null,
     "state": { "seen": false, "read": false, "clicked": false, "dismissed": false }
@@ -120,6 +121,8 @@ How clients should show each display type:
 | `toast` | `state.seen` is false | Mark `seen` when shown; listed in the inbox if `inbox` is true |
 | `banner` | `state.dismissed` is false | Close button only when `dismissible` |
 | `modal` | not dismissed, and not clicked when dismissible | Non-dismissible modals stay until they end |
+
+`appearance`, when present, says how to show a toast, banner or modal: the notification's own [display settings](#display-settings) over the app's defaults. Fields that are missing are left to the client.
 
 ### `POST /v1/inbox/events`
 
@@ -238,6 +241,7 @@ A **Web Push** message is encrypted JSON (`aes128gcm`, RFC 8291) for the service
 | `priority` | 0–100 | `0` | Higher shows first |
 | `dismissible` | bool | `true` | |
 | `inbox` | bool | `true` for inbox and toast, `false` for banner and modal | Also list the notification in the inbox |
+| `appearance` | object | `{}` | [Display settings](#display-settings) of a toast, banner or modal: `position`, `size`, `duration`, `delay`. Unset fields use the app's defaults |
 | `target` | object | everyone | `{ "users": [], "platforms": [], "locales": [], "tags": [], "minVersion": "", "maxVersion": "" }`. Empty fields don't restrict. Up to 10,000 users |
 | `startsAt` | time | now | Schedule for later |
 | `endsAt` | time or null | null | Must be after `startsAt` |
@@ -248,6 +252,25 @@ A **Web Push** message is encrypted JSON (`aes128gcm`, RFC 8291) for the service
 Read-only fields: `id`, `status` (`draft`, `scheduled`, `active`, `expired` or `archived`), `pushedAt`, `archivedAt`, `createdAt`, `updatedAt` and `stats` (`seen`, `read`, `clicked`, `dismissed`, counted in unique users, and `pushSent`, `pushFailed`, `pushOpened`, counted per device, chat or webhook).
 
 Unknown fields are rejected, so a typo such as `"titel"` returns `400` instead of being ignored.
+
+### Display settings
+
+Toasts, banners and modals can each have their own `appearance`, and an app has defaults per display type (`appearance` on the app, set on its page in the admin panel). A notification's fields win over the app's, and the app's over the page's own SDK options.
+
+| Field | Toast | Banner | Modal |
+|---|---|---|---|
+| `position` | `top-start` `top-center` `top-end` `bottom-start` `bottom-center` `bottom-end` | `top` `bottom` | `center` `top` `bottom` |
+| `size` | `small` `medium` `large` | same | same |
+| `duration` | seconds it stays, 0 until closed (SDK default 6) | seconds before it closes by itself; 0 or unset until closed | same as banner |
+| `delay` | seconds to wait after the page opens | same | same |
+
+`start` and `end` follow the page's direction: start is the right side on Persian and Arabic pages. A banner or modal with a `duration` is shown once, like a toast: once seen, it does not come back on the next page. Closing by time is not a dismissal. Durations and delays go up to 3600 seconds. Inbox notifications have no appearance; one sent with them is dropped.
+
+```json
+{ "display": "toast", "title": "Saved", "appearance": { "position": "bottom-center", "size": "small", "duration": 3 } }
+```
+
+`PATCH` changes only the fields you send: `{ "appearance": { "size": "large" } }` keeps the position. Send `""` or `null` to clear a field.
 
 ### `POST /v1/notifications`
 
@@ -307,7 +330,7 @@ The delivery report: every device, chat and webhook the notification was pushed 
 | `user` | One user's deliveries |
 | `limit`, `cursor` | Up to 200 a page, default 50 |
 
-The per-device rows are kept for `NC_DELIVERY_DAYS` (30 by default). After that the answer has `"pruned": true`, no items, and a summary taken from the notification's stats; `detailsDays` says how long details are kept.
+The counts are kept up to date as deliveries change, so the report costs the same for a push to ten devices or to a million. The per-device rows are kept for `NC_DELIVERY_DAYS` (30 by default). After that the answer has `"pruned": true` and no items, but `summary` and `byKind` stay. For pushes made before 1.4, only a summary taken from the notification's stats remains. `detailsDays` says how long details are kept.
 
 Opens are counted when the browser's service worker or the app reports them (`POST /v1/push/opened`), and when a Telegram or webhook link goes through `/v1/push/open/…`. An opened push also counts as a click of the user.
 
@@ -346,13 +369,13 @@ These endpoints work with the admin token or a session only.
 | `GET` | `/v1/apps` | List, with `counts` of active, scheduled, draft and total notifications |
 | `POST` | `/v1/apps` | `{ "id": "my-shop", "name": "My Shop", "allowedOrigins": [], "requireSignedUsers": true }`. `requireSignedUsers` defaults to `true`. Returns the app with `secretKey`, shown only this once |
 | `GET` | `/v1/apps/{id}` | |
-| `PATCH` | `/v1/apps/{id}` | `{ "name", "allowedOrigins": ["https://shop.example"], "requireSignedUsers": true }` |
+| `PATCH` | `/v1/apps/{id}` | `{ "name", "allowedOrigins": ["https://shop.example"], "requireSignedUsers": true, "appearance": { "toast": { "position": "bottom-end", "duration": 8 } } }`. `appearance` replaces all the defaults; `{}` clears them |
 | `POST` | `/v1/apps/{id}/rotate-secret` | New secret key (returned once); the old one stops working |
 | `POST` | `/v1/apps/{id}/rotate-public-key` | New public key; clients need updating |
 | `POST` | `/v1/apps/{id}/rotate-signing-secret` | New signing secret; hashes made with the old one stop working |
 | `DELETE` | `/v1/apps/{id}` | Deletes the app, its notifications, stats, keys and push subscriptions |
 
-App IDs are 1–40 lowercase letters, digits and dashes. An app also has `signingSecret` (`us_…`), `requireSignedUsers`, and `fcm` (`configured`, `projectId`, `clientEmail`; the private key is never returned).
+App IDs are 1–40 lowercase letters, digits and dashes. An app also has `signingSecret` (`us_…`), `requireSignedUsers`, `appearance` (default [display settings](#display-settings) by display type: `toast`, `banner`, `modal`), and `fcm` (`configured`, `projectId`, `clientEmail`; the private key is never returned).
 
 ### API keys
 
@@ -395,7 +418,7 @@ JSON requests carry `X-NotifyCenter-Event`, `X-NotifyCenter-Delivery`, `X-Notify
 
 ## Overview
 
-`GET /v1/overview?app=&days=14` returns notification counts by status, the number of distinct users who saw something, and per-day `seen`, `read`, `clicked` and `dismissed` counts.
+`GET /v1/overview?app=&days=14` returns notification counts by status, the number of users who saw something new in the period (added up per app over all apps), and per-day `seen`, `read`, `clicked` and `dismissed` counts (UTC days, up to 90). The numbers come from counters kept as things happen, so the dashboard is as fast with a million notifications as with ten, and the daily counts stay after old notifications are deleted.
 
 ## Admin session
 
