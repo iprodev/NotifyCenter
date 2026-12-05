@@ -22,7 +22,9 @@ Stream<SseEvent> parseSse(Stream<List<int>> bytes, {void Function(Duration)? onR
   var event = 'message';
   final data = StringBuffer();
   var hasData = false;
-  await for (final line in bytes.transform(utf8.decoder).transform(const LineSplitter())) {
+  // bind() instead of transform(): it also accepts subtypes such as
+  // Stream<Uint8List>, which transform() rejects at runtime.
+  await for (final line in const LineSplitter().bind(utf8.decoder.bind(bytes))) {
     if (line.isEmpty) {
       if (hasData || event != 'message') {
         yield SseEvent(event, data.toString());
