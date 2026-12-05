@@ -399,7 +399,8 @@ func SafeLinkURL(u string) bool {
 		return false
 	}
 	if strings.HasPrefix(u, "/") || strings.HasPrefix(u, "#") || strings.HasPrefix(u, "?") {
-		return true
+		// "//host" and "/\host" look relative but browsers open another site.
+		return !strings.HasPrefix(u, "//") && !strings.Contains(u, "\\")
 	}
 	parsed, err := url.Parse(u)
 	if err != nil || parsed.Scheme == "" {

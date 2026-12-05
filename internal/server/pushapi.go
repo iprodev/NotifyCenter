@@ -74,6 +74,9 @@ func (s *Server) handlePushSubscribe(w http.ResponseWriter, r *http.Request) {
 		writeUserHashError(w)
 		return
 	}
+	if !s.allowDevice(w, r) {
+		return
+	}
 	sub := store.Subscription{
 		App: app.ID, User: c.User, Platform: c.Platform, Locale: c.Locale, Version: c.Version,
 		Tags: c.Tags, Label: trimTo(req.Label, 80),
@@ -95,7 +98,7 @@ func (s *Server) handlePushSubscribe(w http.ResponseWriter, r *http.Request) {
 		}
 	case store.KindFCM:
 		token := strings.TrimSpace(req.Token)
-		if token == "" || len(token) > 4096 || strings.ContainsAny(token, " \n\t") {
+		if !validFCMToken(token) {
 			writeError(w, http.StatusBadRequest, "invalid_token", "Send the FCM registration token as token.")
 			return
 		}
@@ -113,6 +116,31 @@ func (s *Server) handlePushSubscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"id": saved.ID, "type": saved.Kind, "fcmConfigured": app.FCM.Configured})
+}
+
+// allowDevice limits how fast one address can register devices or ask for
+// Telegram links, on top of the general client limit.
+func (s *Server) allowDevice(w http.ResponseWriter, r *http.Request) bool {
+	if ok, wait := s.deviceLimit.allow(limitKey(s.px.clientIP(r))); !ok {
+		retryAfter(w, wait)
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many devices registered from this address. Try again later.")
+		return false
+	}
+	return true
+}
+
+// validFCMToken accepts what Firebase hands out: letters, digits and
+// -_:. only, with a sane length.
+func validFCMToken(t string) bool {
+	if len(t) < 16 || len(t) > 4096 {
+		return false
+	}
+	for _, c := range t {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == ':' || c == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 // handlePushUnsubscribe removes a browser or app install. Knowing the
@@ -175,6 +203,9 @@ func (s *Server) handleTelegramLink(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := userAccess(app, c.User, req.UserHash); err != nil {
 		writeUserHashError(w)
+		return
+	}
+	if !s.allowDevice(w, r) {
 		return
 	}
 	bot, _, _ := s.telegramState()

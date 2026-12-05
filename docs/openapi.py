@@ -64,7 +64,7 @@ schemas = {
     "secretKey": S(description="Only when created or rotated"),
  }, extra=True),
  "AppFCM": obj({"configured": B, "projectId": S(), "clientEmail": S()}),
- "AppInput": obj({"id": S(pattern="^[a-z0-9][a-z0-9-]{0,39}$"), "name": S(), "allowedOrigins": arr(S()), "requireSignedUsers": B}),
+ "AppInput": obj({"id": S(pattern="^[a-z0-9][a-z0-9-]{0,39}$"), "name": S(), "allowedOrigins": arr(S()), "requireSignedUsers": {"type": "boolean", "default": True, "description": "Clients must send userHash with user IDs. On by default for new apps."}}),
  "APIKey": obj({"id": S(), "app": S(), "name": S(), "hint": S(), "scopes": arr(S(enum=["publish", "manage"])),
                 "createdAt": T, "expiresAt": TN, "lastUsedAt": TN, "revokedAt": TN}),
  "KeyInput": obj({"name": S(maxLength=80), "scopes": arr(S(enum=["publish", "manage"])), "expiresInDays": I(minimum=0, maximum=3650)}, ["name", "scopes"]),
@@ -233,7 +233,7 @@ paths = {
 
 doc = {
  "openapi": "3.1.0",
- "info": {"title": "NotifyCenter API", "version": "1.3.0",
+ "info": {"title": "NotifyCenter API", "version": "1.3.1",
           "description": "Self-hosted in-app and push notifications. See /docs for the full reference and /llms.txt for a short guide.",
           "license": {"name": "MIT", "identifier": "MIT"}},
  "servers": [{"url": "/"}],

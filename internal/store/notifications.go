@@ -580,8 +580,11 @@ func (s *Store) PurgeData(ctx context.Context, r Retention) (PurgeResult, error)
 		}
 	}
 	if !r.Personal.IsZero() {
+		// A personal notification that is still running (its end is ahead)
+		// stays, however old its start.
 		n, err := s.deleteInBatches(ctx, `DELETE FROM notifications WHERE rowid IN (
-  SELECT rowid FROM notifications WHERE user_count > 0 AND starts_at < ?1 LIMIT ?2)`, ms(r.Personal))
+  SELECT rowid FROM notifications WHERE user_count > 0 AND starts_at < ?1 AND (ends_at IS NULL OR ends_at < ?2) LIMIT ?3)`,
+			ms(r.Personal), ms(s.Now()))
 		out.Notifications += n
 		if err != nil {
 			return out, err

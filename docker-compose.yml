@@ -8,7 +8,9 @@ services:
       # Admin panel password. Remove it to get a random one in the logs
       # (docker compose logs notifycenter) that you can change in the panel.
       NC_ADMIN_PASSWORD: change-me-to-something-long
-      # Uncomment when a reverse proxy or Cloudflare Tunnel sits in front.
+      # Uncomment when a reverse proxy or Cloudflare Tunnel sits in front
+      # (on this machine or in Docker). Use "cloudflare" when Cloudflare
+      # connects directly.
       # NC_TRUST_PROXY: "true"
     volumes:
       - notifycenter-data:/data

@@ -95,7 +95,15 @@ func (s *Server) runTelegram(ctx context.Context, token string) {
 		"start": "اتصال این چت", "list": "این چت چه دریافت می‌کند", "stop": "توقف اعلان‌ها", "id": "نمایش شناسه‌ی چت",
 	}, "fa")
 
+	// The offset is kept in the database: Telegram only forgets updates
+	// once a later getUpdates asks past them, so without it a restart would
+	// handle the last batch again (a used /start link would then say it
+	// has expired).
+	offsetKey := "telegram_offset:" + username
 	var offset int64
+	if v, _ := s.store.GetMeta(ctx, offsetKey); v != "" {
+		offset, _ = strconv.ParseInt(v, 10, 64)
+	}
 	for {
 		updates, err := bot.GetUpdates(ctx, offset, telegramPollTimeout)
 		if err != nil {
@@ -113,6 +121,11 @@ func (s *Server) runTelegram(ctx context.Context, token string) {
 		for _, u := range updates {
 			offset = u.UpdateID + 1
 			s.handleTelegramUpdate(ctx, bot, u)
+		}
+		if len(updates) > 0 {
+			if err := s.store.SetMeta(ctx, offsetKey, strconv.FormatInt(offset, 10)); err != nil && ctx.Err() == nil {
+				s.log.Warn("save telegram offset", "error", err)
+			}
 		}
 	}
 }

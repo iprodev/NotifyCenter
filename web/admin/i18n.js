@@ -86,6 +86,8 @@ const en = {
   push: 'Push', pushStat: '{sent} sent · {failed} failed', pushWaiting: 'Waiting to be sent', pushOff: 'Not pushed',
   // signed users
   userSigning: 'Signed users', requireSigned: 'Require signed user IDs',
+  requireSignedNew: 'Recommended. Your server signs each user ID (see Signed users on the app page). Turn it off only for a quick test.',
+  unsignedWarning: 'Off: anyone who has the public key can read any user’s inbox, mark their notifications as read and register a device under their ID to receive their push messages. Turn this on once your site or app sends userHash.',
   signingHint: 'Clients then send userHash = HMAC-SHA256(signing secret, user ID) next to the user ID, so nobody can read another user’s inbox with the public key. IDs that start with anon- need no hash and only see notifications meant for everyone.',
   signingSecret: 'Signing secret', signingSecretHint: 'Keep it on your server, like the secret key.',
   rotateSigning: 'Create a new signing secret',
@@ -216,6 +218,8 @@ const fa = {
   publishedToApps: 'در {n} اپ منتشر شد',
   push: 'پوش', pushStat: '{sent} ارسال‌شده · {failed} ناموفق', pushWaiting: 'در صف ارسال', pushOff: 'پوش نشده',
   userSigning: 'کاربران امضاشده', requireSigned: 'الزام شناسه‌ی کاربر امضاشده',
+  requireSignedNew: 'پیشنهاد می‌شود. سرور شما هر شناسه‌ی کاربر را امضا می‌کند (بخش «کاربران امضاشده» در صفحه‌ی اپ). فقط برای یک آزمایش سریع خاموشش کنید.',
+  unsignedWarning: 'خاموش است: هر کسی که کلید عمومی را دارد می‌تواند صندوق اعلان هر کاربری را بخواند، اعلان‌هایش را خوانده علامت بزند و با شناسه‌ی او دستگاه ثبت کند تا پوش‌هایش را بگیرد. وقتی سایت یا اپ شما userHash را فرستاد، این گزینه را روشن کنید.',
   signingHint: 'کلاینت‌ها کنار شناسه‌ی کاربر، userHash = HMAC-SHA256(رمز امضا، شناسه‌ی کاربر) را هم می‌فرستند تا کسی با کلید عمومی نتواند صندوق کاربر دیگری را بخواند. شناسه‌هایی که با anon- شروع می‌شوند هش نمی‌خواهند و فقط اعلان‌های عمومی را می‌بینند.',
   signingSecret: 'رمز امضا', signingSecretHint: 'مثل کلید مخفی، فقط روی سرور خودتان نگه دارید.',
   rotateSigning: 'ساخت رمز امضای جدید',

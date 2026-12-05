@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.3.1 — 2026-12-05
+
+Security fixes from a review of the whole code base, and two bugs.
+
+### Security
+- **Client IPs behind a proxy can no longer be faked.** `NC_TRUST_PROXY` now names the proxies whose headers are believed: `true` for a proxy on the same machine or a private network (nginx, Caddy, cloudflared, Docker), `cloudflare` for Cloudflare's servers, or IPs and CIDRs. `X-Forwarded-For` is read from the right, and `X-Forwarded-Proto` only counts when it comes from such a proxy. Before, any client could send its own `X-Forwarded-For` or `CF-Connecting-IP` and slip past rate limits and the sign-in lockout. `NC_PROXY_HEADER` picks `X-Real-IP` or `CF-Connecting-IP` instead when needed.
+- Rate limits and the sign-in lockout count IPv6 clients per /64, not per address.
+- **New apps require signed user IDs.** Without them, anyone with the public key could read any user's inbox and register devices under their ID. Apps can still turn it off; the panel then shows a warning.
+- A user keeps at most 10 devices of each kind; a new one replaces the oldest. Device registrations and Telegram links are limited to 20 a minute per address, and FCM tokens must look like FCM tokens.
+- The database (with every app secret, Firebase key and the bot token) is created readable by its owner only, and an existing one is fixed at start. The systemd service runs with `UMask=0077`.
+- The `--admin-token` flag is gone, because flags show in the process list. Use `NC_ADMIN_TOKEN`, or the new `NC_ADMIN_TOKEN_FILE` for Docker secrets.
+- The public address for open links is learned only from a sign-in over public HTTPS, never from `localhost` or a private address.
+- Links like `//other.site` and `/\other.site` are no longer accepted as relative links.
+- Outgoing requests cannot reach link-local addresses such as the cloud metadata service.
+- `llms.txt` built from the request's Host is not cached by shared caches. The SDK demo page has its own Content Security Policy and cannot be framed.
+
+### Fixes
+- Retention no longer deletes a personal notification whose end is still ahead.
+- The Telegram bot remembers where it stopped reading. After a restart it no longer handles the last messages again (a used `/start` link answered "expired").
+- `NC_PUBLIC_URL` with a trailing slash works.
+- An app's page in the admin panel no longer scrolls sideways on phones.
+
 ## 1.3.0 — 2026-12-05
 
 Faster with large amounts of data, and retention for data that used to grow forever. Databases from 1.0–1.2 are not opened: start with an empty data directory.

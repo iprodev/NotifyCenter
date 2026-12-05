@@ -52,7 +52,9 @@ func (s *Store) CreateApp(ctx context.Context, in model.AppInput) (model.App, st
 	now := ms(s.Now())
 	secret := newSecretKey()
 	origins, _ := json.Marshal(in.AllowedOrigins)
-	requireSig := in.RequireSignedUsers != nil && *in.RequireSignedUsers
+	// New apps require signed user IDs unless asked otherwise: without
+	// them anyone with the public key can read any user's inbox.
+	requireSig := in.RequireSignedUsers == nil || *in.RequireSignedUsers
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO apps(id, name, public_key, secret_hash, secret_hint, allowed_origins, signing_secret, require_signature, created_at, updated_at)
 		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

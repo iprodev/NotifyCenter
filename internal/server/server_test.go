@@ -125,7 +125,7 @@ func (e *env) app(id string, origins ...string) testApp {
 	if origins == nil {
 		origins = []string{}
 	}
-	r := e.admin("POST", "/v1/apps", map[string]any{"id": id, "name": strings.ToUpper(id), "allowedOrigins": origins})
+	r := e.admin("POST", "/v1/apps", map[string]any{"id": id, "name": strings.ToUpper(id), "allowedOrigins": origins, "requireSignedUsers": false})
 	if r.code != http.StatusCreated {
 		e.t.Fatalf("create app: %d %s", r.code, r.body)
 	}

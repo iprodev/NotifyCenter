@@ -1175,6 +1175,7 @@ async function createAppDialog() {
   const name = h('input', { class: 'input', required: true, maxlength: 80, dir: 'auto', autocomplete: 'off' });
   const id = h('input', { class: 'input mono', required: true, dir: 'ltr', autocapitalize: 'off', spellcheck: 'false', autocomplete: 'off' });
   const errEl = h('div', { class: 'err-text', hidden: true });
+  let signed = true;
   let touched = false;
   const slug = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
   name.addEventListener('input', () => { if (!touched) id.value = slug(name.value); });
@@ -1184,11 +1185,13 @@ async function createAppDialog() {
     body: h('div', null,
       h('div', { class: 'field' }, h('label', { class: 'label', text: t('appNameLabel') }), name),
       h('div', { class: 'field' }, h('label', { class: 'label', text: t('appId') }), id, h('div', { class: 'hint', text: t('appIdHint') })),
+      h('div', { class: 'field' }, sw(t('requireSigned'), true, (v) => { signed = v; }),
+        h('div', { class: 'hint', text: t('requireSignedNew') })),
       errEl),
     actions: [{ label: t('cancel') }, { label: t('create'), cls: 'primary', submit: true }],
     onSubmit: async (c) => {
       try {
-        const app = await api('POST', '/v1/apps', { id: id.value.trim(), name: name.value.trim() || id.value.trim(), allowedOrigins: [] });
+        const app = await api('POST', '/v1/apps', { id: id.value.trim(), name: name.value.trim() || id.value.trim(), allowedOrigins: [], requireSignedUsers: signed });
         c(app);
       } catch (ex) {
         errEl.textContent = ex.fields && ex.fields.length ? ex.fields.map((f) => f.message).join(' ') : ex.message;
@@ -1309,6 +1312,7 @@ function signingCard(app, onChange) {
         try { onChange(await api('PATCH', appPath, { requireSignedUsers: v })); snack(t('updated')); } catch (err) { el.checked = !v; showError(err); }
         el.disabled = false;
       }),
+      app.requireSignedUsers ? null : h('div', { class: 'warnbox', role: 'alert' }, icon('shield', 16), h('span', { text: t('unsignedWarning') })),
       h('div', { class: 'hint', style: 'margin:4px 0 14px', text: t('signingHint') }),
       h('div', { class: 'field' }, h('span', { class: 'label', text: t('signingSecret') }),
         h('div', { class: 'keybox' }, h('code', { text: app.signingSecret }), copyBtn(app.signingSecret),
