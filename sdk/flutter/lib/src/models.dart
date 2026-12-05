@@ -340,7 +340,7 @@ class TelegramLink {
         expiresAt: DateTime.tryParse(json['expiresAt'] as String? ?? '') ?? DateTime.now().add(const Duration(minutes: 15)),
       );
 
-  /// https://t.me/<bot>?start=<code>. Open it with url_launcher.
+  /// `https://t.me/<bot>?start=<code>`. Open it with url_launcher.
   final Uri url;
   final String bot;
   final DateTime expiresAt;
