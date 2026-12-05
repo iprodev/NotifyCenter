@@ -398,6 +398,9 @@ func (s *Server) handleOwnerTelegram(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "telegram_not_configured", "Connect a Telegram bot in Settings first.")
 		return
 	}
+	if err := s.push.tgLimit.Wait(r.Context(), chat); err != nil {
+		return
+	}
 	o := s.telegram(token, false).SendMessage(r.Context(), chat,
 		push.TelegramText("success", "NotifyCenter", "This chat now receives the push notifications of "+app.Name+".", ""), nil)
 	if o.Result != push.Delivered {

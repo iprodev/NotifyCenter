@@ -239,6 +239,7 @@ func (s *Server) Run(ctx context.Context) {
 	s.push.tgMu.Unlock()
 	s.restartTelegram(ctx)
 	go s.runPush(ctx)
+	go s.runTelegramQueue(ctx)
 
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()

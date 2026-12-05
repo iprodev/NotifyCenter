@@ -469,3 +469,50 @@ func TestWebhooks(t *testing.T) {
 		t.Fatal("validate")
 	}
 }
+
+func TestTelegramLimiter(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	l := NewTelegramLimiter(func() time.Time { return now })
+	l.Rate, l.Burst = 2, 2
+	if n, _ := l.Budget(); n != 2 {
+		t.Fatalf("budget: %d", n)
+	}
+	if !l.Reserve("1").IsZero() {
+		t.Fatal("first message waits")
+	}
+	if at := l.Reserve("1"); !at.Equal(now.Add(time.Second)) {
+		t.Fatalf("same private chat: %v", at)
+	}
+	if !l.Reserve("-1002").IsZero() {
+		t.Fatal("other chat waits")
+	}
+	if at := l.Reserve("3"); !at.Equal(now.Add(500 * time.Millisecond)) {
+		t.Fatalf("no tokens left: %v", at)
+	}
+	if n, wait := l.Budget(); n != 0 || wait != 500*time.Millisecond {
+		t.Fatalf("budget: %d %v", n, wait)
+	}
+	now = now.Add(500 * time.Millisecond)
+	if !l.Reserve("3").IsZero() {
+		t.Fatal("token refilled")
+	}
+	now = now.Add(2 * time.Second)
+	if at := l.Reserve("-1002"); !at.Equal(now.Add(500 * time.Millisecond)) {
+		t.Fatalf("group gap: %v", at)
+	}
+	l.Pause(5 * time.Second)
+	if at := l.Reserve("9"); !at.Equal(now.Add(5 * time.Second)) {
+		t.Fatalf("paused: %v", at)
+	}
+	if n, wait := l.Budget(); n != 0 || wait != 5*time.Second {
+		t.Fatalf("budget while paused: %d %v", n, wait)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if l.Wait(ctx, "9") == nil {
+		t.Fatal("wait ignores the context")
+	}
+	if !IsGroupChat("-100123") || !IsGroupChat("@news") || IsGroupChat("12345") {
+		t.Fatal("group chats")
+	}
+}

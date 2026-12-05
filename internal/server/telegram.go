@@ -177,6 +177,9 @@ func (s *Server) handleTelegramUpdate(ctx context.Context, bot *push.Telegram, u
 	}
 	t := tgTexts[lang]
 	reply := func(text string) {
+		if s.push.tgLimit.Wait(ctx, chat) != nil {
+			return
+		}
 		if o := bot.SendMessage(ctx, chat, text, nil); o.Result != push.Delivered {
 			s.warnOnce("telegram-reply", "telegram reply", "chat", chat, "error", o.String())
 		}
