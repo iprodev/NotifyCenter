@@ -215,6 +215,12 @@ func (s *Server) handleCreateNotification(w http.ResponseWriter, r *http.Request
 		}
 		in.App = p.app
 	}
+	s.createNotification(w, r, in)
+}
+
+// createNotification validates and stores a new notification and answers
+// the request.
+func (s *Server) createNotification(w http.ResponseWriter, r *http.Request, in model.NotificationInput) {
 	if err := in.Normalize(s.store.Now()); writeValidation(w, err) {
 		return
 	}

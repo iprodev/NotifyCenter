@@ -15,6 +15,14 @@ const (
 	KindWebPush  = "webpush"
 	KindFCM      = "fcm"
 	KindTelegram = "telegram"
+	KindWebhook  = "webhook"
+)
+
+// Delivery statuses.
+const (
+	DeliveryPending   = "pending"
+	DeliveryDelivered = "delivered"
+	DeliveryFailed    = "failed"
 )
 
 // Subscription is one device, browser or chat that receives push messages.
@@ -22,8 +30,8 @@ type Subscription struct {
 	ID            string     `json:"id"`
 	App           string     `json:"app"`
 	Kind          string     `json:"kind"`
-	Address       string     `json:"-"` // endpoint, FCM token or chat ID
-	Keys          string     `json:"-"` // Web Push keys as JSON
+	Address       string     `json:"-"` // endpoint, FCM token, chat ID or webhook URL
+	Keys          string     `json:"-"` // Web Push keys or webhook settings as JSON
 	User          string     `json:"user"`
 	Owner         bool       `json:"owner"`
 	Platform      string     `json:"platform"`
@@ -36,26 +44,29 @@ type Subscription struct {
 	LastSuccessAt *time.Time `json:"lastSuccessAt"`
 	Failures      int        `json:"failures"`
 	LastError     string     `json:"lastError"`
+	// AllNotifications makes a webhook also get notifications that are not
+	// sent as push.
+	AllNotifications bool `json:"allNotifications,omitempty"`
 }
 
 const subCols = `id, app_id, kind, address, keys, user_id, owner, platform, locale, version, tags, label,
-  created_at, updated_at, last_success_at, failures, last_error`
+  created_at, updated_at, last_success_at, failures, last_error, all_notifications`
 
 func scanSub(row interface{ Scan(...any) error }) (Subscription, error) {
 	var s Subscription
-	var owner int
+	var owner, all int
 	var tags string
 	var created, updated int64
 	var success sql.NullInt64
 	err := row.Scan(&s.ID, &s.App, &s.Kind, &s.Address, &s.Keys, &s.User, &owner, &s.Platform, &s.Locale,
-		&s.Version, &tags, &s.Label, &created, &updated, &success, &s.Failures, &s.LastError)
+		&s.Version, &tags, &s.Label, &created, &updated, &success, &s.Failures, &s.LastError, &all)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, ErrNotFound
 	}
 	if err != nil {
 		return s, err
 	}
-	s.Owner = owner == 1
+	s.Owner, s.AllNotifications = owner == 1, all == 1
 	s.CreatedAt, s.UpdatedAt, s.LastSuccessAt = fromMS(created), fromMS(updated), fromNullMS(success)
 	if json.Unmarshal([]byte(tags), &s.Tags) != nil || s.Tags == nil {
 		s.Tags = []string{}
@@ -85,14 +96,14 @@ func (s *Store) UpsertSubscription(ctx context.Context, sub Subscription) (Subsc
 		sub.Tags = []string{}
 	}
 	_, err := s.db.ExecContext(ctx, `
-INSERT INTO push_subscriptions(id, app_id, kind, address, keys, user_id, owner, platform, locale, version, tags, label, created_at, updated_at)
-VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO push_subscriptions(id, app_id, kind, address, keys, user_id, owner, platform, locale, version, tags, label, created_at, updated_at, all_notifications)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(app_id, kind, address) DO UPDATE SET
   keys = excluded.keys, user_id = excluded.user_id, owner = excluded.owner, platform = excluded.platform,
   locale = excluded.locale, version = excluded.version, tags = excluded.tags, label = excluded.label,
-  updated_at = excluded.updated_at, failures = 0, last_error = ''`,
+  updated_at = excluded.updated_at, failures = 0, last_error = '', all_notifications = excluded.all_notifications`,
 		"sub_"+ids.New(), sub.App, sub.Kind, sub.Address, sub.Keys, sub.User, boolInt(sub.Owner), sub.Platform,
-		sub.Locale, sub.Version, mustJSON(sub.Tags), sub.Label, now, now)
+		sub.Locale, sub.Version, mustJSON(sub.Tags), sub.Label, now, now, boolInt(sub.AllNotifications))
 	if err != nil {
 		return Subscription{}, err
 	}
@@ -105,7 +116,8 @@ func (s *Store) GetSubscription(ctx context.Context, id string) (Subscription, e
 	return scanSub(s.db.QueryRowContext(ctx, `SELECT `+subCols+` FROM push_subscriptions WHERE id = ?`, id))
 }
 
-// DeleteSubscription removes a subscription and its pending deliveries.
+// DeleteSubscription removes a subscription. Its pending deliveries end
+// as failed when their turn comes.
 func (s *Store) DeleteSubscription(ctx context.Context, id string) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE id = ?`, id)
 	if err != nil {
@@ -166,11 +178,31 @@ func (s *Store) AppSubscriptions(ctx context.Context, app string) ([]Subscriptio
 	return scanSubs(rows)
 }
 
+// UserSubscriptions lists the devices and chats of one user of an app.
+func (s *Store) UserSubscriptions(ctx context.Context, app, user string) ([]Subscription, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+subCols+` FROM push_subscriptions WHERE app_id = ? AND user_id = ? AND owner = 0 ORDER BY created_at DESC`, app, user)
+	if err != nil {
+		return nil, err
+	}
+	return scanSubs(rows)
+}
+
+// DeleteUserSubscriptions removes every device and chat of one user, for
+// example when the account is deleted.
+func (s *Store) DeleteUserSubscriptions(ctx context.Context, app, user string) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE app_id = ? AND user_id = ? AND owner = 0`, app, user)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // PushCounts counts the subscriptions of an app by kind.
 type PushCounts struct {
 	WebPush  int `json:"webpush"`
 	FCM      int `json:"fcm"`
 	Telegram int `json:"telegram"`
+	Webhook  int `json:"webhook"`
 	Owner    int `json:"owner"`
 	Users    int `json:"users"`
 	Pending  int `json:"pending"`
@@ -182,25 +214,29 @@ func (s *Store) PushCounts(ctx context.Context, app string) (PushCounts, error) 
 	err := s.db.QueryRowContext(ctx, `
 SELECT
   COALESCE(SUM(kind = 'webpush'), 0), COALESCE(SUM(kind = 'fcm'), 0), COALESCE(SUM(kind = 'telegram'), 0),
-  COALESCE(SUM(owner), 0), COUNT(DISTINCT CASE WHEN owner = 0 THEN user_id END)
-FROM push_subscriptions WHERE app_id = ?`, app).Scan(&c.WebPush, &c.FCM, &c.Telegram, &c.Owner, &c.Users)
+  COALESCE(SUM(kind = 'webhook'), 0), COALESCE(SUM(owner), 0), COUNT(DISTINCT CASE WHEN owner = 0 THEN user_id END)
+FROM push_subscriptions WHERE app_id = ?`, app).Scan(&c.WebPush, &c.FCM, &c.Telegram, &c.Webhook, &c.Owner, &c.Users)
 	if err != nil {
 		return c, err
 	}
-	err = s.db.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM push_jobs j JOIN push_subscriptions p ON p.id = j.subscription_id WHERE p.app_id = ?`, app).Scan(&c.Pending)
+	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM push_deliveries WHERE app_id = ? AND status = 'pending'`, app).Scan(&c.Pending)
 	return c, err
 }
 
-// PendingPush lists notifications that should be pushed now but were not
-// queued yet.
+// PendingPush lists notifications that should be sent out now but were
+// not queued yet: ones marked for push, and in apps with webhooks that take
+// every notification, the others too. A webhook only gets notifications
+// that start after it was added.
 func (s *Store) PendingPush(ctx context.Context, limit int) ([]string, error) {
 	now := ms(s.Now())
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id FROM notifications
-WHERE push = 1 AND pushed_at IS NULL AND draft = 0 AND archived_at IS NULL
-  AND starts_at <= ?1 AND (ends_at IS NULL OR ends_at > ?1)
-ORDER BY starts_at LIMIT ?2`, now, limit)
+SELECT n.id FROM notifications n
+WHERE n.pushed_at IS NULL AND n.draft = 0 AND n.archived_at IS NULL
+  AND n.starts_at <= ?1 AND (n.ends_at IS NULL OR n.ends_at > ?1)
+  AND (n.push = 1 OR EXISTS (
+    SELECT 1 FROM push_subscriptions w
+    WHERE w.app_id = n.app_id AND w.kind = 'webhook' AND w.all_notifications = 1 AND w.created_at <= n.starts_at))
+ORDER BY n.starts_at LIMIT ?2`, now, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -217,8 +253,8 @@ ORDER BY starts_at LIMIT ?2`, now, limit)
 }
 
 // EnqueuePush queues a notification for the given subscriptions and marks
-// it as pushed, so it is never queued twice.
-func (s *Store) EnqueuePush(ctx context.Context, notificationID string, subIDs []string) error {
+// it as sent out, so it is never queued twice.
+func (s *Store) EnqueuePush(ctx context.Context, notificationID string, subs []Subscription) error {
 	now := ms(s.Now())
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -232,13 +268,15 @@ func (s *Store) EnqueuePush(ctx context.Context, notificationID string, subIDs [
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil // already queued by someone else
 	}
-	stmt, err := tx.PrepareContext(ctx, `INSERT OR IGNORE INTO push_jobs(notification_id, subscription_id, next_at, created_at) VALUES(?, ?, ?, ?)`)
+	stmt, err := tx.PrepareContext(ctx, `
+INSERT OR IGNORE INTO push_deliveries(notification_id, app_id, subscription_id, kind, user_id, owner, label, platform, next_at, created_at)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
-	for _, id := range subIDs {
-		if _, err := stmt.ExecContext(ctx, notificationID, id, now, now); err != nil {
+	for _, sub := range subs {
+		if _, err := stmt.ExecContext(ctx, notificationID, sub.App, sub.ID, sub.Kind, sub.User, boolInt(sub.Owner), sub.Label, sub.Platform, now, now); err != nil {
 			return err
 		}
 	}
@@ -255,8 +293,9 @@ type PushJob struct {
 
 // DueJobs returns deliveries whose time has come.
 func (s *Store) DueJobs(ctx context.Context, limit int) ([]PushJob, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, notification_id, subscription_id, attempts FROM push_jobs WHERE next_at <= ? ORDER BY next_at, id LIMIT ?`,
-		ms(s.Now()), limit)
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, notification_id, subscription_id, attempts FROM push_deliveries
+WHERE status = 'pending' AND next_at <= ? ORDER BY next_at, id LIMIT ?`, ms(s.Now()), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -272,10 +311,42 @@ func (s *Store) DueJobs(ctx context.Context, limit int) ([]PushJob, error) {
 	return out, rows.Err()
 }
 
-// DropJob removes a delivery without counting it.
-func (s *Store) DropJob(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM push_jobs WHERE id = ?`, id)
+func clip(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+// finish ends a delivery as failed and counts it on the notification.
+func finishFailed(ctx context.Context, tx *sql.Tx, job PushJob, errText string, attempt bool) error {
+	inc := 0
+	if attempt {
+		inc = 1
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE push_deliveries SET status = 'failed', next_at = NULL, attempts = attempts + ?, error = ? WHERE id = ? AND status = 'pending'`,
+		inc, clip(errText, 500), job.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE notifications SET push_failed = push_failed + 1 WHERE id = ?`, job.NotificationID)
 	return err
+}
+
+// DropJob ends a delivery whose subscription no longer exists.
+func (s *Store) DropJob(ctx context.Context, job PushJob, reason string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := finishFailed(ctx, tx, job, reason, false); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // JobDelivered records a successful delivery.
@@ -286,11 +357,17 @@ func (s *Store) JobDelivered(ctx context.Context, job PushJob) error {
 		return err
 	}
 	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE push_deliveries SET status = 'delivered', next_at = NULL, attempts = attempts + 1, delivered_at = ?, error = '' WHERE id = ? AND status = 'pending'`, now, job.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil
+	}
 	for _, q := range []struct {
 		sql  string
 		args []any
 	}{
-		{`DELETE FROM push_jobs WHERE id = ?`, []any{job.ID}},
 		{`UPDATE push_subscriptions SET last_success_at = ?, failures = 0, last_error = '' WHERE id = ?`, []any{now, job.SubscriptionID}},
 		{`UPDATE notifications SET push_sent = push_sent + 1 WHERE id = ?`, []any{job.NotificationID}},
 	} {
@@ -309,20 +386,14 @@ func (s *Store) JobFailed(ctx context.Context, job PushJob, errText string, coun
 		return 0, err
 	}
 	defer tx.Rollback()
+	if err := finishFailed(ctx, tx, job, errText, true); err != nil {
+		return 0, err
+	}
 	inc := 0
 	if count {
 		inc = 1
 	}
-	if len(errText) > 500 {
-		errText = errText[:500]
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM push_jobs WHERE id = ?`, job.ID); err != nil {
-		return 0, err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE push_subscriptions SET failures = failures + ?, last_error = ? WHERE id = ?`, inc, errText, job.SubscriptionID); err != nil {
-		return 0, err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE notifications SET push_failed = push_failed + 1 WHERE id = ?`, job.NotificationID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE push_subscriptions SET failures = failures + ?, last_error = ? WHERE id = ?`, inc, clip(errText, 500), job.SubscriptionID); err != nil {
 		return 0, err
 	}
 	var failures int
@@ -334,13 +405,17 @@ func (s *Store) JobFailed(ctx context.Context, job PushJob, errText string, coun
 }
 
 // JobGone records that the subscription no longer exists and deletes it.
-func (s *Store) JobGone(ctx context.Context, job PushJob) error {
+// Its other pending deliveries end as failed too.
+func (s *Store) JobGone(ctx context.Context, job PushJob, errText string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `UPDATE notifications SET push_failed = push_failed + 1 WHERE id = ?`, job.NotificationID); err != nil {
+	if errText == "" {
+		errText = "the device or chat is gone"
+	}
+	if err := finishFailed(ctx, tx, job, errText, true); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE id = ?`, job.SubscriptionID); err != nil {
@@ -351,15 +426,176 @@ func (s *Store) JobGone(ctx context.Context, job PushJob) error {
 
 // RetryJob schedules another attempt.
 func (s *Store) RetryJob(ctx context.Context, job PushJob, at time.Time, errText string) error {
-	if len(errText) > 500 {
-		errText = errText[:500]
-	}
-	_, err := s.db.ExecContext(ctx, `UPDATE push_jobs SET attempts = attempts + 1, next_at = ? WHERE id = ?`, ms(at), job.ID)
+	errText = clip(errText, 500)
+	_, err := s.db.ExecContext(ctx, `UPDATE push_deliveries SET attempts = attempts + 1, next_at = ?, error = ? WHERE id = ? AND status = 'pending'`, ms(at), errText, job.ID)
 	if err != nil {
 		return err
 	}
 	_, err = s.db.ExecContext(ctx, `UPDATE push_subscriptions SET last_error = ? WHERE id = ?`, errText, job.SubscriptionID)
 	return err
+}
+
+// Delivery is one push message to one device, chat or webhook.
+type Delivery struct {
+	ID             int64      `json:"id"`
+	NotificationID string     `json:"notification"`
+	App            string     `json:"app"`
+	SubscriptionID string     `json:"subscription"`
+	Kind           string     `json:"kind"`
+	User           string     `json:"user"`
+	Owner          bool       `json:"owner"`
+	Label          string     `json:"label"`
+	Platform       string     `json:"platform"`
+	Status         string     `json:"status"`
+	Attempts       int        `json:"attempts"`
+	Error          string     `json:"error"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	DeliveredAt    *time.Time `json:"deliveredAt"`
+	OpenedAt       *time.Time `json:"openedAt"`
+}
+
+const deliveryCols = `id, notification_id, app_id, subscription_id, kind, user_id, owner, label, platform, status, attempts, error, created_at, delivered_at, opened_at`
+
+func scanDelivery(row interface{ Scan(...any) error }) (Delivery, error) {
+	var d Delivery
+	var owner int
+	var created int64
+	var delivered, opened sql.NullInt64
+	err := row.Scan(&d.ID, &d.NotificationID, &d.App, &d.SubscriptionID, &d.Kind, &d.User, &owner, &d.Label, &d.Platform,
+		&d.Status, &d.Attempts, &d.Error, &created, &delivered, &opened)
+	if errors.Is(err, sql.ErrNoRows) {
+		return d, ErrNotFound
+	}
+	d.Owner = owner == 1
+	d.CreatedAt, d.DeliveredAt, d.OpenedAt = fromMS(created), fromNullMS(delivered), fromNullMS(opened)
+	return d, err
+}
+
+// GetDelivery loads one delivery.
+func (s *Store) GetDelivery(ctx context.Context, id int64) (Delivery, error) {
+	return scanDelivery(s.db.QueryRowContext(ctx, `SELECT `+deliveryCols+` FROM push_deliveries WHERE id = ?`, id))
+}
+
+// MarkOpened records that a push message was opened. first is true the
+// first time; later opens change nothing.
+func (s *Store) MarkOpened(ctx context.Context, id int64) (d Delivery, first bool, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return d, false, err
+	}
+	defer tx.Rollback()
+	now := ms(s.Now())
+	res, err := tx.ExecContext(ctx, `UPDATE push_deliveries SET opened_at = ? WHERE id = ? AND opened_at IS NULL`, now, id)
+	if err != nil {
+		return d, false, err
+	}
+	n, _ := res.RowsAffected()
+	if n > 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE notifications SET push_opened = push_opened + 1 WHERE id = (SELECT notification_id FROM push_deliveries WHERE id = ?)`, id); err != nil {
+			return d, false, err
+		}
+	}
+	d, err = scanDelivery(tx.QueryRowContext(ctx, `SELECT `+deliveryCols+` FROM push_deliveries WHERE id = ?`, id))
+	if err != nil {
+		return d, false, err
+	}
+	return d, n > 0, tx.Commit()
+}
+
+// DeliveryCounts summarises deliveries.
+type DeliveryCounts struct {
+	Total     int `json:"total"`
+	Pending   int `json:"pending"`
+	Delivered int `json:"delivered"`
+	Failed    int `json:"failed"`
+	Opened    int `json:"opened"`
+}
+
+// DeliveryReport counts the deliveries of a notification in total and per
+// kind (webpush, fcm, telegram, webhook).
+func (s *Store) DeliveryReport(ctx context.Context, notificationID string) (DeliveryCounts, map[string]DeliveryCounts, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT kind, COUNT(*), COALESCE(SUM(status = 'pending'), 0), COALESCE(SUM(status = 'delivered'), 0),
+       COALESCE(SUM(status = 'failed'), 0), COALESCE(SUM(opened_at IS NOT NULL), 0)
+FROM push_deliveries WHERE notification_id = ? GROUP BY kind`, notificationID)
+	if err != nil {
+		return DeliveryCounts{}, nil, err
+	}
+	defer rows.Close()
+	var total DeliveryCounts
+	byKind := map[string]DeliveryCounts{}
+	for rows.Next() {
+		var kind string
+		var c DeliveryCounts
+		if err := rows.Scan(&kind, &c.Total, &c.Pending, &c.Delivered, &c.Failed, &c.Opened); err != nil {
+			return total, nil, err
+		}
+		byKind[kind] = c
+		total.Total += c.Total
+		total.Pending += c.Pending
+		total.Delivered += c.Delivered
+		total.Failed += c.Failed
+		total.Opened += c.Opened
+	}
+	return total, byKind, rows.Err()
+}
+
+// DeliveryFilter selects deliveries of a notification.
+type DeliveryFilter struct {
+	Status string // pending, delivered, failed, opened or empty for all
+	Kind   string
+	User   string
+	Limit  int
+	Cursor int64 // last ID of the previous page
+}
+
+// ListDeliveries lists the deliveries of a notification, newest first.
+func (s *Store) ListDeliveries(ctx context.Context, notificationID string, f DeliveryFilter) ([]Delivery, int64, error) {
+	if f.Limit <= 0 || f.Limit > 200 {
+		f.Limit = 50
+	}
+	q := `SELECT ` + deliveryCols + ` FROM push_deliveries WHERE notification_id = ?`
+	args := []any{notificationID}
+	switch f.Status {
+	case DeliveryPending, DeliveryDelivered, DeliveryFailed:
+		q += ` AND status = ?`
+		args = append(args, f.Status)
+	case "opened":
+		q += ` AND opened_at IS NOT NULL`
+	}
+	if f.Kind != "" {
+		q += ` AND kind = ?`
+		args = append(args, f.Kind)
+	}
+	if f.User != "" {
+		q += ` AND user_id = ?`
+		args = append(args, f.User)
+	}
+	if f.Cursor > 0 {
+		q += ` AND id < ?`
+		args = append(args, f.Cursor)
+	}
+	q += ` ORDER BY id DESC LIMIT ?`
+	args = append(args, f.Limit+1)
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := []Delivery{}
+	for rows.Next() {
+		d, err := scanDelivery(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, d)
+	}
+	var next int64
+	if len(out) > f.Limit {
+		out = out[:f.Limit]
+		next = out[len(out)-1].ID
+	}
+	return out, next, rows.Err()
 }
 
 // CreateTelegramLink stores a one-time code that links a Telegram chat to

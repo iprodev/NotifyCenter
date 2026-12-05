@@ -95,6 +95,30 @@ func TestErrorsAndRetries(t *testing.T) {
 	}
 }
 
+func TestSendToUserBody(t *testing.T) {
+	var got map[string]any
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.RequestURI()
+		got = nil
+		json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(201)
+		io.WriteString(w, `{"id":"1","title":"x","push":true,"target":{"users":["a b"]}}`)
+	}))
+	defer srv.Close()
+	nc := New(srv.URL, "admin-token")
+	if _, err := nc.SendToUser(context.Background(), "a b", Notification{App: "shop", Title: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if path != "/v1/users/a%20b/notifications?app=shop" || got["push"] != true || got["app"] != nil {
+		t.Fatalf("%s %v", path, got)
+	}
+	nc.SendToUserNoPush(context.Background(), "u", Notification{Title: "x"})
+	if path != "/v1/users/u/notifications" || got["push"] != false {
+		t.Fatalf("%s %v", path, got)
+	}
+}
+
 func TestBroadcastBody(t *testing.T) {
 	var got map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -182,5 +206,29 @@ func TestServer(t *testing.T) {
 		if err != nil || len(out) == 0 {
 			t.Fatalf("broadcast: %v %v", out, err)
 		}
+		viaAdmin, err := New(server, admin).SendToUser(ctx, "u9", Notification{App: out[0].App, Title: "From the admin"})
+		if err != nil || viaAdmin.App != out[0].App {
+			t.Fatalf("send to user as admin: %v %v", viaAdmin, err)
+		}
+	}
+
+	// One user and the delivery report.
+	one, err := nc.SendToUser(ctx, "go-user", Notification{Title: "Only you", URL: "https://example.com/me"})
+	if err != nil || !one.Push || len(one.Target.Users) != 1 || one.Target.Users[0] != "go-user" {
+		t.Fatalf("send to user: %+v %v", one, err)
+	}
+	quiet, err := nc.SendToUserNoPush(ctx, "go-user", Notification{Title: "Inbox only"})
+	if err != nil || quiet.Push {
+		t.Fatalf("no push: %+v %v", quiet, err)
+	}
+	if d, err := nc.Devices(ctx, "go-user", ""); err != nil || len(d) != 0 {
+		t.Fatalf("devices: %v %v", d, err)
+	}
+	if n, err := nc.DeleteDevices(ctx, "go-user", ""); err != nil || n != 0 {
+		t.Fatalf("delete devices: %v %v", n, err)
+	}
+	rep, err := nc.Deliveries(ctx, one.ID, DeliveryOptions{Status: "failed", Limit: 5})
+	if err != nil || rep.Summary.Total != 0 || rep.Items == nil {
+		t.Fatalf("deliveries: %+v %v", rep, err)
 	}
 }

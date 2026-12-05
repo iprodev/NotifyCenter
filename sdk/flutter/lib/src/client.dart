@@ -488,6 +488,32 @@ class NotifyCenterClient extends ChangeNotifier {
     return res['removed'] == true;
   }
 
+  /// Counts the open of a push message in the notification's delivery
+  /// report. Call it when the user taps a push, with the message's data:
+  ///
+  /// ```dart
+  /// FirebaseMessaging.onMessageOpenedApp.listen((m) => notifications.trackPushOpen(m.data));
+  /// ```
+  ///
+  /// It also records a click for the user. Messages that did not come from
+  /// NotifyCenter are ignored.
+  Future<void> trackPushOpen(Map<String, dynamic> data) async {
+    final token = data['nc_delivery'];
+    if (token is! String || token.isEmpty || _disposed) return;
+    try {
+      final res = await _http
+          .post(
+            _endpoint('/v1/push/opened'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'delivery': token}),
+          )
+          .timeout(requestTimeout);
+      if (res.statusCode >= 300) throw _errorFrom(res);
+    } catch (e) {
+      _fail(e, quiet: true);
+    }
+  }
+
   /// Creates a one-time link that connects the user's Telegram account to
   /// the server's bot. Open [TelegramLink.url] with url_launcher; the link
   /// works for a few minutes.

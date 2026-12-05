@@ -296,6 +296,17 @@ void main() {
     client.dispose();
   });
 
+  test('reports push opens with the delivery token', () async {
+    final server = FakeServer();
+    final client = newClient(server);
+    await client.trackPushOpen({'nc_id': 'n1', 'nc_delivery': 'abc.def'});
+    await client.trackPushOpen({'other': 'message'});
+    final reqs = server.requestsTo('/v1/push/opened');
+    expect(reqs, hasLength(1));
+    expect(jsonDecode(reqs.single.body), {'delivery': 'abc.def'});
+    client.dispose();
+  });
+
   test('platform names', () {
     expect(['android', 'ios', 'macos', 'windows', 'linux', 'fuchsia', 'web'], contains(NotifyCenterClient.defaultPlatform()));
   });

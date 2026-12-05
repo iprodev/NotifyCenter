@@ -32,7 +32,7 @@ import (
 )
 
 // Version of this client.
-const Version = "1.1.0"
+const Version = "1.2.0"
 
 // Display types.
 const (
@@ -137,6 +137,7 @@ type Stats struct {
 	Dismissed  int `json:"dismissed"`
 	PushSent   int `json:"pushSent"`
 	PushFailed int `json:"pushFailed"`
+	PushOpened int `json:"pushOpened"`
 }
 
 // Notification is what you publish and what the API returns. The fields
@@ -268,6 +269,155 @@ func (c *Client) Broadcast(ctx context.Context, apps []string, n Notification, o
 		return nil, err
 	}
 	return out.Notifications, nil
+}
+
+// SendToUser publishes a notification to one user: their inbox and, as a
+// push, every browser, phone and Telegram chat they registered. With the
+// admin token, set n.App.
+func (c *Client) SendToUser(ctx context.Context, user string, n Notification, opts ...PublishOption) (*Notification, error) {
+	return c.sendToUser(ctx, user, n, true, opts)
+}
+
+// SendToUserNoPush is SendToUser without push: the notification only goes
+// to the user's inbox.
+func (c *Client) SendToUserNoPush(ctx context.Context, user string, n Notification, opts ...PublishOption) (*Notification, error) {
+	return c.sendToUser(ctx, user, n, false, opts)
+}
+
+func (c *Client) sendToUser(ctx context.Context, user string, n Notification, pushIt bool, opts []PublishOption) (*Notification, error) {
+	var o publishOptions
+	for _, f := range opts {
+		f(&o)
+	}
+	in := n.input()
+	app := in.App
+	in.App = ""
+	body := struct {
+		Notification
+		Push bool `json:"push"`
+	}{Notification: in, Push: pushIt}
+	var out Notification
+	if err := c.do(ctx, http.MethodPost, userPath(user, "/notifications", app), body, &out, o.idempotencyKey, o.idempotencyKey != ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func userPath(user, suffix, app string) string {
+	p := "/v1/users/" + url.PathEscape(user) + suffix
+	if app != "" {
+		p += "?app=" + url.QueryEscape(app)
+	}
+	return p
+}
+
+// Device is a browser, app install, Telegram chat or webhook that gets
+// push messages.
+type Device struct {
+	ID            string     `json:"id"`
+	App           string     `json:"app"`
+	Kind          string     `json:"kind"` // webpush, fcm, telegram or webhook
+	User          string     `json:"user"`
+	Owner         bool       `json:"owner"`
+	Platform      string     `json:"platform"`
+	Locale        string     `json:"locale"`
+	Version       string     `json:"version"`
+	Tags          []string   `json:"tags"`
+	Label         string     `json:"label"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	UpdatedAt     time.Time  `json:"updatedAt"`
+	LastSuccessAt *time.Time `json:"lastSuccessAt"`
+	Failures      int        `json:"failures"`
+	LastError     string     `json:"lastError"`
+}
+
+// Devices lists the devices of one user. app is needed only with the admin
+// token.
+func (c *Client) Devices(ctx context.Context, user, app string) ([]Device, error) {
+	var out struct {
+		Items []Device `json:"items"`
+	}
+	if err := c.do(ctx, http.MethodGet, userPath(user, "/devices", app), nil, &out, "", true); err != nil {
+		return nil, err
+	}
+	return out.Items, nil
+}
+
+// DeleteDevices removes every device of a user, for example when the
+// account is deleted, and returns how many were removed.
+func (c *Client) DeleteDevices(ctx context.Context, user, app string) (int, error) {
+	var out struct {
+		Removed int `json:"removed"`
+	}
+	if err := c.do(ctx, http.MethodDelete, userPath(user, "/devices", app), nil, &out, "", true); err != nil {
+		return 0, err
+	}
+	return out.Removed, nil
+}
+
+// DeliveryCounts summarises push deliveries.
+type DeliveryCounts struct {
+	Total     int `json:"total"`
+	Delivered int `json:"delivered"`
+	Failed    int `json:"failed"`
+	Pending   int `json:"pending"`
+	Opened    int `json:"opened"`
+}
+
+// Delivery is one push message to one device, chat or webhook.
+type Delivery struct {
+	ID           int64      `json:"id"`
+	Subscription string     `json:"subscription"`
+	Kind         string     `json:"kind"`
+	User         string     `json:"user"`
+	Owner        bool       `json:"owner"`
+	Label        string     `json:"label"`
+	Platform     string     `json:"platform"`
+	Status       string     `json:"status"` // pending, delivered or failed
+	Attempts     int        `json:"attempts"`
+	Error        string     `json:"error"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	DeliveredAt  *time.Time `json:"deliveredAt"`
+	OpenedAt     *time.Time `json:"openedAt"`
+}
+
+// DeliveryReport tells where a notification was pushed.
+type DeliveryReport struct {
+	Summary    DeliveryCounts            `json:"summary"`
+	ByKind     map[string]DeliveryCounts `json:"byKind"`
+	Items      []Delivery                `json:"items"`
+	NextCursor string                    `json:"nextCursor"`
+}
+
+// DeliveryOptions filters Deliveries.
+type DeliveryOptions struct {
+	Status string // pending, delivered, failed or opened
+	Kind   string
+	User   string
+	Limit  int
+	Cursor string
+}
+
+// Deliveries returns the delivery report of a notification.
+func (c *Client) Deliveries(ctx context.Context, id string, o DeliveryOptions) (*DeliveryReport, error) {
+	q := url.Values{}
+	for k, v := range map[string]string{"status": o.Status, "kind": o.Kind, "user": o.User, "cursor": o.Cursor} {
+		if v != "" {
+			q.Set(k, v)
+		}
+	}
+	if o.Limit > 0 {
+		q.Set("limit", strconv.Itoa(o.Limit))
+	}
+	path := "/v1/notifications/" + url.PathEscape(id) + "/deliveries"
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	var out DeliveryReport
+	if err := c.do(ctx, http.MethodGet, path, nil, &out, "", true); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // Get returns one notification with its stats.

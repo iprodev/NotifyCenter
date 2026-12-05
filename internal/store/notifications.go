@@ -18,7 +18,7 @@ import (
 const notificationCols = `n.id, n.app_id, n.display, n.level, n.title, n.body, n.format, n.translations,
   n.image_url, n.actions, n.data, n.priority, n.dismissible, n.inbox, n.user_count, n.platforms,
   n.locales, n.tags, n.min_version, n.max_version, n.starts_at, n.ends_at, n.draft, n.archived_at,
-  n.created_at, n.updated_at, n.url, n.push, n.pushed_at, n.push_sent, n.push_failed`
+  n.created_at, n.updated_at, n.url, n.push, n.pushed_at, n.push_sent, n.push_failed, n.push_opened`
 
 // stored is a notification row plus the columns the model does not expose.
 type stored struct {
@@ -26,6 +26,7 @@ type stored struct {
 	userCount  int
 	pushSent   int
 	pushFailed int
+	pushOpened int
 }
 
 func scanNotification(row interface{ Scan(...any) error }, extra ...any) (stored, error) {
@@ -38,7 +39,7 @@ func scanNotification(row interface{ Scan(...any) error }, extra ...any) (stored
 		&n.ID, &n.App, &n.Display, &n.Level, &n.Title, &n.Body, &n.Format, &translations,
 		&n.ImageURL, &actions, &data, &n.Priority, &dismissible, &inbox, &n.userCount, &platforms,
 		&locales, &tags, &n.Target.MinVersion, &n.Target.MaxVersion, &starts, &ends, &draft, &archived,
-		&created, &updated, &n.URL, &push, &pushed, &n.pushSent, &n.pushFailed,
+		&created, &updated, &n.URL, &push, &pushed, &n.pushSent, &n.pushFailed, &n.pushOpened,
 	}
 	if err := row.Scan(append(dest, extra...)...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -260,7 +261,7 @@ func (s *Store) GetNotification(ctx context.Context, id string) (model.Notificat
 		return model.Notification{}, err
 	}
 	st := stats[id]
-	st.PushSent, st.PushFailed = n.pushSent, n.pushFailed
+	st.PushSent, st.PushFailed, st.PushOpened = n.pushSent, n.pushFailed, n.pushOpened
 	n.Stats = &st
 	n.Status = n.StatusAt(s.Now())
 	return n.Notification, nil
@@ -394,7 +395,7 @@ func (s *Store) ListNotifications(ctx context.Context, f ListFilter) ([]model.No
 	nowT := s.Now()
 	for i := range list {
 		st := stats[list[i].ID]
-		st.PushSent, st.PushFailed = list[i].pushSent, list[i].pushFailed
+		st.PushSent, st.PushFailed, st.PushOpened = list[i].pushSent, list[i].pushFailed, list[i].pushOpened
 		list[i].Stats = &st
 		list[i].Status = list[i].StatusAt(nowT)
 		out[i] = list[i].Notification

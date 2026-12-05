@@ -160,12 +160,13 @@ messaging.onTokenRefresh.listen(notifications.registerPushToken);
 
 // The push carries the notification's link and ID in its data.
 FirebaseMessaging.onMessageOpenedApp.listen((message) {
+  notifications.trackPushOpen(message.data); // counts the open in the report
   final url = message.data['nc_url'];
   if (url != null && url.isNotEmpty) openLink(url);
 });
 ```
 
-The data of each push has `nc_id`, `nc_app`, `nc_level`, `nc_display`, `nc_url` and `nc_data` (your `data` as JSON). The client registers the token again by itself when you call `setUser`, `setLocale`, `setTags`, `setVersion` or `setPlatform`, so targeting keeps working. Call `unregisterPushToken()` when the user signs out.
+The data of each push has `nc_id`, `nc_app`, `nc_level`, `nc_display`, `nc_url`, `nc_data` (your `data` as JSON) and `nc_delivery`, which `trackPushOpen` sends back so the admin panel's delivery report shows how many pushes were opened. The client registers the token again by itself when you call `setUser`, `setLocale`, `setTags`, `setVersion` or `setPlatform`, so targeting keeps working. Call `unregisterPushToken()` when the user signs out.
 
 ### Telegram
 

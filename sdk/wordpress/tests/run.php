@@ -27,7 +27,8 @@ function add_settings_error(...$a) { $GLOBALS['errs'][] = $a; }
 function sanitize_text_field($s) { return trim(strip_tags($s)); }
 function esc_url_raw($u, $p = null) { return $u; }
 function sanitize_hex_color($c) { return preg_match('/^#[0-9a-f]{3,6}$/i', $c) ? $c : null; }
-function wp_remote_post($url, $args) { $GLOBALS['posted'] = [$url, $args]; return ['code' => 201, 'body' => '{"id":"n1"}']; }
+function wp_remote_request($url, $args) { $GLOBALS['posted'] = [$url, $args]; return ['code' => $args['method'] === 'DELETE' ? 200 : 201, 'body' => $args['method'] === 'DELETE' ? '{"removed":2}' : '{"id":"n1"}']; }
+function get_userdata($id) { return null; }
 function is_wp_error($x) { return $x instanceof WP_Error; }
 function wp_remote_retrieve_response_code($r) { return $r['code']; }
 function wp_remote_retrieve_body($r) { return $r['body']; }
@@ -70,5 +71,9 @@ check($url === 'https://nc.example/v1/notifications' && $args['headers']['Idempo
 $r = notifycenter_send([3, 4], 'Hi', 'there', ['push' => true]);
 $body = json_decode($GLOBALS['posted'][1]['body'], true);
 check($r['id'] === 'n1' && $body['target']['users'] === ['3', '4'] && $body['push'] === true, 'send');
+$r = notifycenter_send_to_user(9, 'Hi', '', ['url' => 'https://x.example']);
+check($GLOBALS['posted'][0] === 'https://nc.example/v1/users/9/notifications' && $r['id'] === 'n1', 'send to user');
+foreach ($GLOBALS['hooks']['delete_user'] as $f) { $f(9); }
+check($GLOBALS['posted'][0] === 'https://nc.example/v1/users/9/devices' && $GLOBALS['posted'][1]['method'] === 'DELETE', 'deleted users lose their devices');
 check(($GLOBALS['short']['notifycenter_bell'])() === '<span data-notifycenter-bell style="display:inline-block"></span>', 'shortcode');
 exit($GLOBALS['fail'] ?? 0);

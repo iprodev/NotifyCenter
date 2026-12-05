@@ -80,6 +80,25 @@ $nc->send($userId, 'Your order shipped', 'It arrives on Friday.', [
 ]);
 ```
 
+## One user
+
+`sendToUser()` reaches one user's inbox and, unless `'push' => false`, every browser, phone and Telegram chat they registered. `devices()` lists them, and `deleteDevices()` removes them, for example when the account is deleted:
+
+```php
+$nc->sendToUser($userId, 'Your order shipped', 'It arrives on Friday.', ['url' => $orderUrl]);
+$nc->devices($userId);        // [['kind' => 'webpush', 'platform' => 'web', …], …]
+$nc->deleteDevices($userId);  // number removed
+```
+
+## Delivery report
+
+```php
+$report = $nc->deliveries($notificationId);
+// $report['summary'] = ['total' => 3, 'delivered' => 2, 'failed' => 1, 'pending' => 0, 'opened' => 1]
+// $report['byKind']['fcm'], …; $report['items'] lists each device with its status and error
+$failed = $nc->deliveries($notificationId, ['status' => 'failed']);
+```
+
 ## Several apps
 
 With the admin token instead of an app's secret key, one call publishes to several apps, or to all of them with `'*'`:

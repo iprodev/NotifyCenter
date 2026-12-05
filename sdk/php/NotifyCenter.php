@@ -49,7 +49,7 @@ final class ApiException extends \RuntimeException
  */
 final class Client
 {
-    public const VERSION = '1.1.0';
+    public const VERSION = '1.2.0';
 
     private string $server;
     private float $timeout;
@@ -116,6 +116,65 @@ final class Client
     public function broadcast(string $title, string $body = '', array $extra = [], ?string $idempotencyKey = null): array
     {
         return $this->publish(['title' => $title, 'body' => $body] + $extra, $idempotencyKey);
+    }
+
+    /**
+     * Sends a notification to one user: their inbox and, unless
+     * $extra['push'] is false, every browser, phone and Telegram chat they
+     * registered.
+     *
+     * @param array<string, mixed> $extra other fields, e.g. ['url' => …]
+     * @return array<string, mixed> the stored notification
+     */
+    public function sendToUser(string|int $user, string $title, string $body = '', array $extra = [], ?string $idempotencyKey = null): array
+    {
+        $headers = $idempotencyKey !== null && $idempotencyKey !== '' ? ['Idempotency-Key: ' . $idempotencyKey] : [];
+        $app = isset($extra['app']) ? (string) $extra['app'] : null;
+        unset($extra['app']);
+        return $this->request('POST', '/v1/users/' . rawurlencode((string) $user) . '/notifications' . self::appQuery($app),
+            ['title' => $title, 'body' => $body] + $extra, $headers, $idempotencyKey !== null);
+    }
+
+    /**
+     * The browsers, app installs, Telegram chats and webhooks of one user.
+     * With the admin token, pass the app ID.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function devices(string|int $user, ?string $app = null): array
+    {
+        $res = $this->request('GET', '/v1/users/' . rawurlencode((string) $user) . '/devices' . self::appQuery($app));
+        return $res['items'] ?? [];
+    }
+
+    /**
+     * Removes every device of a user, for example when the account is
+     * deleted. Returns how many were removed.
+     */
+    public function deleteDevices(string|int $user, ?string $app = null): int
+    {
+        $res = $this->request('DELETE', '/v1/users/' . rawurlencode((string) $user) . '/devices' . self::appQuery($app));
+        return (int) ($res['removed'] ?? 0);
+    }
+
+    /**
+     * The delivery report of a notification: 'summary' and 'byKind' with
+     * total, delivered, failed, pending and opened counts, and 'items', one
+     * per device. Filters: status (pending, delivered, failed, opened),
+     * kind, user, limit, cursor.
+     *
+     * @param array<string, string|int> $filters
+     * @return array<string, mixed>
+     */
+    public function deliveries(string $id, array $filters = []): array
+    {
+        $query = $filters === [] ? '' : '?' . http_build_query($filters);
+        return $this->request('GET', '/v1/notifications/' . rawurlencode($id) . '/deliveries' . $query);
+    }
+
+    private static function appQuery(?string $app): string
+    {
+        return $app !== null && $app !== '' ? '?app=' . rawurlencode($app) : '';
     }
 
     /**

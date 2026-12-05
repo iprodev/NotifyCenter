@@ -380,3 +380,92 @@ func TestTruncate(t *testing.T) {
 		t.Fatal(Truncate("سلام دنیا", 4))
 	}
 }
+
+func TestWebhooks(t *testing.T) {
+	var got []*http.Request
+	var bodies [][]byte
+	status := 204
+	answer := ""
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got, bodies = append(got, r), append(bodies, b)
+		w.WriteHeader(status)
+		io.WriteString(w, answer)
+	}))
+	defer ts.Close()
+	start := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	h := &Webhooks{Client: ts.Client(), Now: func() time.Time { return start }}
+	m := WebhookMessage{Event: "notification", ID: "n1", App: "shop", AppName: "Shop", Level: "warning", Title: "Sale <now>",
+		Text: "50% off & more", URL: "https://shop.example/sale", ImageURL: "https://shop.example/a.png",
+		Buttons: []WebhookButton{{Label: "Buy", URL: "https://shop.example/buy"}, {Label: "App", URL: "myapp://x"}}, StartsAt: &start}
+
+	if o := h.Send(context.Background(), ts.URL+"/api/webhooks/1/tok", WebhookConfig{Format: FormatDiscord}, m); o.Result != Delivered {
+		t.Fatalf("discord: %v", o)
+	}
+	var d map[string]any
+	json.Unmarshal(bodies[0], &d)
+	embed := d["embeds"].([]any)[0].(map[string]any)
+	if embed["title"] != "Sale <now>" || embed["url"] != "https://shop.example/sale" || embed["color"].(float64) != 0xe5a000 ||
+		!strings.Contains(embed["description"].(string), "[Buy](https://shop.example/buy)") || strings.Contains(embed["description"].(string), "myapp") {
+		t.Fatalf("discord body: %s", bodies[0])
+	}
+
+	status = 200
+	answer = "ok"
+	if o := h.Send(context.Background(), ts.URL+"/services/T/B/x", WebhookConfig{Format: FormatSlack}, m); o.Result != Delivered {
+		t.Fatalf("slack: %v", o)
+	}
+	var sl struct {
+		Blocks []struct {
+			Text     struct{ Text string }
+			Elements []struct{ URL string }
+		}
+	}
+	json.Unmarshal(bodies[1], &sl)
+	if sl.Blocks[0].Text.Text != "*⚠️ Sale &lt;now&gt;*\n50% off &amp; more" || sl.Blocks[2].Elements[1].URL != "https://shop.example/buy" {
+		t.Fatalf("slack body: %s", bodies[1])
+	}
+
+	if o := h.Send(context.Background(), ts.URL+"/hook", WebhookConfig{Format: FormatJSON, Secret: "whsec_x"}, m); o.Result != Delivered {
+		t.Fatalf("json: %v", o)
+	}
+	r := got[2]
+	if r.Header.Get("X-NotifyCenter-Event") != "notification" || r.Header.Get("X-NotifyCenter-Signature") != Sign("whsec_x", start.Unix(), bodies[2]) {
+		t.Fatalf("json headers: %v", r.Header)
+	}
+
+	for _, c := range []struct {
+		status int
+		answer string
+		format string
+		want   Result
+	}{
+		{404, "no_service", FormatSlack, Gone},
+		{401, `{"message":"Invalid Webhook Token"}`, FormatDiscord, Gone},
+		{429, `{"retry_after": 1.5}`, FormatDiscord, Retry},
+		{400, "invalid_payload", FormatSlack, Rejected},
+		{503, "", FormatJSON, Retry},
+		{410, "", FormatJSON, Gone},
+	} {
+		status, answer = c.status, c.answer
+		o := h.Send(context.Background(), ts.URL+"/secret-path", WebhookConfig{Format: c.format}, m)
+		if o.Result != c.want || strings.Contains(o.String(), "secret-path") {
+			t.Errorf("%d %s: %v", c.status, c.format, o)
+		}
+		if c.status == 429 && o.RetryAfter != 1500*time.Millisecond {
+			t.Errorf("retry after: %v", o.RetryAfter)
+		}
+	}
+	// Network errors do not leak the secret path.
+	o := (&Webhooks{Client: ts.Client()}).Send(context.Background(), "http://127.0.0.1:1/very-secret-token", WebhookConfig{}, m)
+	if o.Result != Retry || strings.Contains(o.String(), "very-secret-token") {
+		t.Fatalf("network error: %v", o)
+	}
+	if GuessFormat("https://discord.com/api/webhooks/1/x") != FormatDiscord || GuessFormat("https://hooks.slack.com/services/a") != FormatSlack ||
+		GuessFormat("https://example.com/hook") != FormatJSON {
+		t.Fatal("guess format")
+	}
+	if ValidateWebhookURL("ftp://x") == nil || ValidateWebhookURL("https://user:pw@x.com/") == nil || ValidateWebhookURL("https://x.com/h") != nil {
+		t.Fatal("validate")
+	}
+}

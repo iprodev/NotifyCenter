@@ -20,6 +20,9 @@ You write a notification once in the admin panel, or send it from your backend, 
 - **Scheduling.** Start now or later, end never or at a set time (or `ttl` in seconds), and save drafts. Ended and archived notifications are cleaned up after a retention period.
 - **Live delivery.** Clients get updates over Server-Sent Events. They poll with ETags when no stream is open, so unchanged inboxes cost a `304`.
 - **Push notifications.** Add `"push": true` and the notification also goes out through Web Push (no setup: the server makes its own VAPID keys), Firebase Cloud Messaging (each app brings its own Firebase project) and a Telegram bot, which uses long polling and so needs no public address. Users connect Telegram with a one-time link; you can connect your own chats and groups to get every push of an app.
+- **One user, every device.** Browsers, app installs and Telegram chats are registered with the user's ID. `POST /v1/users/42/notifications` reaches user 42's inbox and all of their devices at once, with no channel per user to manage.
+- **Delivery reports.** For each notification: how many devices and chats it was pushed to, per channel, how many got it, how many failed and why, and how many opened it.
+- **Webhooks.** Post notifications to Discord, Slack, or your own service as signed JSON.
 - **Links.** A notification can carry a `url` that opens when it is clicked, in the widget, in the browser push and as a Telegram button.
 - **Several apps at once.** Publish the same notification to a list of apps or to all of them.
 - **Per-user state and stats.** Seen, read, clicked and dismissed are tracked for each user, and the panel shows totals and a 14-day chart.
@@ -163,18 +166,21 @@ curl -X POST https://YOUR-SERVER/v1/notifications \
   }'
 ```
 
-The `Idempotency-Key` header makes retries safe: the same key returns the same notification instead of creating a second one. With the admin token, `POST /v1/notifications/broadcast` with `"apps": ["shop", "blog"]` or `"allApps": true` publishes to several apps.
+The `Idempotency-Key` header makes retries safe: the same key returns the same notification instead of creating a second one.
+
+To reach one user on every device they have, post to `/v1/users/{user}/notifications`; push is on unless you send `"push": false`. `GET /v1/notifications/{id}/deliveries` then tells you, per channel, what was delivered, what failed and why, and what was opened. With the admin token, `POST /v1/notifications/broadcast` with `"apps": ["shop", "blog"]` or `"allApps": true` publishes to several apps.
 
 Client libraries: [PHP](sdk/php) (one file, no dependencies) and [Go](sdk/go):
 
 ```php
 $nc = new NotifyCenter\Client('https://YOUR-SERVER', getenv('NOTIFYCENTER_SECRET'));
-$nc->send($userId, 'New order', "Order #$orderId was placed", ['url' => $orderUrl, 'push' => true]);
+$nc->sendToUser($userId, 'New order', "Order #$orderId was placed", ['url' => $orderUrl]);
+$nc->deliveries($notificationId)['summary']; // total, delivered, failed, pending, opened
 ```
 
 ```go
 nc := notifycenter.New("https://YOUR-SERVER", os.Getenv("NOTIFYCENTER_SECRET"))
-nc.Send(ctx, []string{userID}, "New order", "Order #1042 was placed", notifycenter.IdempotencyKey("order-1042"))
+nc.SendToUser(ctx, userID, notifycenter.Notification{Title: "New order", Body: "Order #1042 was placed"}, notifycenter.IdempotencyKey("order-1042"))
 ```
 
 ## Mobile apps (Flutter, Kotlin, Swift)
@@ -212,6 +218,7 @@ Every setting is a flag (`notifycenter serve -h`) or an environment variable:
 | `NC_TELEGRAM_BOT_TOKEN` | — | Telegram bot for push. Can also be set in the panel |
 | `NC_WEBPUSH_CONTACT` | the project page | `mailto:` or `https://` contact that Web Push services see |
 | `NC_PUSH_ALLOWED_HOSTS` | — | Extra Web Push service hosts to accept, comma separated |
+| `NC_PUBLIC_URL` | learned at the first admin sign-in | The server's public address, for links in Telegram and webhooks that count opens. Can also be set in the panel |
 | `NC_LOG_LEVEL`, `NC_LOG_FORMAT` | `info`, `text` | `debug`…`error`; `text` or `json` |
 
 Back up by copying `notifycenter.db` (stop the service first, or use `sqlite3 notifycenter.db ".backup copy.db"`).

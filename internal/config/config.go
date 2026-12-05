@@ -33,6 +33,7 @@ type Config struct {
 	TelegramBotToken string   // overrides the token set in the admin panel
 	WebPushContact   string   // overrides the contact set in the admin panel
 	PushHosts        []string // extra Web Push service hosts to allow
+	PublicURL        string   // address people reach the server at, for open links
 }
 
 // DBPath is the location of the SQLite database.
@@ -95,6 +96,7 @@ func Parse(name string, args []string) (Config, error) {
 	fs.StringVar(&c.TLSKey, "tls-key", env("NC_TLS_KEY", ""), "TLS key file (NC_TLS_KEY)")
 	fs.StringVar(&c.TelegramBotToken, "telegram-bot-token", env("NC_TELEGRAM_BOT_TOKEN", ""), "Telegram bot token; overrides the admin panel setting (NC_TELEGRAM_BOT_TOKEN)")
 	fs.StringVar(&c.WebPushContact, "webpush-contact", env("NC_WEBPUSH_CONTACT", ""), "mailto: or https: contact sent to Web Push services (NC_WEBPUSH_CONTACT)")
+	fs.StringVar(&c.PublicURL, "public-url", env("NC_PUBLIC_URL", ""), "public address of this server, e.g. https://notify.example.com, for links in Telegram and webhooks (NC_PUBLIC_URL)")
 	pushHosts := fs.String("push-hosts", env("NC_PUSH_ALLOWED_HOSTS", ""), "extra Web Push service hosts to allow, comma separated (NC_PUSH_ALLOWED_HOSTS)")
 	if err := fs.Parse(args); err != nil {
 		return c, err
@@ -132,6 +134,10 @@ func (c Config) validate() error {
 	}
 	if c.WebPushContact != "" && !strings.HasPrefix(c.WebPushContact, "mailto:") && !strings.HasPrefix(c.WebPushContact, "https://") {
 		errs = append(errs, errors.New("NC_WEBPUSH_CONTACT must start with mailto: or https://"))
+	}
+	c.PublicURL = strings.TrimRight(strings.TrimSpace(c.PublicURL), "/")
+	if c.PublicURL != "" && !strings.HasPrefix(c.PublicURL, "https://") && !strings.HasPrefix(c.PublicURL, "http://") {
+		errs = append(errs, errors.New("NC_PUBLIC_URL must start with https:// or http://"))
 	}
 	if c.MaxStreams < 1 {
 		errs = append(errs, errors.New("NC_MAX_STREAMS must be at least 1"))
