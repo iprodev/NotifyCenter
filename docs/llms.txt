@@ -25,6 +25,7 @@ Idempotency-Key: order-1042-shipped
 ```
 
 - `display`: `inbox` (listed under the bell), `toast`, `banner` or `modal`. `level`: `info`, `success`, `warning`, `error`.
+- `appearance` (toast, banner, modal): `position` (toast `top-start|top-center|top-end|bottom-start|bottom-center|bottom-end`, banner `top|bottom`, modal `center|top|bottom`), `size` (`small|medium|large`), `duration` (seconds, 0 = until closed), `delay` (seconds). Unset fields use the app's defaults (`appearance` on the app, per display type).
 - `target` narrows the audience: `users`, `platforms`, `locales`, `tags`, `minVersion`, `maxVersion`. Empty means everyone.
 - `url` opens on click; `actions` adds up to 3 buttons `{id, label, url}`; `data` is your own JSON.
 - `push: true` also sends it to subscribed browsers, phones and Telegram chats when it starts.
@@ -44,7 +45,7 @@ For push, the site serves `/nc-sw.js` containing: `self.NC_SERVER = '{base}'; im
 
 ## Read notifications from any client
 
-`GET {base}/v1/inbox?user=42&platform=android&locale=fa&version=1.2.0` with header `X-App-Key: pk_…` returns `{items, unread, pollAfter}`. Each item has `id, display, level, title, html, text, dir, url, actions, data, state{seen, read, clicked, dismissed}`. Report what the user did with `POST /v1/inbox/events` `{"user": "42", "events": [{"id": "…", "type": "read"}]}` (types: seen, read, click, dismiss, unread). `GET /v1/stream?key=pk_…&user=42` is a Server-Sent Events stream that says when to fetch again.
+`GET {base}/v1/inbox?user=42&platform=android&locale=fa&version=1.2.0` with header `X-App-Key: pk_…` returns `{items, unread, pollAfter}`. Each item has `id, display, level, title, html, text, dir, url, actions, data, appearance, state{seen, read, clicked, dismissed}`. Report what the user did with `POST /v1/inbox/events` `{"user": "42", "events": [{"id": "…", "type": "read"}]}` (types: seen, read, click, dismiss, unread). `GET /v1/stream?key=pk_…&user=42` is a Server-Sent Events stream that says when to fetch again.
 
 ## Signed users
 

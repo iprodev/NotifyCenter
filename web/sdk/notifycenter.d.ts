@@ -24,6 +24,19 @@ declare namespace NotifyCenter {
     dismissed: boolean;
   }
 
+  type ToastPosition = 'top-start' | 'top-center' | 'top-end' | 'bottom-start' | 'bottom-center' | 'bottom-end';
+
+  /** Display settings of a toast, banner or modal, set in the admin panel or the API. */
+  interface Appearance {
+    /** Toasts: a ToastPosition. Banners: top or bottom. Modals: center, top or bottom. */
+    position?: ToastPosition | 'top' | 'bottom' | 'center';
+    size?: 'small' | 'medium' | 'large';
+    /** Seconds before it closes by itself; 0 keeps it until closed. */
+    duration?: number;
+    /** Seconds to wait before showing it. */
+    delay?: number;
+  }
+
   /** A notification as the user sees it, already translated. */
   interface Item {
     id: string;
@@ -42,6 +55,8 @@ declare namespace NotifyCenter {
     priority: number;
     dismissible: boolean;
     inbox: boolean;
+    /** The notification's display settings over the app's defaults; absent when none are set. */
+    appearance?: Appearance;
     locale: string;
     dir: 'ltr' | 'rtl';
     createdAt: string;
@@ -97,8 +112,9 @@ declare namespace NotifyCenter {
     /** true: floating bell; a selector or element: the bell goes inside it; false: no bell. */
     bell?: boolean | string | Element;
     bellPosition?: 'bottom-end' | 'bottom-start' | 'top-end' | 'top-start';
-    toastPosition?: 'top-end' | 'top-start' | 'bottom-end' | 'bottom-start';
-    /** Milliseconds a toast stays; 0 keeps it until closed. Default 6000. */
+    /** Where toasts go unless a notification says otherwise. */
+    toastPosition?: ToastPosition;
+    /** Milliseconds a toast stays unless a notification says otherwise; 0 keeps it until closed. Default 6000. */
     toastDuration?: number;
     /** Where banners go. Default: an overlay at the top of the page. */
     bannerContainer?: string | Element;

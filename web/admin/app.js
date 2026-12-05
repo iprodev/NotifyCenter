@@ -639,6 +639,58 @@ async function viewNotifications(_, query) {
 const COMMON_LOCALES = ['fa', 'ckb', 'kmr', 'ar', 'en', 'sv', 'de', 'tr'];
 const PLATFORMS = ['web', 'android', 'ios', 'windows', 'macos', 'linux'];
 
+// Display settings (appearance) of toasts, banners and modals.
+const POSITIONS = {
+  toast: ['top-start', 'top-center', 'top-end', 'bottom-start', 'bottom-center', 'bottom-end'],
+  banner: ['top', 'bottom'],
+  modal: ['center', 'top', 'bottom'],
+};
+const blankLook = () => ({ position: '', size: '', duration: '', delay: '' });
+const lookFrom = (a) => ({ position: a?.position || '', size: a?.size || '', duration: a?.duration ?? '', delay: a?.delay ?? '' });
+const lookNum = (v) => (v === '' || v == null ? null : Number(v));
+/** All fields, empty ones cleared, for a notification. */
+const lookPayload = (l) => ({ position: l.position || '', size: l.size || '', duration: lookNum(l.duration), delay: lookNum(l.delay) });
+/** Only the fields that are set, for an app's defaults. */
+function lookCompact(l) {
+  const out = {};
+  if (l.position) out.position = l.position;
+  if (l.size) out.size = l.size;
+  if (lookNum(l.duration) != null) out.duration = lookNum(l.duration);
+  if (lookNum(l.delay) != null) out.delay = lookNum(l.delay);
+  return out;
+}
+
+/**
+ * Inputs for the appearance of one display type. inherited holds what
+ * applies when a field is left empty (the app's defaults); inheritLabel
+ * names it in the lists.
+ */
+function lookFields(display, look, onChange, { inherited = {}, inheritLabel, errors = {} } = {}) {
+  const posSel = h('select', { class: 'select' + (errors.position ? ' invalid' : ''), onchange: () => { look.position = posSel.value; onChange(); } },
+    h('option', { value: '', text: inherited.position ? `${inheritLabel} (${t('pos-' + inherited.position)})` : inheritLabel, selected: !look.position }),
+    POSITIONS[display].map((p) => h('option', { value: p, text: t('pos-' + p), selected: look.position === p })));
+  const sizes = h('div', { class: 'seg' }, [['', inherited.size ? `${inheritLabel} (${t('size-' + inherited.size)})` : inheritLabel], ['small', t('size-small')], ['medium', t('size-medium')], ['large', t('size-large')]].map(([v, label]) =>
+    h('button', { type: 'button', class: look.size === v ? 'on' : '', onclick: (e) => {
+      look.size = v;
+      e.target.parentNode.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.target));
+      onChange();
+    } }, label)));
+  const numInput = (key, placeholder) => h('input', {
+    class: 'input' + (errors[key] ? ' invalid' : ''), type: 'number', min: 0, max: 3600, step: 1, inputmode: 'numeric', dir: 'ltr', style: 'max-width:140px',
+    value: look[key], placeholder, oninput: (e) => { look[key] = e.target.value; onChange(); },
+  });
+  const durDefault = inherited.duration ?? (display === 'toast' ? 6 : null);
+  const fieldOf = (label, control, hint, error) => h('div', { class: 'field' }, h('label', { class: 'label', text: label }), control,
+    error ? h('div', { class: 'err-text', text: error }) : hint ? h('div', { class: 'hint', text: hint }) : null);
+  return [
+    fieldOf(t('position'), posSel, display === 'toast' ? t('positionHint') : '', errors.position),
+    h('div', { class: 'field' }, h('span', { class: 'label', text: t('size') }), sizes, errors.size ? h('div', { class: 'err-text', text: errors.size }) : null),
+    h('div', { class: 'row' },
+      fieldOf(t('showFor'), numInput('duration', durDefault == null ? t('untilClosedShort') : String(durDefault)), t(display === 'toast' ? 'showForToastHint' : 'showForHint'), errors.duration),
+      fieldOf(t('delay'), numInput('delay', String(inherited.delay ?? 0)), t('delayHint'), errors.delay)),
+  ];
+}
+
 function toLocalInput(iso) {
   if (!iso) return '';
   const d = new Date(iso);
@@ -657,7 +709,7 @@ function fromNotification(n, duplicate) {
     endMode: n.endsAt && !duplicate ? 'custom' : 'never', endsAt: duplicate ? '' : toLocalInput(n.endsAt),
     audience: n.target.users.length ? 'users' : 'all', users: n.target.users.join('\n'),
     platforms: [...n.target.platforms], locales: n.target.locales.join(', '), tags: n.target.tags.join(', '),
-    minVersion: n.target.minVersion, maxVersion: n.target.maxVersion, draft: n.draft,
+    minVersion: n.target.minVersion, maxVersion: n.target.maxVersion, draft: n.draft, look: lookFrom(n.appearance),
   };
 }
 
@@ -666,7 +718,7 @@ function blankForm(app) {
     app: app || '', display: 'inbox', level: 'info', title: '', body: '', format: 'text', translations: {},
     imageUrl: '', url: '', push: false, actions: [], data: '{}', priority: 0, dismissible: true, inbox: null,
     appMode: 'one', apps: [], startMode: 'now', startsAt: '', endMode: 'never', endsAt: '', audience: 'all', users: '',
-    platforms: [], locales: '', tags: '', minVersion: '', maxVersion: '', draft: false,
+    platforms: [], locales: '', tags: '', minVersion: '', maxVersion: '', draft: false, look: blankLook(),
   };
 }
 
@@ -683,6 +735,7 @@ function buildPayload(f, { forPreview } = {}) {
     data, priority: Number(f.priority) || 0, dismissible: f.dismissible,
   };
   if (f.display !== 'inbox' && f.inbox != null) p.inbox = f.inbox;
+  if (f.display !== 'inbox') p.appearance = lookPayload(f.look);
   for (const [loc, tr] of Object.entries(f.translations)) {
     const actions = (tr.actions || []).slice(0, p.actions.length);
     if (tr.title || tr.body || actions.some(Boolean)) p.translations[loc] = { title: tr.title || undefined, body: tr.body || undefined, actions };
@@ -776,7 +829,11 @@ async function viewCompose(parts, query) {
     }, h('span', { dir: 'auto', text: a.name })))) : null;
     const types = h('div', { class: 'types' }, ['inbox', 'toast', 'banner', 'modal'].map((d) => h('button', {
       type: 'button', class: 'type' + (f.display === d ? ' on' : ''), 'aria-pressed': f.display === d ? 'true' : 'false',
-      onclick: () => { f.display = d; f.inbox = null; render(); changed(); },
+      onclick: () => {
+        f.display = d; f.inbox = null;
+        if (!(POSITIONS[d] || []).includes(f.look.position)) f.look.position = '';
+        render(); changed();
+      },
     }, h('span', { class: 'ic' }, icon(DISPLAY_ICON[d], 18)), h('b', { text: t(d) }), h('small', { text: t(d + 'Desc') }))));
     const levels = h('div', { class: 'chips' }, ['info', 'success', 'warning', 'error'].map((l) => h('button', {
       type: 'button', class: 'chip' + (f.level === l ? ' on' : ''), onclick: () => { f.level = l; render(); changed(); },
@@ -875,6 +932,17 @@ async function viewCompose(parts, query) {
         toggle(t('dismissible'), f.dismissible, (v) => { f.dismissible = v; }),
         toggle(t('showInInbox'), f.display === 'inbox' ? true : (f.inbox ?? inboxDefault), (v) => { f.inbox = v; }, f.display === 'inbox'),
         h('div', { style: 'margin-top:10px' }, field(t('priority'), markInvalid(bind(f, 'priority', { type: 'number', min: 0, max: 100, step: 1, inputmode: 'numeric', style: 'max-width:140px' }), 'priority'), { hint: t('priorityHint'), error: err('priority') })))));
+
+    // Appearance: position, size, duration and delay.
+    if (f.display !== 'inbox') {
+      const appDefaults = (apps.find((a) => a.id === f.app)?.appearance || {})[f.display] || {};
+      const lookErrors = { position: err('appearance.position'), size: err('appearance.size'), duration: err('appearance.duration'), delay: err('appearance.delay') };
+      formEl.appendChild(h('div', { class: 'card' },
+        h('div', { class: 'card-head' }, icon('eye', 18), h('h2', { text: t('appearance') })),
+        h('div', { class: 'card-body' },
+          lookFields(f.display, f.look, changed, { inherited: appDefaults, inheritLabel: t('appDefault'), errors: lookErrors }),
+          h('div', { class: 'hint', text: t('appearanceHint') }))));
+    }
 
     // Schedule.
     const startSeg = h('div', { class: 'seg' }, [['now', t('now')], ...(f.keepStartsAt && editId ? [['keep', dateTime(f.keepStartsAt)]] : []), ['later', t('later')]].map(([k, label]) =>
@@ -988,7 +1056,7 @@ function previewInput(n) {
   return {
     app: n.app, display: n.display, level: n.level, title: n.title, body: n.body, format: n.format,
     translations: n.translations, imageUrl: n.imageUrl, url: n.url, actions: n.actions, data: n.data,
-    priority: n.priority, dismissible: n.dismissible, inbox: n.inbox,
+    priority: n.priority, dismissible: n.dismissible, inbox: n.inbox, appearance: n.appearance,
   };
 }
 
@@ -1297,6 +1365,42 @@ const sw = (label, checked, onchange, disabled) => h('label', { class: 'switch' 
   h('input', { type: 'checkbox', role: 'switch', checked, disabled, onchange: (e) => onchange(e.target.checked, e.target) }));
 
 const fieldErrors = (ex) => (ex.fields && ex.fields.length ? ex.fields.map((f) => f.message).join(' ') : ex.message);
+
+/** The app's default appearance per display type. */
+function lookCard(app, onChange) {
+  const looks = { toast: lookFrom(app.appearance?.toast), banner: lookFrom(app.appearance?.banner), modal: lookFrom(app.appearance?.modal) };
+  let active = 'toast';
+  const body = h('div');
+  const errEl = h('div', { class: 'err-text', hidden: true });
+  const tabs = h('div', { class: 'tabs', style: 'margin-bottom:12px' });
+  const draw = () => {
+    clear(tabs);
+    ['toast', 'banner', 'modal'].forEach((d) => tabs.appendChild(h('button', { type: 'button', class: 'chip' + (d === active ? ' on' : ''), onclick: () => { active = d; draw(); } },
+      icon(DISPLAY_ICON[d], 14), t(d))));
+    clear(body);
+    lookFields(active, looks[active], () => {}, { inheritLabel: t('sdkDefault') }).forEach((n) => body.appendChild(n));
+  };
+  draw();
+  const save = async (e) => {
+    e.preventDefault();
+    errEl.hidden = true;
+    const appearance = {};
+    for (const d of Object.keys(looks)) {
+      const c = lookCompact(looks[d]);
+      if (Object.keys(c).length) appearance[d] = c;
+    }
+    try {
+      onChange(await api('PATCH', '/v1/apps/' + encodeURIComponent(app.id), { appearance }));
+      snack(t('updated'));
+    } catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; }
+  };
+  return h('form', { class: 'card', onsubmit: save },
+    h('div', { class: 'card-head' }, icon('eye', 18), h('h2', { text: t('lookDefaults') })),
+    h('div', { class: 'card-body' },
+      h('div', { class: 'hint', style: 'margin:-2px 0 12px', text: t('lookDefaultsHint') }),
+      tabs, body, errEl,
+      h('div', { style: 'margin-top:14px;display:flex;justify-content:flex-end' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')))));
+}
 
 function signingCard(app, onChange) {
   const appPath = `/v1/apps/${encodeURIComponent(app.id)}`;
@@ -1744,6 +1848,7 @@ async function viewApp(id) {
           h('div', { class: 'field' }, h('label', { class: 'label' }, icon('globe', 15), t('allowedOrigins')), origins, h('div', { class: 'hint', text: t('allowedOriginsHint') })),
           settingsErr,
           h('div', { style: 'margin-top:14px;display:flex;justify-content:flex-end' }, h('button', { class: 'btn primary', type: 'submit' }, t('save'))))),
+      lookCard(app, (updated) => { app = updated; state.apps = null; }),
       pushCard(app),
       h('div', { class: 'card' },
         h('div', { class: 'card-head' }, h('h2', { text: `${t('notifications')}` }), h('a', { class: 'btn ghost sm', href: '#/notifications?app=' + encodeURIComponent(app.id) }, t('viewAll'))),

@@ -177,12 +177,12 @@ type inboxResponse struct {
 	PollAfter int          `json:"pollAfter"`
 }
 
-func (s *Server) buildInbox(ctx context.Context, app string, c model.ClientContext, includeDismissed, targeted bool) ([]inbox.Item, int, error) {
-	cands, err := s.store.Candidates(ctx, app, c.User, targeted)
+func (s *Server) buildInbox(ctx context.Context, app model.App, c model.ClientContext, includeDismissed, targeted bool) ([]inbox.Item, int, error) {
+	cands, err := s.store.Candidates(ctx, app.ID, c.User, targeted)
 	if err != nil {
 		return nil, 0, err
 	}
-	items, unread := inbox.Build(cands, c, includeDismissed)
+	items, unread := inbox.Build(cands, c, includeDismissed, app.Appearance)
 	return items, unread, nil
 }
 
@@ -200,7 +200,7 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	includeDismissed := r.URL.Query().Get("dismissed") == "1" || r.URL.Query().Get("dismissed") == "true"
-	items, unread, err := s.buildInbox(r.Context(), app.ID, c, includeDismissed, targeted)
+	items, unread, err := s.buildInbox(r.Context(), app, c, includeDismissed, targeted)
 	if err != nil {
 		s.internal(w, err)
 		return
@@ -314,7 +314,7 @@ func (s *Server) handleReadAll(w http.ResponseWriter, r *http.Request) {
 		writeUserHashError(w)
 		return
 	}
-	items, _, err := s.buildInbox(r.Context(), app.ID, c, false, targeted)
+	items, _, err := s.buildInbox(r.Context(), app, c, false, targeted)
 	if err != nil {
 		s.internal(w, err)
 		return

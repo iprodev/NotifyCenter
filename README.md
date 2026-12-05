@@ -15,6 +15,7 @@ You write a notification once in the admin panel, or send it from your backend, 
 ## Features
 
 - **Four display types.** Inbox items sit under the bell. Toasts pop up once. Banners stay at the top until closed. Modals ask for attention and can be made impossible to close, for example to force an update.
+- **Display settings.** Position, size, how long it stays and a delay before it appears, for each toast, banner and modal, with defaults per app. Toasts go in any corner or centred, banners at the top or bottom, modals in the middle or as a top or bottom sheet.
 - **Targeting.** Send to everyone or to a list of user IDs, and narrow by platform (`web`, `android`, `ios`, …), language, tags and an app version range.
 - **Translations and RTL.** Add a translation per language, and each client gets its own language. Text direction is detected per notification, so Persian, Sorani Kurdish and Arabic display correctly next to English or Swedish.
 - **Scheduling.** Start now or later, end never or at a set time (or `ttl` in seconds), and save drafts. Ended and archived notifications are cleaned up after a retention period.
@@ -25,7 +26,7 @@ You write a notification once in the admin panel, or send it from your backend, 
 - **Webhooks.** Post notifications to Discord, Slack, or your own service as signed JSON.
 - **Links.** A notification can carry a `url` that opens when it is clicked, in the widget, in the browser push and as a Telegram button.
 - **Several apps at once.** Publish the same notification to a list of apps or to all of them.
-- **Per-user state and stats.** Seen, read, clicked and dismissed are tracked for each user, and the panel shows totals and a 14-day chart.
+- **Per-user state and stats.** Seen, read, clicked and dismissed are tracked for each user, and the panel shows totals and a 14-day chart. The dashboard and delivery reports read counters kept as things happen, so they stay instant with millions of rows.
 - **Safe content.** Bodies are plain text or a small, escaped Markdown subset, rendered on the server. Links are filtered and dangerous URL schemes are rejected.
 - **Mobile-first admin panel** in English and Persian, with light and dark themes. It installs to your home screen, can receive the pushes itself, and has no CDN dependencies.
 - **Documentation on the server.** `/docs` shows the API reference, `/openapi.json` describes it for tools, and `/llms.txt` is a short guide for AI assistants.
@@ -130,16 +131,18 @@ The widget runs in a Shadow DOM, so your CSS and its CSS never clash. It follows
 | `tags` | `[]` | For tag targeting, e.g. `['pro']` |
 | `ui` | `true` | `false` for data only: no bell, no popups |
 | `bell` | `true` | `true` floating, a selector or element to mount into, or `false` |
-| `bellPosition` / `toastPosition` | `bottom-end` / `top-end` | `top-start`, `top-end`, `bottom-start`, `bottom-end` |
+| `bellPosition` / `toastPosition` | `bottom-end` / `top-end` | `top-start`, `top-end`, `bottom-start`, `bottom-end`; toasts also `top-center`, `bottom-center` |
 | `bannerContainer` | overlay at the top | Selector or element to render banners inside |
 | `theme` | `auto` | `auto`, `light` or `dark` |
 | `accent`, `font`, `zIndex` | | Look and stacking |
 | `banners`, `toasts`, `modals` | `true` | Turn individual popup types off |
-| `toastDuration` | `6000` | Milliseconds; `0` keeps toasts open. A notification can override it with `data.duration` |
+| `toastDuration` | `6000` | Milliseconds; `0` keeps toasts open |
 | `realtime` | `true` | Use the live stream when available |
 | `strings` | | Override UI labels, e.g. `{ title: 'Updates' }` |
 | `onAction(action, item)` | | Called on button clicks; return `false` to stop navigation |
 | `onOpen(item)` | | Called when a notification with a `url` is clicked; return `false` to stop navigation |
+
+A notification's own display settings (`appearance`: position, size, duration and delay, set in the panel or the API) win over `toastPosition` and `toastDuration`, and the app's defaults fill the gaps. See [Display settings](docs/API.md#display-settings).
 
 The object it returns has `items` and `unread`, plus `open()`, `close()`, `toggle()`, `refresh()`, `markRead(id)`, `markUnread(id)`, `dismiss(id)`, `markAllRead()`, `setUser(id, hash)`, `setLocale(l)`, `setTags(t)`, `setVersion(v)`, `subscribePush()`, `unsubscribePush()`, `pushState()`, `openTelegram()`, `on(event, fn)` and `destroy()`. The events are `change`, `notification` (a new one arrived), `action`, `click`, `push`, `open`, `close` and `error`. TypeScript types are at `/sdk/notifycenter.d.ts`.
 

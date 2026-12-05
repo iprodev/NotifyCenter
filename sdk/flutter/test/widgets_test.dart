@@ -77,6 +77,59 @@ void main() {
     await cleanup(tester, client);
   });
 
+  testWidgets('each notification brings its own position, duration and delay', (tester) async {
+    final server = FakeServer()
+      ..items = [
+        itemJson('t1', display: 'toast', title: 'Low toast', appearance: {'position': 'bottom-start', 'size': 'small', 'duration': 1}),
+        itemJson('t2', display: 'toast', title: 'Sticky toast', appearance: {'duration': 0}),
+        itemJson('t3', display: 'toast', title: 'Late toast', appearance: {'delay': 2}),
+        itemJson('b1', display: 'banner', title: 'Footer banner', inbox: false, appearance: {'position': 'bottom', 'duration': 2}),
+        itemJson('m1', display: 'modal', title: 'Big modal', inbox: false, appearance: {'size': 'large', 'position': 'top'}),
+      ];
+    final client = newClient(server);
+    await tester.pumpWidget(app(client));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Low toast'), findsOneWidget);
+    expect(find.text('Sticky toast'), findsOneWidget);
+    expect(find.text('Late toast'), findsNothing);
+    expect(find.text('Footer banner'), findsOneWidget);
+    expect(find.text('Big modal'), findsOneWidget);
+    // Bottom toasts and banners sit below the page; the top toast above it.
+    final page = tester.getCenter(find.text('page')).dy;
+    expect(tester.getCenter(find.text('Low toast')).dy, greaterThan(page));
+    expect(tester.getCenter(find.text('Footer banner')).dy, greaterThan(page));
+    expect(tester.getCenter(find.text('Sticky toast')).dy, lessThan(page));
+
+    await tester.pump(const Duration(milliseconds: 1200));
+    expect(find.text('Low toast'), findsNothing); // its own one second
+    expect(find.text('Late toast'), findsNothing); // still waiting
+    expect(find.text('Footer banner'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Late toast'), findsOneWidget); // after its two seconds
+    expect(find.text('Footer banner'), findsNothing); // closed after two seconds
+    await tester.pump(const Duration(seconds: 8));
+    expect(find.text('Sticky toast'), findsOneWidget); // duration 0 stays
+
+    // Closing the banner by time is not a dismissal.
+    final types = {for (final e in server.events) '${e['id']}:${e['type']}'};
+    expect(types, contains('b1:seen'));
+    expect(types, isNot(contains('b1:dismiss')));
+
+    await cleanup(tester, client);
+  });
+
+  test('appearance is parsed from JSON', () {
+    final item = NotifyItem.fromJson(itemJson('x', display: 'toast', appearance: {'position': 'top-center', 'size': 'large', 'duration': 0, 'delay': 1.5}));
+    expect(item.appearance.position, 'top-center');
+    expect(item.appearance.size, 'large');
+    expect(item.appearance.duration, Duration.zero);
+    expect(item.appearance.timed, isFalse);
+    expect(item.appearance.delay, const Duration(milliseconds: 1500));
+    expect(NotifyItem.fromJson(itemJson('y')).appearance, const NotifyAppearance());
+  });
+
   testWidgets('closing a banner dismisses it', (tester) async {
     final server = FakeServer()..items = [itemJson('ban', display: 'banner', title: 'Heads up', inbox: false)];
     final client = newClient(server);

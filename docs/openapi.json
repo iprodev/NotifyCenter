@@ -1229,7 +1229,7 @@
           },
           "pruned": {
            "type": "boolean",
-           "description": "The per-device log is gone; summary comes from the stats"
+           "description": "The per-device log is gone; summary and byKind remain"
           },
           "detailsDays": {
            "type": "integer",
@@ -3497,6 +3497,70 @@
     },
     "additionalProperties": false
    },
+   "Appearance": {
+    "type": "object",
+    "properties": {
+     "position": {
+      "type": "string",
+      "enum": [
+       "top-start",
+       "top-center",
+       "top-end",
+       "bottom-start",
+       "bottom-center",
+       "bottom-end",
+       "top",
+       "bottom",
+       "center"
+      ],
+      "description": "Toasts: top-/bottom- with start, center or end. Banners: top or bottom. Modals: center, top or bottom"
+     },
+     "size": {
+      "type": "string",
+      "enum": [
+       "small",
+       "medium",
+       "large"
+      ]
+     },
+     "duration": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "minimum": 0,
+      "maximum": 3600,
+      "description": "Seconds before it closes by itself; 0 keeps it until closed"
+     },
+     "delay": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "minimum": 0,
+      "maximum": 3600,
+      "description": "Seconds to wait before showing it"
+     }
+    },
+    "additionalProperties": false,
+    "description": "Display settings of a toast, banner or modal. Unset fields use the app's defaults."
+   },
+   "AppAppearance": {
+    "type": "object",
+    "properties": {
+     "toast": {
+      "$ref": "#/components/schemas/Appearance"
+     },
+     "banner": {
+      "$ref": "#/components/schemas/Appearance"
+     },
+     "modal": {
+      "$ref": "#/components/schemas/Appearance"
+     }
+    },
+    "additionalProperties": false,
+    "description": "Default display settings per display type."
+   },
    "NotificationInput": {
     "type": "object",
     "properties": {
@@ -3575,6 +3639,9 @@
      },
      "inbox": {
       "type": "boolean"
+     },
+     "appearance": {
+      "$ref": "#/components/schemas/Appearance"
      },
      "push": {
       "type": "boolean",
@@ -3660,6 +3727,9 @@
      },
      "inbox": {
       "type": "boolean"
+     },
+     "appearance": {
+      "$ref": "#/components/schemas/Appearance"
      },
      "push": {
       "type": "boolean"
@@ -3774,6 +3844,10 @@
      "inbox": {
       "type": "boolean"
      },
+     "appearance": {
+      "$ref": "#/components/schemas/Appearance",
+      "description": "The notification's settings over the app's defaults; absent when none are set"
+     },
      "createdAt": {
       "type": "string",
       "format": "date-time"
@@ -3853,6 +3927,9 @@
      "fcm": {
       "$ref": "#/components/schemas/AppFCM"
      },
+     "appearance": {
+      "$ref": "#/components/schemas/AppAppearance"
+     },
      "createdAt": {
       "type": "string",
       "format": "date-time"
@@ -3919,6 +3996,10 @@
       "type": "boolean",
       "default": true,
       "description": "Clients must send userHash with user IDs. On by default for new apps."
+     },
+     "appearance": {
+      "$ref": "#/components/schemas/AppAppearance",
+      "description": "Replaces all display defaults; {} clears them"
      }
     },
     "additionalProperties": false

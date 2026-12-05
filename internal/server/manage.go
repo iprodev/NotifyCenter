@@ -462,8 +462,12 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 		ID: "preview", App: in.App, Display: in.Display, Level: in.Level, Title: in.Title, Body: in.Body,
 		Format: in.Format, Translations: in.Translations, ImageURL: in.ImageURL, Actions: in.Actions,
 		Data: in.Data, Priority: in.Priority, Dismissible: *in.Dismissible, Inbox: *in.Inbox,
-		Target: in.Target, StartsAt: now.Add(-time.Minute),
+		Appearance: in.Appearance, Target: in.Target, StartsAt: now.Add(-time.Minute),
 	}
-	item := inbox.ToItem(n, model.UserState{}, r.URL.Query().Get("locale"))
+	var defaults model.AppAppearance
+	if app, err := s.store.GetApp(r.Context(), in.App); err == nil {
+		defaults = app.Appearance
+	}
+	item := inbox.ToItem(n, model.UserState{}, r.URL.Query().Get("locale"), defaults)
 	writeJSON(w, http.StatusOK, item)
 }

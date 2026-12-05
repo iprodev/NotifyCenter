@@ -18,6 +18,7 @@ Map<String, dynamic> itemJson(
   Map<String, Object?> data = const {},
   Map<String, bool> state = const {},
   String createdAt = '2026-03-01T12:00:00Z',
+  Map<String, Object?>? appearance,
 }) =>
     {
       'id': id,
@@ -34,6 +35,7 @@ Map<String, dynamic> itemJson(
       'dismissible': dismissible,
       'inbox': inbox,
       'createdAt': createdAt,
+      'appearance': ?appearance,
       'state': {'seen': false, 'read': false, 'clicked': false, 'dismissed': false, ...state},
     };
 

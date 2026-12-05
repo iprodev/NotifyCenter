@@ -142,21 +142,15 @@ type Overview struct {
 func (s *Store) Overview(ctx context.Context, app string, days int) (Overview, error) {
 	var o Overview
 	now := s.Now().UTC()
-	nowMS := ms(now)
-	appFilter, args := "", []any{nowMS}
-	if app != "" {
-		appFilter = " WHERE app_id = ?2"
-		args = append(args, app)
-	}
-	err := s.db.QueryRowContext(ctx, `
-SELECT
-  COALESCE(SUM(CASE WHEN archived_at IS NULL AND draft = 0 AND starts_at <= ?1 AND (ends_at IS NULL OR ends_at > ?1) THEN 1 ELSE 0 END), 0),
-  COALESCE(SUM(CASE WHEN archived_at IS NULL AND draft = 0 AND starts_at > ?1 THEN 1 ELSE 0 END), 0),
-  COALESCE(SUM(CASE WHEN archived_at IS NULL AND draft = 1 THEN 1 ELSE 0 END), 0),
-  COUNT(*)
-FROM notifications`+appFilter, args...).Scan(&o.Active, &o.Scheduled, &o.Draft, &o.Total)
+	counts, err := s.statusCounts(ctx, app)
 	if err != nil {
 		return o, err
+	}
+	for _, c := range counts {
+		o.Active += c.Active
+		o.Scheduled += c.Scheduled
+		o.Draft += c.Draft
+		o.Total += c.Total
 	}
 	if app != "" {
 		o.Apps = 1
@@ -168,24 +162,15 @@ FROM notifications`+appFilter, args...).Scan(&o.Active, &o.Scheduled, &o.Draft, 
 		days = 14
 	}
 	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -(days - 1))
-	sargs := []any{ms(start)}
-	stateFilter := ""
+	args := []any{start.Format("2006-01-02")}
+	filter := ""
 	if app != "" {
-		stateFilter = " AND app_id = ?2"
-		sargs = append(sargs, app)
+		filter, args = " AND app_id = ?2", append(args, app)
 	}
-	bucket := func(col string, a, b, c, d int) string {
-		return `SELECT strftime('%Y-%m-%d', ` + col + ` / 1000, 'unixepoch') AS day, ` +
-			itoa(a) + ` AS s, ` + itoa(b) + ` AS r, ` + itoa(c) + ` AS c, ` + itoa(d) + ` AS d FROM user_states WHERE ` +
-			col + ` >= ?1` + stateFilter
-	}
+	// Interactions come from the daily counters, a few rows per app.
 	rows, err := s.db.QueryContext(ctx, `
-SELECT day, SUM(s), SUM(r), SUM(c), SUM(d) FROM (
-  `+bucket("seen_at", 1, 0, 0, 0)+`
-  UNION ALL `+bucket("read_at", 0, 1, 0, 0)+`
-  UNION ALL `+bucket("clicked_at", 0, 0, 1, 0)+`
-  UNION ALL `+bucket("dismissed_at", 0, 0, 0, 1)+`
-) GROUP BY day`, sargs...)
+SELECT day, SUM(seen), SUM(read), SUM(clicked), SUM(dismissed) FROM daily_stats
+WHERE day >= ?1`+filter+` GROUP BY day`, args...)
 	if err != nil {
 		return o, err
 	}
@@ -213,11 +198,16 @@ SELECT day, SUM(s), SUM(r), SUM(c), SUM(d) FROM (
 		o.Period.Dismissed += dc.Dismissed
 	}
 
+	// Users who saw something in the period. User IDs belong to an app, so
+	// over all apps the counts of each app are added up.
 	uargs := []any{ms(start)}
+	ufilter := ""
 	if app != "" {
-		uargs = append(uargs, app)
+		ufilter, uargs = " AND a.id = ?2", append(uargs, app)
 	}
-	err = s.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT user_id) FROM user_states WHERE seen_at >= ?1`+stateFilter, uargs...).Scan(&o.Users)
+	err = s.db.QueryRowContext(ctx, `
+SELECT COALESCE(SUM((SELECT COUNT(*) FROM user_activity u WHERE u.app_id = a.id AND u.last_seen >= ?1)), 0)
+FROM apps a WHERE 1`+ufilter, uargs...).Scan(&o.Users)
 	return o, err
 }
 

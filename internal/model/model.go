@@ -42,12 +42,14 @@ type App struct {
 	SecretHint     string   `json:"secretHint"`
 	AllowedOrigins []string `json:"allowedOrigins"`
 	// RequireSignedUsers makes clients prove user IDs with UserSignature.
-	RequireSignedUsers bool      `json:"requireSignedUsers"`
-	SigningSecret      string    `json:"signingSecret"`
-	FCM                AppFCM    `json:"fcm"`
-	CreatedAt          time.Time `json:"createdAt"`
-	UpdatedAt          time.Time `json:"updatedAt"`
-	Counts             AppCounts `json:"counts"`
+	RequireSignedUsers bool   `json:"requireSignedUsers"`
+	SigningSecret      string `json:"signingSecret"`
+	FCM                AppFCM `json:"fcm"`
+	// Appearance holds default display settings per display type.
+	Appearance AppAppearance `json:"appearance"`
+	CreatedAt  time.Time     `json:"createdAt"`
+	UpdatedAt  time.Time     `json:"updatedAt"`
+	Counts     AppCounts     `json:"counts"`
 }
 
 // AppFCM describes the Firebase project an app sends FCM pushes with.
@@ -134,6 +136,7 @@ type Notification struct {
 	Priority     int                    `json:"priority"`
 	Dismissible  bool                   `json:"dismissible"`
 	Inbox        bool                   `json:"inbox"`
+	Appearance   Appearance             `json:"appearance"`
 	Push         bool                   `json:"push"`
 	PushedAt     *time.Time             `json:"pushedAt"`
 	Target       Target                 `json:"target"`
@@ -198,6 +201,7 @@ func (n *Notification) ToInput() NotificationInput {
 		Actions:      n.Actions,
 		Data:         n.Data,
 		Priority:     n.Priority,
+		Appearance:   n.Appearance,
 		Dismissible:  &dismissible,
 		Inbox:        &inbox,
 		Push:         n.Push,

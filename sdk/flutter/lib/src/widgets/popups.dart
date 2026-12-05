@@ -27,6 +27,10 @@ enum NotifyToastPosition { top, bottom }
 /// (or bottom) and close by themselves. A modal covers the app until it is
 /// closed or one of its buttons is pressed; modals that are not dismissible
 /// stay until they end.
+///
+/// Each notification can bring its own [NotifyAppearance] (position, size,
+/// duration and delay, set in the admin panel); it wins over the settings
+/// here.
 class NotifyCenterPopups extends StatefulWidget {
   const NotifyCenterPopups({
     super.key,
@@ -45,8 +49,8 @@ class NotifyCenterPopups extends StatefulWidget {
   final bool toasts;
   final bool modals;
 
-  /// How long toasts stay. A notification can override it with a
-  /// `duration` in milliseconds in its data; zero keeps it open.
+  /// How long toasts stay unless a notification sets its own duration;
+  /// zero keeps them open.
   final Duration toastDuration;
   final NotifyToastPosition toastPosition;
   final int maxToasts;
@@ -62,6 +66,11 @@ class _NotifyCenterPopupsState extends State<NotifyCenterPopups> {
   final List<NotifyItem> _toasts = [];
   final Map<String, Timer> _timers = {};
   final Set<String> _closed = {};
+  // Delayed popups: the ones whose wait is over, and the running waits.
+  final Set<String> _waited = {};
+  final Map<String, Timer> _delayTimers = {};
+  // Banners and modals with a duration that are shown on this screen.
+  final Set<String> _timedShown = {};
 
   @override
   void didChangeDependencies() {
@@ -78,17 +87,50 @@ class _NotifyCenterPopupsState extends State<NotifyCenterPopups> {
   @override
   void dispose() {
     _client?.removeListener(_onChange);
-    for (final t in _timers.values) {
+    for (final t in [..._timers.values, ..._delayTimers.values]) {
       t.cancel();
     }
     _timers.clear();
+    _delayTimers.clear();
     super.dispose();
   }
 
   Duration _durationFor(NotifyItem item) {
+    final own = item.appearance.duration;
+    if (own != null) return own;
     final ms = item.data['duration'];
     if (ms is num) return Duration(milliseconds: ms.toInt());
     return widget.toastDuration;
+  }
+
+  /// Whether a popup's delay has passed. The first time it is asked about
+  /// a delayed item, it starts a timer that checks again.
+  bool _ready(NotifyItem item, {bool schedule = false}) {
+    final delay = item.appearance.delay;
+    if (delay == null || delay <= Duration.zero || _waited.contains(item.id)) return true;
+    if (schedule && !_delayTimers.containsKey(item.id)) {
+      _delayTimers[item.id] = Timer(delay, () {
+        _delayTimers.remove(item.id);
+        _waited.add(item.id);
+        _onChange();
+        _rebuild();
+      });
+    }
+    return false;
+  }
+
+  /// A banner or modal with a duration is shown once, like a toast: while
+  /// unseen, or while it is already on screen.
+  bool _timedOk(NotifyItem item) =>
+      !item.appearance.timed || !item.state.seen || _timedShown.contains(item.id);
+
+  void _startTimed(NotifyItem item) {
+    if (!item.appearance.timed || _timedShown.contains(item.id)) return;
+    _timedShown.add(item.id);
+    _timers[item.id] = Timer(item.appearance.duration!, () {
+      _timers.remove(item.id);
+      _close(item, dismiss: false);
+    });
   }
 
   void _onChange() {
@@ -100,6 +142,7 @@ class _NotifyCenterPopupsState extends State<NotifyCenterPopups> {
     if (widget.toasts) {
       for (final item in snap.pendingToasts) {
         if (_shownToasts.contains(item.id) || _toasts.length >= widget.maxToasts) continue;
+        if (!_ready(item, schedule: true)) continue;
         _shownToasts.add(item.id);
         _toasts.add(item);
         final d = _durationFor(item);
@@ -118,12 +161,24 @@ class _NotifyCenterPopupsState extends State<NotifyCenterPopups> {
       }
     }
     if (widget.banners) {
+      for (final b in snap.banners) {
+        _ready(b, schedule: true);
+      }
       for (final b in _visibleBanners(snap)) {
+        _startTimed(b);
         if (!b.state.seen) client.markSeen(b.id);
       }
     }
+    if (widget.modals) {
+      for (final m in snap.pendingModals) {
+        _ready(m, schedule: true);
+      }
+    }
     final modal = _modal(snap);
-    if (modal != null && !modal.state.seen) client.markSeen(modal.id);
+    if (modal != null) {
+      _startTimed(modal);
+      if (!modal.state.seen) client.markSeen(modal.id);
+    }
     if (changed) _rebuild();
   }
 
@@ -149,15 +204,58 @@ class _NotifyCenterPopupsState extends State<NotifyCenterPopups> {
   }
 
   List<NotifyItem> _visibleBanners(InboxSnapshot snap) => widget.banners
-      ? snap.banners.where((b) => !_closed.contains(b.id)).take(widget.maxBanners).toList()
+      ? snap.banners
+          .where((b) => !_closed.contains(b.id) && _timedOk(b) && _ready(b))
+          .take(widget.maxBanners)
+          .toList()
       : const [];
 
   NotifyItem? _modal(InboxSnapshot snap) {
     if (!widget.modals) return null;
     for (final m in snap.pendingModals) {
-      if (!_closed.contains(m.id)) return m;
+      if (!_closed.contains(m.id) && _timedOk(m) && _ready(m)) return m;
     }
     return null;
+  }
+
+  bool _toastAtBottom(NotifyItem t) =>
+      t.appearance.position == null ? widget.toastPosition == NotifyToastPosition.bottom : t.appearance.atBottom;
+
+  Widget _toastColumn(List<NotifyItem> toasts, {required bool bottom}) {
+    return Positioned(
+      left: 0,
+      right: 0,
+      top: bottom ? null : 0,
+      bottom: bottom ? 0 : null,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            verticalDirection: bottom ? VerticalDirection.up : VerticalDirection.down,
+            children: [
+              for (final t in toasts)
+                Padding(
+                  key: ValueKey('toast-${t.id}'),
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Align(
+                    alignment: _toastAlignment(t.appearance.position),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: _toastWidth(t.appearance.size)),
+                      child: _ToastView(
+                        item: t,
+                        duration: _durationFor(t),
+                        fromTop: !bottom,
+                        onClose: () => _removeToast(t.id),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _close(NotifyItem item, {bool dismiss = true}) {
@@ -171,74 +269,48 @@ class _NotifyCenterPopupsState extends State<NotifyCenterPopups> {
     final scope = NotifyCenterScope.dataOf(context);
     final snap = scope.client.snapshot;
     final banners = _visibleBanners(snap);
+    final top = [for (final b in banners) if (b.appearance.position != 'bottom') b];
+    final bottom = [for (final b in banners) if (b.appearance.position == 'bottom') b];
     final modal = _modal(snap);
     final padding = MediaQuery.paddingOf(context);
     final toasts = [for (final t in _toasts) snap.find(t.id) ?? t];
+    final topToasts = [for (final t in toasts) if (!_toastAtBottom(t)) t];
+    final bottomToasts = [for (final t in toasts) if (_toastAtBottom(t)) t];
+
+    Widget banner(NotifyItem b, {double topInset = 0, double bottomInset = 0}) => _BannerView(
+          key: ValueKey('banner-${b.id}'),
+          item: b,
+          topInset: topInset,
+          bottomInset: bottomInset,
+          onClose: () => _close(b),
+          onAction: (_) {
+            if (b.dismissible) _close(b, dismiss: false);
+          },
+          onOpen: () {
+            unawaited(runNotifyOpen(context, b));
+            if (b.dismissible) _close(b, dismiss: false);
+          },
+        );
 
     return Stack(
       children: [
         Column(
           children: [
-            for (var i = 0; i < banners.length; i++)
-              _BannerView(
-                key: ValueKey('banner-${banners[i].id}'),
-                item: banners[i],
-                topInset: i == 0 ? padding.top : 0,
-                onClose: () => _close(banners[i]),
-                onAction: (_) {
-                  if (banners[i].dismissible) _close(banners[i], dismiss: false);
-                },
-                onOpen: () {
-                  final b = banners[i];
-                  unawaited(runNotifyOpen(context, b));
-                  if (b.dismissible) _close(b, dismiss: false);
-                },
-              ),
+            for (var i = 0; i < top.length; i++) banner(top[i], topInset: i == 0 ? padding.top : 0),
             Expanded(
               child: MediaQuery.removePadding(
                 context: context,
-                removeTop: banners.isNotEmpty,
+                removeTop: top.isNotEmpty,
+                removeBottom: bottom.isNotEmpty,
                 child: widget.child,
               ),
             ),
+            for (var i = 0; i < bottom.length; i++)
+              banner(bottom[i], bottomInset: i == bottom.length - 1 ? padding.bottom : 0),
           ],
         ),
-        if (toasts.isNotEmpty)
-          Positioned(
-            left: 0,
-            right: 0,
-            top: widget.toastPosition == NotifyToastPosition.top ? 0 : null,
-            bottom: widget.toastPosition == NotifyToastPosition.bottom ? 0 : null,
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 440),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      verticalDirection: widget.toastPosition == NotifyToastPosition.top
-                          ? VerticalDirection.down
-                          : VerticalDirection.up,
-                      children: [
-                        for (final t in toasts)
-                          Padding(
-                            key: ValueKey('toast-${t.id}'),
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: _ToastView(
-                              item: t,
-                              duration: _durationFor(t),
-                              fromTop: widget.toastPosition == NotifyToastPosition.top,
-                              onClose: () => _removeToast(t.id),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+        if (topToasts.isNotEmpty) _toastColumn(topToasts, bottom: false),
+        if (bottomToasts.isNotEmpty) _toastColumn(bottomToasts, bottom: true),
         if (modal != null)
           Positioned.fill(
             child: _ModalView(
@@ -255,18 +327,34 @@ class _NotifyCenterPopupsState extends State<NotifyCenterPopups> {
   }
 }
 
+/// Toast widths by size.
+double _toastWidth(String? size) => switch (size) {
+      'small' => 340,
+      'large' => 560,
+      _ => 440,
+    };
+
+AlignmentDirectional _toastAlignment(String? position) {
+  if (position == null) return AlignmentDirectional.center;
+  if (position.endsWith('-start')) return AlignmentDirectional.centerStart;
+  if (position.endsWith('-end')) return AlignmentDirectional.centerEnd;
+  return AlignmentDirectional.center;
+}
+
 class _BannerView extends StatelessWidget {
   const _BannerView({
     super.key,
     required this.item,
-    required this.topInset,
     required this.onClose,
     required this.onAction,
     required this.onOpen,
+    this.topInset = 0,
+    this.bottomInset = 0,
   });
 
   final NotifyItem item;
   final double topInset;
+  final double bottomInset;
   final VoidCallback onClose;
   final void Function(NotifyAction action) onAction;
   final VoidCallback onOpen;
@@ -275,7 +363,18 @@ class _BannerView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final c = NotifyLevelColors.of(item.level, theme.brightness);
-    final textStyle = theme.textTheme.bodyMedium?.copyWith(color: c.foreground);
+    final size = item.appearance.size;
+    final base = switch (size) {
+      'small' => theme.textTheme.bodySmall,
+      'large' => theme.textTheme.bodyLarge,
+      _ => theme.textTheme.bodyMedium,
+    };
+    final textStyle = base?.copyWith(color: c.foreground);
+    final pad = switch (size) {
+      'small' => 5.0,
+      'large' => 16.0,
+      _ => 10.0,
+    };
     return Directionality(
       textDirection: item.direction,
       child: Material(
@@ -283,7 +382,7 @@ class _BannerView extends StatelessWidget {
         child: InkWell(
           onTap: item.url != null ? onOpen : null,
           child: Padding(
-            padding: EdgeInsets.fromLTRB(16, topInset + 10, 8, 10),
+            padding: EdgeInsets.fromLTRB(16, topInset + pad, 8, bottomInset + pad),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -456,9 +555,24 @@ class _ModalView extends StatelessWidget {
     final theme = Theme.of(context);
     final strings = NotifyCenterScope.dataOf(context).strings;
     final narrow = MediaQuery.sizeOf(context).width < 520;
+    final position = item.appearance.position;
+    // On phones a modal is a sheet at the bottom, or at the top when asked.
+    final atTop = position == 'top';
     final radius = narrow
-        ? const BorderRadius.vertical(top: Radius.circular(24))
+        ? (atTop
+            ? const BorderRadius.vertical(bottom: Radius.circular(24))
+            : const BorderRadius.vertical(top: Radius.circular(24)))
         : BorderRadius.circular(22);
+    final alignment = switch (position) {
+      'top' => Alignment.topCenter,
+      'bottom' => Alignment.bottomCenter,
+      _ => narrow ? Alignment.bottomCenter : Alignment.center,
+    };
+    final maxWidth = switch (item.appearance.size) {
+      'small' => 360.0,
+      'large' => 600.0,
+      _ => 440.0,
+    };
     final image = item.imageUrl;
 
     final card = Material(
@@ -469,7 +583,7 @@ class _ModalView extends StatelessWidget {
       elevation: 12,
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: narrow ? double.infinity : 440,
+          maxWidth: narrow ? double.infinity : maxWidth,
           maxHeight: MediaQuery.sizeOf(context).height * 0.9,
         ),
         child: Stack(
@@ -487,7 +601,12 @@ class _ModalView extends StatelessWidget {
                       errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
                     ),
                   Padding(
-                    padding: EdgeInsets.fromLTRB(24, 24, 24, 20 + (narrow ? MediaQuery.paddingOf(context).bottom : 0)),
+                    padding: EdgeInsets.fromLTRB(
+                      24,
+                      24 + (narrow && atTop ? MediaQuery.paddingOf(context).top : 0),
+                      24,
+                      20 + (narrow && !atTop ? MediaQuery.paddingOf(context).bottom : 0),
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -541,9 +660,10 @@ class _ModalView extends StatelessWidget {
           child: ColoredBox(
             color: Colors.black.withValues(alpha: 0.5),
             child: SafeArea(
+              top: !narrow,
               bottom: !narrow,
               child: Align(
-                alignment: narrow ? Alignment.bottomCenter : Alignment.center,
+                alignment: alignment,
                 child: Padding(
                   padding: narrow ? EdgeInsets.zero : const EdgeInsets.all(20),
                   // Taps on the card must not close the modal.
