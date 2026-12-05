@@ -1,4 +1,4 @@
-## Unreleased
+## 1.4.0
 
 - Display settings: `NotifyItem.appearance` (`NotifyAppearance` with
   `position`, `size`, `duration` and `delay`). `NotifyCenterPopups` uses
