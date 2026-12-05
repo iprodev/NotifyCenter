@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.1.0 — 2026-12-05
+
+### Push notifications
+- Notifications with `"push": true` are also sent as push notifications when they start, through Web Push, Firebase Cloud Messaging and Telegram, in each subscriber's language and with the same targeting.
+- Web Push needs no setup: the server makes its VAPID key on first start and encrypts payloads end to end (RFC 8291). `/sdk/push-sw.js` is a ready service worker.
+- FCM uses a Firebase service account per app, so apps can belong to different Firebase projects.
+- A Telegram bot, connected in the settings, works over long polling and needs no public address. Users connect with one-time links; owners can connect their own chats, groups and channels to get every push of an app.
+- A delivery queue with retries; subscriptions that are gone or keep failing are removed. Push counts per notification and a test button per app.
+
+### Server
+- `url` on notifications, opened when the notification is clicked.
+- Signed users: apps can require `userHash = HMAC-SHA256(signing secret, user ID)` from clients, so a public key alone cannot read another user's inbox.
+- Scoped API keys per app with `publish` and `manage` scopes, expiry, last use and revocation.
+- `POST /v1/notifications/broadcast` publishes to several apps or all apps.
+- `/docs`, `/openapi.json`, `/llms.txt` and `/llms-full.txt`.
+
+### Admin panel
+- Link field, push switch and multi-app sending in the composer; push stats and link on the detail page.
+- API keys, signed users with code samples, and push setup (Firebase, Telegram chats, this browser, test) on each app's page.
+- Telegram bot and Web Push contact in the settings.
+
+### Client libraries
+- Web: `userHash`, links, `subscribePush()`, `openTelegram()`, a push button in the inbox and TypeScript types (`/sdk/notifycenter.d.ts`).
+- Flutter 1.1.0: `userHash`, links with `onOpen`, `registerPushToken()` for FCM and `telegramLink()`.
+- PHP: `broadcastApps()` and `Client::userHash()`.
+- New Go client in `sdk/go` and a WordPress plugin in `sdk/wordpress`.
+
+### Deployment
+- `.github/workflows/deploy.yml` installs or upgrades the server over SSH from the Actions tab, or on every release.
+
 ## 1.0.0 — 2026-12-05
 
 First stable release. The `/v1` HTTP API, the web SDK options and the Flutter and PHP client interfaces are now stable: later 1.x releases only add to them.

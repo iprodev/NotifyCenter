@@ -17,6 +17,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -460,5 +462,64 @@ func TestTelegramDelivery(t *testing.T) {
 	res := e.admin("POST", "/v1/apps/shop/push/test", nil).json(t)["results"].([]any)
 	if len(res) != 1 || res[0].(map[string]any)["result"] != "delivered" {
 		t.Fatalf("test: %v", res)
+	}
+}
+
+func TestDocs(t *testing.T) {
+	e := newEnv(t)
+	r := e.do("GET", "/docs", nil)
+	body := string(r.body)
+	if r.code != 200 || !strings.Contains(body, `<h2 id="push-for-clients">`) || !strings.Contains(body, `<a href="#signed-users">`) ||
+		!strings.Contains(body, "<table>") || !strings.Contains(r.header.Get("Content-Security-Policy"), "default-src 'none'") {
+		t.Fatalf("docs: %d %.300s", r.code, body)
+	}
+	if strings.Contains(body, "<script") {
+		t.Fatal("the docs page must not contain scripts")
+	}
+	r = e.do("GET", "/llms.txt", nil)
+	if r.code != 200 || !strings.Contains(string(r.body), "http://example.com/v1/notifications") || strings.Contains(string(r.body), "{base}") {
+		t.Fatalf("llms.txt: %s", r.body)
+	}
+	if full := string(e.do("GET", "/llms-full.txt", nil).body); !strings.Contains(full, "## Push administration") {
+		t.Fatal("llms-full.txt lacks the reference")
+	}
+
+	// Every API route is in the OpenAPI description.
+	var spec struct {
+		Paths map[string]map[string]any `json:"paths"`
+	}
+	if err := json.Unmarshal(e.do("GET", "/openapi.json", nil).body, &spec); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile("server.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := regexp.MustCompile(`mux\.Handle(?:Func)?\("(GET|POST|PATCH|PUT|DELETE) (/[^"]*)"`).FindAllStringSubmatch(string(src), -1)
+	if len(routes) < 30 {
+		t.Fatalf("found only %d routes", len(routes))
+	}
+	for _, m := range routes {
+		method, path := strings.ToLower(m[1]), m[2]
+		if strings.HasPrefix(path, "/sdk/") || strings.HasPrefix(path, "/admin") || path == "/{$}" || path == "/favicon.ico" {
+			continue
+		}
+		if _, ok := spec.Paths[path][method]; !ok {
+			t.Errorf("openapi.json lacks %s %s", m[1], path)
+		}
+	}
+}
+
+func TestRenderMarkdown(t *testing.T) {
+	out := renderMarkdown("# T\n\nText with `a|b` and **bold** and [x](javascript:alert(1)) and [y](#z).\n\n| A | B |\n|---|---|\n| `x|y` | <b> |\n\n- one\n- two\n\n1. first\n2. second\n\n```json\n{\"a\": \"<\"}\n```\n")
+	for _, want := range []string{`<h1 id="t">T</h1>`, `<code>a|b</code>`, `<strong>bold</strong>`, `[x](javascript:alert(1))`, `<a href="#z">y</a>`,
+		`<td><code>x|y</code></td><td>&lt;b&gt;</td>`, `<ul><li>one</li><li>two</li></ul>`, `<ol><li>first</li><li>second</li></ol>`,
+		`<pre><code class="language-json">{&#34;a&#34;: &#34;&lt;&#34;}</code></pre>`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s in\n%s", want, out)
+		}
+	}
+	if slug("`GET /v1/inbox`") != "get-v1inbox" || slug("Push for clients") != "push-for-clients" {
+		t.Fatal("slug")
 	}
 }

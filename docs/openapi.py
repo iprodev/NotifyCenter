@@ -1,0 +1,223 @@
+# Generates docs/openapi.json, the OpenAPI description served at /openapi.json.
+# Edit this file, then run:  python3 docs/openapi.py docs/openapi.json
+import json, sys
+
+def ref(name): return {"$ref": f"#/components/schemas/{name}"}
+def arr(x): return {"type": "array", "items": x}
+S = lambda **kw: {"type": "string", **kw}
+B = {"type": "boolean"}
+I = lambda **kw: {"type": "integer", **kw}
+T = {"type": "string", "format": "date-time"}
+TN = {"type": ["string", "null"], "format": "date-time"}
+def obj(props, required=None, extra=False, desc=None):
+    o = {"type": "object", "properties": props}
+    if required: o["required"] = required
+    if not extra: o["additionalProperties"] = False
+    if desc: o["description"] = desc
+    return o
+
+schemas = {
+ "Error": obj({"error": obj({"code": S(), "message": S(), "fields": arr(ref("FieldError"))}, ["code", "message"])}, ["error"]),
+ "FieldError": obj({"field": S(), "message": S()}, ["field", "message"]),
+ "Action": obj({"id": S(), "label": S(maxLength=60), "url": S(description="https://…, /path, mailto:, tel: or an app deep link")}, ["label"]),
+ "Translation": obj({"title": S(), "body": S(), "actions": arr(S(description="Button label, in the order of actions"))}),
+ "Target": obj({"users": arr(S()), "platforms": arr(S(examples=["web", "android", "ios"])), "locales": arr(S()), "tags": arr(S()),
+                "minVersion": S(), "maxVersion": S()}, desc="Empty fields do not restrict."),
+ "Stats": obj({"seen": I(), "read": I(), "clicked": I(), "dismissed": I(), "pushSent": I(), "pushFailed": I()}),
+ "NotificationInput": obj({
+    "app": S(description="App ID. Required with the admin token or a session"),
+    "display": S(enum=["inbox", "toast", "banner", "modal"], default="inbox"),
+    "level": S(enum=["info", "success", "warning", "error"], default="info"),
+    "title": S(maxLength=200), "body": S(maxLength=5000), "format": S(enum=["text", "markdown"], default="text"),
+    "translations": {"type": "object", "additionalProperties": ref("Translation")},
+    "imageUrl": S(format="uri"), "url": S(description="Opened when the notification is clicked"),
+    "actions": {**arr(ref("Action")), "maxItems": 3},
+    "data": {"type": "object", "description": "Your JSON, up to 8 KB"},
+    "priority": I(minimum=0, maximum=100), "dismissible": B, "inbox": B,
+    "push": {"type": "boolean", "description": "Also send as a push notification when it starts"},
+    "target": ref("Target"), "startsAt": T, "endsAt": TN,
+    "ttl": I(description="Seconds; sets endsAt = startsAt + ttl"), "draft": B,
+ }, ["title"]),
+ "Notification": obj({
+    "id": S(), "app": S(), "display": S(), "level": S(), "title": S(), "body": S(), "format": S(),
+    "translations": {"type": "object", "additionalProperties": ref("Translation")},
+    "imageUrl": S(), "url": S(), "actions": arr(ref("Action")), "data": {"type": "object"}, "priority": I(),
+    "dismissible": B, "inbox": B, "push": B, "pushedAt": TN, "target": ref("Target"), "startsAt": T, "endsAt": TN,
+    "draft": B, "archivedAt": TN, "createdAt": T, "updatedAt": T,
+    "status": S(enum=["draft", "scheduled", "active", "expired", "archived"]), "stats": ref("Stats"),
+ }, extra=True),
+ "InboxItem": obj({
+    "id": S(), "display": S(), "level": S(), "title": S(), "html": S(description="Safe HTML"), "text": S(),
+    "locale": S(), "dir": S(enum=["ltr", "rtl"]), "imageUrl": S(), "url": S(), "actions": arr(ref("Action")),
+    "data": {"type": "object"}, "priority": I(), "dismissible": B, "inbox": B, "createdAt": T, "endsAt": TN,
+    "state": obj({"seen": B, "read": B, "clicked": B, "dismissed": B}),
+ }, extra=True),
+ "Inbox": obj({"items": arr(ref("InboxItem")), "unread": I(), "pollAfter": I()}),
+ "App": obj({
+    "id": S(), "name": S(), "publicKey": S(), "secretHint": S(), "allowedOrigins": arr(S()),
+    "requireSignedUsers": B, "signingSecret": S(), "fcm": ref("AppFCM"), "createdAt": T, "updatedAt": T,
+    "counts": obj({"active": I(), "scheduled": I(), "draft": I(), "total": I()}, extra=True),
+    "secretKey": S(description="Only when created or rotated"),
+ }, extra=True),
+ "AppFCM": obj({"configured": B, "projectId": S(), "clientEmail": S()}),
+ "AppInput": obj({"id": S(pattern="^[a-z0-9][a-z0-9-]{0,39}$"), "name": S(), "allowedOrigins": arr(S()), "requireSignedUsers": B}),
+ "APIKey": obj({"id": S(), "app": S(), "name": S(), "hint": S(), "scopes": arr(S(enum=["publish", "manage"])),
+                "createdAt": T, "expiresAt": TN, "lastUsedAt": TN, "revokedAt": TN}),
+ "KeyInput": obj({"name": S(maxLength=80), "scopes": arr(S(enum=["publish", "manage"])), "expiresInDays": I(minimum=0, maximum=3650)}, ["name", "scopes"]),
+ "WebPushSubscription": obj({"endpoint": S(format="uri"), "keys": obj({"p256dh": S(), "auth": S()}, ["p256dh", "auth"])}, ["endpoint", "keys"], extra=True),
+ "PushSubscription": obj({"id": S(), "app": S(), "kind": S(enum=["webpush", "fcm", "telegram"]), "user": S(), "owner": B,
+                          "platform": S(), "locale": S(), "version": S(), "tags": arr(S()), "label": S(), "createdAt": T,
+                          "updatedAt": T, "lastSuccessAt": TN, "failures": I(), "lastError": S()}),
+ "PushCounts": obj({"webpush": I(), "fcm": I(), "telegram": I(), "owner": I(), "users": I(), "pending": I()}),
+ "PushSettings": obj({"webPush": obj({"publicKey": S(), "contact": S(), "managed": B}),
+                      "telegram": obj({"configured": B, "managed": B, "running": B, "bot": S(), "error": S()})}),
+}
+
+def resp(code, desc, schema=None):
+    r = {"description": desc}
+    if schema: r["content"] = {"application/json": {"schema": schema}}
+    return {str(code): r}
+
+ERR = {"default": {"description": "Error", "content": {"application/json": {"schema": ref("Error")}}}}
+def body(schema, required=True): return {"required": required, "content": {"application/json": {"schema": schema}}}
+def op(summary, tag, security, responses, req=None, params=None, desc=None):
+    o = {"summary": summary, "tags": [tag], "responses": {**responses, **ERR}}
+    if security is not None: o["security"] = security
+    if req: o["requestBody"] = req
+    if params: o["parameters"] = params
+    if desc: o["description"] = desc
+    return o
+
+PK = [{"publicKey": []}, {"publicKeyQuery": []}]
+MG = [{"bearer": []}, {"session": []}]
+AD = [{"bearer": []}, {"session": []}]
+NONE = []
+def q(name, desc, required=False, schema=None): return {"name": name, "in": "query", "required": required, "description": desc, "schema": schema or S()}
+def p(name): return {"name": name, "in": "path", "required": True, "schema": S()}
+H_IDEM = {"name": "Idempotency-Key", "in": "header", "required": False, "schema": S(maxLength=200)}
+USERHASH = q("userHash", "Required when the app requires signed users")
+CTX = [q("user", "User ID or anonymous device ID", True), USERHASH, q("platform", "web, android, ios…"), q("locale", "fa, ckb, sv…"),
+       q("version", "App version"), q("tags", "Comma separated")]
+
+paths = {
+ "/v1/inbox": {"get": op("A user's live notifications", "Client", PK, resp(200, "Inbox", ref("Inbox")) | resp(304, "Not modified"),
+                         params=CTX + [q("dismissed", "1 to include dismissed")])},
+ "/v1/inbox/events": {"post": op("Record seen, read, click, dismiss or unread", "Client", PK, resp(200, "Applied", obj({"applied": I()})),
+    req=body(obj({"user": S(), "userHash": S(), "id": S(), "type": S(enum=["seen", "read", "click", "dismiss", "unread"]),
+                  "events": arr(obj({"id": S(), "type": S()}))}, ["user"])))},
+ "/v1/inbox/read-all": {"post": op("Mark every visible inbox notification read", "Client", PK, resp(200, "Updated", obj({"updated": I()})),
+    req=body(obj({"user": S(), "userHash": S(), "platform": S(), "locale": S(), "version": S(), "tags": arr(S())}, ["user"])))},
+ "/v1/stream": {"get": op("Server-Sent Events: ready, changed, state", "Client", PK, {"200": {"description": "text/event-stream"}},
+    params=[q("user", "User ID", True), USERHASH])},
+ "/v1/push/config": {"get": op("Push channels this server and app offer", "Push", PK, resp(200, "Config", obj({
+    "webPush": obj({"enabled": B, "publicKey": S()}), "fcm": obj({"enabled": B}), "telegram": obj({"enabled": B, "bot": S()})})))},
+ "/v1/push/subscriptions": {"post": op("Register a browser (Web Push) or app install (FCM)", "Push", PK,
+    resp(201, "Saved", obj({"id": S(), "type": S(), "fcmConfigured": B})),
+    req=body(obj({"user": S(), "userHash": S(), "type": S(enum=["webpush", "fcm"]), "subscription": ref("WebPushSubscription"),
+                  "token": S(description="FCM registration token"), "platform": S(), "locale": S(), "version": S(),
+                  "tags": arr(S()), "label": S()}, ["user", "type"])))},
+ "/v1/push/unsubscribe": {"post": op("Remove a browser or app install", "Push", PK, resp(200, "Done", obj({"removed": B})),
+    req=body(obj({"type": S(enum=["webpush", "fcm"]), "endpoint": S(), "token": S()}, ["type"])))},
+ "/v1/push/telegram/link": {"post": op("One-time t.me link that connects the user's Telegram", "Push", PK,
+    resp(201, "Link", obj({"url": S(), "bot": S(), "expiresAt": T})),
+    req=body(obj({"user": S(), "userHash": S(), "locale": S()}, ["user"])))},
+
+ "/v1/notifications": {
+    "get": op("List notifications, newest first", "Notifications", MG, resp(200, "Page", obj({"items": arr(ref("Notification")), "nextCursor": S()})),
+              params=[q("app", "App ID"), q("status", "all, active, scheduled, draft, expired, archived"), q("q", "Search"),
+                      q("limit", "1–100", schema=I()), q("cursor", "nextCursor of the previous page")],
+              desc="Scope: manage."),
+    "post": op("Create a notification", "Notifications", MG, resp(201, "Created", ref("Notification")) | resp(200, "Idempotent replay", ref("Notification")),
+               req=body(ref("NotificationInput")), params=[H_IDEM], desc="Scope: publish."),
+ },
+ "/v1/notifications/broadcast": {"post": op("Create the same notification in several or all apps", "Notifications", AD,
+    resp(201, "Created", obj({"notifications": arr(ref("Notification"))})),
+    req=body({"allOf": [ref("NotificationInput"), obj({"apps": arr(S()), "allApps": B}, extra=True)]}), params=[H_IDEM],
+    desc="Admin token or session only.")},
+ "/v1/notifications/{id}": {
+    "parameters": [p("id")],
+    "get": op("Get a notification with stats", "Notifications", MG, resp(200, "Notification", ref("Notification")), desc="Scope: manage."),
+    "patch": op("Update some fields", "Notifications", MG, resp(200, "Updated", ref("Notification")),
+                req=body({"type": "object", "description": "Any fields of NotificationInput except app"}), desc="Scope: manage."),
+    "delete": op("Delete a notification and its stats", "Notifications", MG, {"204": {"description": "Deleted"}}, desc="Scope: manage."),
+ },
+ "/v1/notifications/{id}/archive": {"parameters": [p("id")], "post": op("Archive", "Notifications", MG, resp(200, "Archived", ref("Notification")))},
+ "/v1/notifications/{id}/unarchive": {"parameters": [p("id")], "post": op("Restore from the archive", "Notifications", MG, resp(200, "Restored", ref("Notification")))},
+ "/v1/preview": {"post": op("Render an unsaved notification as a client would get it", "Notifications", MG, resp(200, "Item", ref("InboxItem")),
+    req=body(ref("NotificationInput")), params=[q("locale", "Locale to render")], desc="Scope: publish.")},
+
+ "/v1/apps": {
+    "get": op("List apps", "Apps", AD, resp(200, "Apps", obj({"items": arr(ref("App"))}))),
+    "post": op("Create an app", "Apps", AD, resp(201, "Created, with secretKey", ref("App")), req=body(ref("AppInput"))),
+ },
+ "/v1/apps/{id}": {
+    "parameters": [p("id")],
+    "get": op("Get an app", "Apps", AD, resp(200, "App", ref("App"))),
+    "patch": op("Update an app", "Apps", AD, resp(200, "App", ref("App")), req=body(ref("AppInput"))),
+    "delete": op("Delete an app with everything in it", "Apps", AD, {"204": {"description": "Deleted"}}),
+ },
+ "/v1/apps/{id}/rotate-secret": {"parameters": [p("id")], "post": op("New secret key", "Apps", AD, resp(200, "App with secretKey", ref("App")))},
+ "/v1/apps/{id}/rotate-public-key": {"parameters": [p("id")], "post": op("New public key", "Apps", AD, resp(200, "App", ref("App")))},
+ "/docs": {"get": op("This reference as a web page", "Server", NONE, {"200": {"description": "text/html"}})},
+ "/openapi.json": {"get": op("This OpenAPI description", "Server", NONE, {"200": {"description": "application/json"}})},
+ "/llms.txt": {"get": op("Short guide for AI assistants", "Server", NONE, {"200": {"description": "text/plain"}})},
+ "/llms-full.txt": {"get": op("The guide with the whole reference", "Server", NONE, {"200": {"description": "text/plain"}})},
+ "/v1/apps/{id}/rotate-signing-secret": {"parameters": [p("id")], "post": op("New signing secret", "Apps", AD, resp(200, "App", ref("App")))},
+ "/v1/apps/{id}/keys": {
+    "parameters": [p("id")],
+    "get": op("List API keys", "Apps", AD, resp(200, "Keys", obj({"items": arr(ref("APIKey"))}))),
+    "post": op("Create an API key", "Apps", AD, resp(201, "Created; the token is shown once", obj({"key": ref("APIKey"), "token": S()})), req=body(ref("KeyInput"))),
+ },
+ "/v1/apps/{id}/keys/{key}": {"parameters": [p("id"), p("key")], "delete": op("Revoke an API key", "Apps", AD, resp(200, "Revoked", ref("APIKey")))},
+
+ "/v1/push/settings": {
+    "get": op("Push settings", "Push administration", AD, resp(200, "Settings", ref("PushSettings"))),
+    "patch": op("Change the Telegram bot or Web Push contact", "Push administration", AD, resp(200, "Settings", ref("PushSettings")),
+                req=body(obj({"telegramBotToken": S(), "webPushContact": S()}))),
+ },
+ "/v1/apps/{id}/push": {"parameters": [p("id")], "get": op("Push setup, counts and subscriptions of an app", "Push administration", AD,
+    resp(200, "Push", obj({"fcm": ref("AppFCM"), "counts": ref("PushCounts"), "subscriptions": arr(ref("PushSubscription"))})))},
+ "/v1/apps/{id}/push/fcm": {
+    "parameters": [p("id")],
+    "put": op("Set the Firebase service account", "Push administration", AD, resp(200, "App", ref("App")),
+              req=body(obj({"credentials": {"description": "Service account JSON, as an object or a string"}}, ["credentials"]))),
+    "delete": op("Remove the Firebase service account", "Push administration", AD, resp(200, "App", ref("App"))),
+ },
+ "/v1/apps/{id}/push/owner": {"parameters": [p("id")], "post": op("Register your own browser for every push of the app", "Push administration", AD,
+    resp(201, "Subscription", ref("PushSubscription")), req=body(obj({"subscription": ref("WebPushSubscription"), "label": S()}, ["subscription"])))},
+ "/v1/apps/{id}/push/telegram": {"parameters": [p("id")], "post": op("Connect a Telegram chat, group or channel to every push of the app", "Push administration", AD,
+    resp(201, "Subscription", ref("PushSubscription")), req=body(obj({"chatId": S(), "label": S()}, ["chatId"])))},
+ "/v1/apps/{id}/push/subscriptions/{sub}": {"parameters": [p("id"), p("sub")], "delete": op("Remove a subscription", "Push administration", AD, {"204": {"description": "Removed"}})},
+ "/v1/apps/{id}/push/test": {"parameters": [p("id")], "post": op("Send a test push now", "Push administration", AD,
+    resp(200, "Results", obj({"results": arr(obj({"id": S(), "kind": S(), "label": S(), "result": S(), "error": S()}))})),
+    req=body(obj({"subscription": S()}), required=False))},
+
+ "/v1/overview": {"get": op("Counts and daily activity", "Admin", AD, resp(200, "Overview", {"type": "object"}),
+                            params=[q("app", "App ID"), q("days", "Days of activity", schema=I())])},
+ "/v1/auth/login": {"post": op("Sign in to the admin panel", "Admin", NONE, resp(200, "Signed in", obj({"authenticated": B, "expiresAt": T})), req=body(obj({"password": S()}, ["password"])))},
+ "/v1/auth/logout": {"post": op("Sign out", "Admin", NONE, resp(200, "Signed out", obj({"authenticated": B})))},
+ "/v1/auth/session": {"get": op("Session state", "Admin", NONE, resp(200, "Session", obj({"authenticated": B, "version": S(), "passwordManaged": B})))},
+ "/v1/auth/password": {"post": op("Change the admin password", "Admin", AD, resp(200, "Changed", obj({"ok": B})), req=body(obj({"current": S(), "new": S(minLength=8)}, ["current", "new"])))},
+ "/healthz": {"get": op("Health check", "Server", NONE, resp(200, "OK", obj({"ok": B, "version": S(), "streams": I()})))},
+}
+
+doc = {
+ "openapi": "3.1.0",
+ "info": {"title": "NotifyCenter API", "version": "1.1.0",
+          "description": "Self-hosted in-app and push notifications. See /docs for the full reference and /llms.txt for a short guide.",
+          "license": {"name": "MIT", "identifier": "MIT"}},
+ "servers": [{"url": "/"}],
+ "tags": [{"name": n} for n in ["Client", "Push", "Notifications", "Apps", "Push administration", "Admin", "Server"]],
+ "paths": paths,
+ "components": {
+    "schemas": schemas,
+    "securitySchemes": {
+        "publicKey": {"type": "apiKey", "in": "header", "name": "X-App-Key", "description": "The app's public key (pk_…)"},
+        "publicKeyQuery": {"type": "apiKey", "in": "query", "name": "key"},
+        "bearer": {"type": "http", "scheme": "bearer", "description": "App secret key, scoped API key (sk_…) or the admin token"},
+        "session": {"type": "apiKey", "in": "cookie", "name": "nc_session", "description": "Admin panel session; changes also need X-Requested-With: NotifyCenter"},
+    },
+ },
+}
+json.dump(doc, open(sys.argv[1], "w"), indent=1, ensure_ascii=False)
+print(len(paths), "paths")

@@ -133,6 +133,12 @@ func (s *Server) Handler() http.Handler {
 		writeError(w, http.StatusNotFound, "not_found", "There is no such API endpoint.")
 	})
 
+	// Documentation.
+	mux.HandleFunc("GET /docs", s.handleDocs)
+	mux.HandleFunc("GET /openapi.json", s.handleOpenAPI)
+	mux.HandleFunc("GET /llms.txt", s.handleLLMs)
+	mux.HandleFunc("GET /llms-full.txt", s.handleLLMsFull)
+
 	// Static files.
 	mux.HandleFunc("GET /sdk/{file}", s.handleSDK)
 	mux.HandleFunc("GET /admin/{path...}", s.handleAdmin)
