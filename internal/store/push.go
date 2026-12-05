@@ -229,14 +229,20 @@ FROM push_subscriptions WHERE app_id = ?`, app).Scan(&c.WebPush, &c.FCM, &c.Tele
 // that start after it was added.
 func (s *Store) PendingPush(ctx context.Context, limit int) ([]string, error) {
 	now := ms(s.Now())
+	// The second part only looks at apps with such webhooks, and only at
+	// notifications that started after the webhook was added.
 	rows, err := s.db.QueryContext(ctx, `
-SELECT n.id FROM notifications n
-WHERE n.pushed_at IS NULL AND n.draft = 0 AND n.archived_at IS NULL
-  AND n.starts_at <= ?1 AND (n.ends_at IS NULL OR n.ends_at > ?1)
-  AND (n.push = 1 OR EXISTS (
-    SELECT 1 FROM push_subscriptions w
-    WHERE w.app_id = n.app_id AND w.kind = 'webhook' AND w.all_notifications = 1 AND w.created_at <= n.starts_at))
-ORDER BY n.starts_at LIMIT ?2`, now, limit)
+SELECT id FROM (
+  SELECT id, starts_at FROM notifications INDEXED BY idx_notifications_push
+  WHERE push = 1 AND pushed_at IS NULL AND starts_at <= ?1
+    AND draft = 0 AND archived_at IS NULL AND (ends_at IS NULL OR ends_at > ?1)
+  UNION
+  SELECT n.id, n.starts_at FROM push_subscriptions w INDEXED BY idx_push_subs_all CROSS JOIN notifications n INDEXED BY idx_notifications_unpushed
+    ON n.app_id = w.app_id AND n.pushed_at IS NULL AND n.starts_at >= w.created_at AND n.starts_at <= ?1
+  WHERE w.kind = 'webhook' AND w.all_notifications = 1
+    AND n.draft = 0 AND n.archived_at IS NULL AND (n.ends_at IS NULL OR n.ends_at > ?1)
+)
+ORDER BY starts_at LIMIT ?2`, now, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -294,13 +300,13 @@ type PushJob struct {
 // DueJobs returns deliveries whose time has come: the Telegram ones, which
 // go through their own rate-limited queue, or all others.
 func (s *Store) DueJobs(ctx context.Context, limit int, telegram bool) ([]PushJob, error) {
-	op := "<>"
+	kinds := "'webpush', 'fcm', 'webhook'"
 	if telegram {
-		op = "="
+		kinds = "'telegram'"
 	}
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, notification_id, subscription_id, attempts FROM push_deliveries
-WHERE status = 'pending' AND next_at <= ? AND kind `+op+` 'telegram' ORDER BY next_at, id LIMIT ?`, ms(s.Now()), limit)
+WHERE status = 'pending' AND kind IN (`+kinds+`) AND next_at <= ? ORDER BY next_at, id LIMIT ?`, ms(s.Now()), limit)
 	if err != nil {
 		return nil, err
 	}

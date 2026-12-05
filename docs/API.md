@@ -307,6 +307,8 @@ The delivery report: every device, chat and webhook the notification was pushed 
 | `user` | One user's deliveries |
 | `limit`, `cursor` | Up to 200 a page, default 50 |
 
+The per-device rows are kept for `NC_DELIVERY_DAYS` (30 by default). After that the answer has `"pruned": true`, no items, and a summary taken from the notification's stats; `detailsDays` says how long details are kept.
+
 Opens are counted when the browser's service worker or the app reports them (`POST /v1/push/opened`), and when a Telegram or webhook link goes through `/v1/push/open/…`. An opened push also counts as a click of the user.
 
 ### `POST /v1/preview?locale=fa`
@@ -407,6 +409,10 @@ JSON requests carry `X-NotifyCenter-Event`, `X-NotifyCenter-Delivery`, `X-Notify
 ## Documentation
 
 `GET /docs` (this reference as a page), `GET /openapi.json`, `GET /llms.txt` (a short guide for AI assistants) and `GET /llms-full.txt` (the guide with this whole reference). They need no key.
+
+## Data retention
+
+Every hour the server deletes notifications that ended or were archived more than `NC_RETENTION_DAYS` ago (90), notifications for specific users that started more than `NC_PERSONAL_DAYS` ago (180) even if they have no end, and delivery-log rows older than `NC_DELIVERY_DAYS` (30). Notifications for everyone without an end stay until you archive them. Deleting a notification deletes its per-user states and deliveries too.
 
 ## Health
 

@@ -211,6 +211,8 @@ Every setting is a flag (`notifycenter serve -h`) or an environment variable:
 | `NC_ADMIN_TOKEN` | — | Optional bearer token with full API access (16+ characters) |
 | `NC_TRUST_PROXY` | `false` | Trust `X-Forwarded-For`, `CF-Connecting-IP` and `X-Forwarded-Proto` |
 | `NC_RETENTION_DAYS` | `90` | Delete notifications this long after they end or are archived; `0` keeps them |
+| `NC_PERSONAL_DAYS` | `180` | Delete notifications for specific users this long after they start, even without an end, so inboxes do not grow forever; `0` keeps them |
+| `NC_DELIVERY_DAYS` | `30` | Keep the per-device delivery log this long; the totals stay in the stats; `0` keeps it |
 | `NC_POLL_INTERVAL` | `60s` | How often clients without a live stream poll |
 | `NC_SESSION_TTL` | `168h` | Admin session lifetime |
 | `NC_MAX_STREAMS` | `5000` | Maximum open live streams (20 per IP) |

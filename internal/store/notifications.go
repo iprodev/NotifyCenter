@@ -465,13 +465,21 @@ const MaxCandidates = 500
 // includeTargeted, notifications aimed at specific users are left out.
 func (s *Store) Candidates(ctx context.Context, app, user string, includeTargeted bool) ([]Candidate, error) {
 	now := ms(s.Now())
+	// Two cheap lookups instead of one scan: the app's notifications for
+	// everyone, from their own index, and the user's own notifications,
+	// through notification_users. CROSS JOIN fixes that order, so the cost
+	// stays the same however many personal notifications other users have.
 	rows, err := s.db.QueryContext(ctx, `
-SELECT `+notificationCols+`, st.seen_at, st.read_at, st.clicked_at, st.dismissed_at
-FROM notifications n
+SELECT `+notificationCols+`, st.seen_at, st.read_at, st.clicked_at, st.dismissed_at FROM (
+  SELECT * FROM notifications INDEXED BY idx_notifications_broadcast
+  WHERE app_id = ?2 AND draft = 0 AND archived_at IS NULL AND user_count = 0
+    AND starts_at <= ?3 AND (ends_at IS NULL OR ends_at > ?3)
+  UNION ALL
+  SELECT x.* FROM notification_users u CROSS JOIN notifications x ON x.id = u.notification_id
+  WHERE ?5 AND u.user_id = ?1 AND x.app_id = ?2 AND x.draft = 0 AND x.archived_at IS NULL
+    AND x.starts_at <= ?3 AND (x.ends_at IS NULL OR x.ends_at > ?3)
+) n
 LEFT JOIN user_states st ON st.notification_id = n.id AND st.user_id = ?1
-WHERE n.app_id = ?2 AND n.draft = 0 AND n.archived_at IS NULL
-  AND n.starts_at <= ?3 AND (n.ends_at IS NULL OR n.ends_at > ?3)
-  AND (n.user_count = 0 OR (?5 AND EXISTS (SELECT 1 FROM notification_users u WHERE u.notification_id = n.id AND u.user_id = ?1)))
 ORDER BY n.priority DESC, n.starts_at DESC, n.id DESC
 LIMIT ?4`, user, app, now, MaxCandidates, boolInt(includeTargeted))
 	if err != nil {
@@ -506,9 +514,11 @@ type Transition struct {
 // Transitions lists notifications that started or ended in (from, to].
 func (s *Store) Transitions(ctx context.Context, from, to time.Time) ([]Transition, error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT app_id, id FROM notifications
-WHERE draft = 0 AND archived_at IS NULL
-  AND ((starts_at > ?1 AND starts_at <= ?2) OR (ends_at IS NOT NULL AND ends_at > ?1 AND ends_at <= ?2))`,
+SELECT app_id, id FROM notifications INDEXED BY idx_notifications_starts
+WHERE draft = 0 AND archived_at IS NULL AND starts_at > ?1 AND starts_at <= ?2
+UNION
+SELECT app_id, id FROM notifications INDEXED BY idx_notifications_ends
+WHERE ends_at IS NOT NULL AND ends_at > ?1 AND ends_at <= ?2 AND draft = 0 AND archived_at IS NULL`,
 		ms(from), ms(to))
 	if err != nil {
 		return nil, err
@@ -525,19 +535,73 @@ WHERE draft = 0 AND archived_at IS NULL
 	return out, rows.Err()
 }
 
+// Retention says what Purge deletes. A zero time keeps that kind of data.
+type Retention struct {
+	Ended      time.Time // notifications archived or ended before this
+	Personal   time.Time // notifications for specific users that started before this
+	Deliveries time.Time // finished deliveries queued before this
+}
+
+// PurgeResult counts what Purge deleted.
+type PurgeResult struct {
+	Notifications int64
+	Deliveries    int64
+}
+
+// purgeBatch keeps each delete short, so clients never wait long for the
+// write lock.
+const purgeBatch = 200
+
+func (s *Store) deleteInBatches(ctx context.Context, query string, args ...any) (int64, error) {
+	var total int64
+	for {
+		res, err := s.db.ExecContext(ctx, query, append(args, purgeBatch)...)
+		if err != nil {
+			return total, err
+		}
+		n, _ := res.RowsAffected()
+		total += n
+		if n < purgeBatch || ctx.Err() != nil {
+			return total, ctx.Err()
+		}
+	}
+}
+
+// PurgeData deletes old data as r says, and expired sessions.
+func (s *Store) PurgeData(ctx context.Context, r Retention) (PurgeResult, error) {
+	var out PurgeResult
+	if !r.Ended.IsZero() {
+		n, err := s.deleteInBatches(ctx, `DELETE FROM notifications WHERE rowid IN (
+  SELECT rowid FROM notifications WHERE archived_at IS NOT NULL AND archived_at < ?1
+  UNION SELECT rowid FROM notifications WHERE ends_at IS NOT NULL AND ends_at < ?1 LIMIT ?2)`, ms(r.Ended))
+		out.Notifications += n
+		if err != nil {
+			return out, err
+		}
+	}
+	if !r.Personal.IsZero() {
+		n, err := s.deleteInBatches(ctx, `DELETE FROM notifications WHERE rowid IN (
+  SELECT rowid FROM notifications WHERE user_count > 0 AND starts_at < ?1 LIMIT ?2)`, ms(r.Personal))
+		out.Notifications += n
+		if err != nil {
+			return out, err
+		}
+	}
+	if !r.Deliveries.IsZero() {
+		n, err := s.deleteInBatches(ctx, `DELETE FROM push_deliveries WHERE id IN (
+  SELECT id FROM push_deliveries INDEXED BY idx_push_deliveries_created WHERE status <> 'pending' AND created_at < ?1 LIMIT ?2)`, ms(r.Deliveries))
+		out.Deliveries = n
+		if err != nil {
+			return out, err
+		}
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < ?`, ms(s.Now()))
+	return out, err
+}
+
 // Purge deletes notifications that were archived or ended before cutoff,
-// and expired sessions. It returns how many notifications it removed.
+// and expired sessions.
 func (s *Store) Purge(ctx context.Context, cutoff time.Time) (int64, error) {
-	c := ms(cutoff)
-	res, err := s.db.ExecContext(ctx, `
-DELETE FROM notifications
-WHERE (archived_at IS NOT NULL AND archived_at < ?1) OR (ends_at IS NOT NULL AND ends_at < ?1)`, c)
-	if err != nil {
-		return 0, err
-	}
-	n, _ := res.RowsAffected()
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < ?`, ms(s.Now())); err != nil {
-		return n, err
-	}
-	return n, nil
+	res, err := s.PurgeData(ctx, Retention{Ended: cutoff})
+	return res.Notifications, err
 }

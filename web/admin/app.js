@@ -1097,6 +1097,16 @@ function deliveryCard(n) {
     const pct = s.delivered ? Math.round((s.opened / s.delivered) * 100) : 0;
     const cell = (v, cls) => h('td', { class: 'num' + (cls ? ' ' + cls : ''), text: num(v) });
     const kinds = Object.keys(rep.byKind).sort();
+    if (rep.pruned) {
+      append(body, [
+        h('div', { class: 'chips', style: 'margin-bottom:10px' },
+          h('span', { class: 'badge st-active', text: `${t('dDelivered')} ${num(s.delivered)}` }),
+          s.failed ? h('span', { class: 'badge st-expired', text: `${t('dFailed')} ${num(s.failed)}` }) : null,
+          h('span', { class: 'badge plain', text: `${t('dOpened')} ${num(s.opened)} (${num(pct)}%)` })),
+        h('div', { class: 'hint', text: t('deliveryPruned', { n: num(rep.detailsDays) }) }),
+      ]);
+      return;
+    }
     append(body, [
       h('div', { class: 'chips', style: 'margin-bottom:12px' },
         h('span', { class: 'badge plain', text: `${t('dTotal')} ${num(s.total)}` }),

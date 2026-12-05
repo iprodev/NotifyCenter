@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Faster with much more data
+- A user's inbox no longer looks at every live notification of the app: notifications for everyone come from their own index and personal ones through the user. With 500,000 notifications and 100,000 users an inbox takes under a millisecond, the same as with a few hundred; before, it grew with every personal notification.
+- The push queue, the webhook check and the schedule watcher use fitting indexes too, and the query planner's statistics are refreshed every hour (`PRAGMA optimize`).
+- SQLite gets a larger page cache, memory-mapped reads and in-memory temporary tables.
+- A load test in CI fails when a hot query gets slow.
+
+### Retention
+- `NC_PERSONAL_DAYS` (180): notifications for specific users are deleted this long after they start, even without an end, so inboxes and their stats do not grow forever.
+- `NC_DELIVERY_DAYS` (30): the per-device delivery log is kept this long; reports then show the totals from the stats.
+- Old data is deleted in small batches, so clients never wait on the cleanup.
+
+### Database
+- The schema is one clean definition instead of three migrations. Databases made by 1.0–1.2 are not opened; the server says so and asks for an empty data directory.
+
 ## 1.2.0 — 2026-12-05
 
 Push notifications, delivery reports, webhooks and sending to one user on all of their devices. Version 1.1.0 was not released on its own; its changes are part of this release. The 1.0 API is unchanged: everything here is added to it. Upgrading migrates the database by itself.

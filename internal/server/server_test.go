@@ -60,7 +60,7 @@ func newEnv(t *testing.T) *env {
 	st.Now = clk.Now
 	cfg := config.Config{
 		AdminToken: adminToken, SessionTTL: time.Hour, PollInterval: time.Minute,
-		MaxStreams: 100, RetentionDays: 30,
+		MaxStreams: 100, RetentionDays: 30, PersonalDays: 180, DeliveryDays: 30,
 	}
 	web := fstest.MapFS{
 		"admin/index.html":    {Data: []byte("<!doctype html><title>admin</title>")},
