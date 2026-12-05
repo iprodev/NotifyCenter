@@ -9,8 +9,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/iprodev/notifycenter/internal/push"
+	"github.com/iprodev/notifycenter/internal/store"
 )
 
 func (e *env) subscribeBrowser(t *testing.T, a testApp, fake *fakePushService, user, path string) fakeBrowser {
@@ -287,5 +289,107 @@ func TestNotifyOneUser(t *testing.T) {
 	}
 	if c := e.admin("GET", "/v1/apps/shop/push", nil).json(t)["counts"].(map[string]any); c["webpush"].(float64) != 1 {
 		t.Fatalf("counts: %v", c)
+	}
+}
+
+func TestTelegramRateLimit(t *testing.T) {
+	e := newEnv(t)
+	a := e.app("shop")
+	var mu sync.Mutex
+	sent := map[string]int{}
+	flood := map[string]bool{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		chat := strconv.FormatFloat(body["chat_id"].(float64), 'f', 0, 64)
+		mu.Lock()
+		defer mu.Unlock()
+		if flood[chat] {
+			flood[chat] = false
+			w.WriteHeader(429)
+			io.WriteString(w, `{"ok":false,"error_code":429,"description":"Too Many Requests: retry after 7","parameters":{"retry_after":7}}`)
+			return
+		}
+		sent[chat]++
+		io.WriteString(w, `{"ok":true,"result":{"message_id":1}}`)
+	}))
+	defer ts.Close()
+	e.usePushHTTP(ts.Client())
+	e.srv.push.telegramAPI = ts.URL
+	e.srv.store.SetMeta(t.Context(), metaTelegramToken, "123:ABC")
+	lim := e.srv.push.tgLimit
+	lim.Now = e.srv.store.Now // follow the test clock
+	total := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		n := 0
+		for _, c := range sent {
+			n += c
+		}
+		return n
+	}
+	for i := range 60 {
+		chat := strconv.Itoa(1000 + i)
+		if _, err := e.srv.store.UpsertSubscription(t.Context(), store.Subscription{App: "shop", Kind: store.KindTelegram, Address: chat, User: "u" + chat}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mu.Lock()
+	flood["1010"] = true
+	mu.Unlock()
+
+	n := e.publish(a, map[string]any{"title": "Sale", "push": true})
+	e.pushNow()
+	// At most one burst of 25 goes out, and sending stops as soon as
+	// Telegram answers 429.
+	first := total()
+	if first < 1 || first > 24 {
+		t.Fatalf("first burst: %d", first)
+	}
+	report := func() map[string]any {
+		return e.admin("GET", "/v1/notifications/"+n["id"].(string)+"/deliveries", nil).json(t)["summary"].(map[string]any)
+	}
+	if s := report(); int(s["pending"].(float64)) != 60-first || s["failed"].(float64) != 0 {
+		t.Fatalf("after the burst: %v", s)
+	}
+	// Telegram asked to wait 7 seconds: nothing goes out before that.
+	e.clock.Add(3 * time.Second)
+	if sent, wait := e.srv.telegramOnce(t.Context()); sent != 0 || wait != 4*time.Second {
+		t.Fatalf("paused: %d %v", sent, wait)
+	}
+	for range 10 {
+		e.clock.Add(5 * time.Second)
+		e.srv.telegramOnce(t.Context())
+	}
+	if got := total(); got != 60 {
+		t.Fatalf("all sent: %d", got)
+	}
+	s := report()
+	if s["delivered"].(float64) != 60 || s["pending"].(float64) != 0 {
+		t.Fatalf("report: %v", s)
+	}
+	// The flood-limited message did not use up an attempt.
+	items := e.admin("GET", "/v1/notifications/"+n["id"].(string)+"/deliveries?user=u1010", nil).json(t)["items"].([]any)
+	if items[0].(map[string]any)["attempts"].(float64) != 1 {
+		t.Fatalf("attempts: %v", items[0])
+	}
+
+	// Two messages to one chat in a row: the second waits a second.
+	e.publish(a, map[string]any{"title": "One", "push": true, "target": map[string]any{"users": []string{"u1000"}}})
+	e.publish(a, map[string]any{"title": "Two", "push": true, "target": map[string]any{"users": []string{"u1000"}}})
+	e.pushNow()
+	mu.Lock()
+	got := sent["1000"]
+	mu.Unlock()
+	if got != 2 {
+		t.Fatalf("first of two: %d", got)
+	}
+	e.clock.Add(time.Second)
+	e.srv.telegramOnce(t.Context())
+	mu.Lock()
+	got = sent["1000"]
+	mu.Unlock()
+	if got != 3 {
+		t.Fatalf("second of two: %d", got)
 	}
 }

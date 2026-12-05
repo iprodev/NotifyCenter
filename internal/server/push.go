@@ -46,6 +46,8 @@ type pushState struct {
 	vapid       *push.VAPID
 	fcm         *push.FCM
 	hooks       *push.Webhooks
+	tgLimit     *push.TelegramLimiter
+	tgKick      chan struct{}
 	openKey     []byte // signs the delivery tokens in open links
 	hosts       []string
 	telegramAPI string
@@ -74,6 +76,8 @@ func (s *Server) initPush(ctx context.Context) error {
 	p.longPoll = &http.Client{Timeout: telegramPollTimeout + 25*time.Second}
 	p.fcm = &push.FCM{Client: p.http}
 	p.hooks = &push.Webhooks{Client: p.http}
+	p.tgLimit = push.NewTelegramLimiter(time.Now)
+	p.tgKick = make(chan struct{}, 1)
 	p.hosts = append(slices.Clone(push.DefaultPushHosts), s.cfg.PushHosts...)
 	p.saCache = map[string]cachedSA{}
 	p.logSeen = map[string]time.Time{}
@@ -250,8 +254,12 @@ func (s *Server) pushOnce(ctx context.Context) {
 	if err := s.enqueuePush(ctx); err != nil && ctx.Err() == nil {
 		s.warnOnce("enqueue", "push queue", "error", err)
 	}
+	select {
+	case s.push.tgKick <- struct{}{}:
+	default:
+	}
 	for range 20 {
-		jobs, err := s.store.DueJobs(ctx, 64)
+		jobs, err := s.store.DueJobs(ctx, 64, false)
 		if err != nil {
 			if ctx.Err() == nil {
 				s.warnOnce("due", "push queue", "error", err)
@@ -378,35 +386,115 @@ func pushTargets(app model.App, n model.Notification, sub store.Subscription) bo
 // ---------------------------------------------------------------------------
 // Delivery
 
-func (s *Server) deliver(ctx context.Context, job store.PushJob, apps *appCache) {
+// loadJob loads what a delivery needs. It ends deliveries that can no
+// longer be sent and reports false for them, and on errors.
+func (s *Server) loadJob(ctx context.Context, job store.PushJob, apps *appCache) (model.Notification, store.Subscription, model.App, bool) {
+	var sub store.Subscription
+	var app model.App
 	n, err := s.store.GetNotification(ctx, job.NotificationID)
 	if errors.Is(err, store.ErrNotFound) {
-		return // deleted together with its deliveries
+		return n, sub, app, false // deleted together with its deliveries
 	}
 	if err == nil && !n.LiveAt(s.store.Now()) {
 		_ = s.store.DropJob(ctx, job, "the notification ended before it could be sent")
-		return
+		return n, sub, app, false
 	}
 	if err != nil {
 		s.warnOnce("deliver", "push delivery", "error", err)
-		return
+		return n, sub, app, false
 	}
-	sub, err := s.store.GetSubscription(ctx, job.SubscriptionID)
+	sub, err = s.store.GetSubscription(ctx, job.SubscriptionID)
 	if errors.Is(err, store.ErrNotFound) {
 		_ = s.store.DropJob(ctx, job, "the device, chat or webhook was removed")
-		return
+		return n, sub, app, false
 	}
 	if err != nil {
 		s.warnOnce("deliver", "push delivery", "error", err)
-		return
+		return n, sub, app, false
 	}
-	app, err := apps.get(ctx, n.App)
+	app, err = apps.get(ctx, n.App)
 	if err != nil {
 		s.warnOnce("deliver", "push delivery", "error", err)
+		return n, sub, app, false
+	}
+	return n, sub, app, true
+}
+
+func (s *Server) deliver(ctx context.Context, job store.PushJob, apps *appCache) {
+	n, sub, app, ok := s.loadJob(ctx, job, apps)
+	if !ok {
 		return
 	}
 	o := s.sendPush(ctx, app, n, sub, job.ID)
 	s.record(ctx, job, sub, o)
+}
+
+// ---------------------------------------------------------------------------
+// Telegram queue
+
+// runTelegram sends queued Telegram messages within Telegram's limits.
+func (s *Server) runTelegramQueue(ctx context.Context) {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		sent, wait := s.telegramOnce(ctx)
+		var after <-chan time.Time
+		switch {
+		case wait > 0:
+			after = time.After(wait)
+		case sent > 0:
+			continue
+		default:
+			after = tick.C
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.push.tgKick:
+		case <-after:
+		}
+	}
+}
+
+// telegramOnce sends the Telegram messages that are due and allowed now.
+// Messages to a chat that got one a moment ago wait for their turn. It
+// returns how many it sent, or how long to wait for the next slot.
+func (s *Server) telegramOnce(ctx context.Context) (int, time.Duration) {
+	lim := s.push.tgLimit
+	budget, wait := lim.Budget()
+	if budget == 0 {
+		return 0, wait
+	}
+	jobs, err := s.store.DueJobs(ctx, min(budget, 50), true)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.warnOnce("due-telegram", "telegram queue", "error", err)
+		}
+		return 0, 5 * time.Second
+	}
+	apps := &appCache{s: s, apps: map[string]model.App{}}
+	sem := make(chan struct{}, pushWorkers)
+	var wg sync.WaitGroup
+	sent := 0
+	for _, job := range jobs {
+		n, sub, app, ok := s.loadJob(ctx, job, apps)
+		if !ok {
+			continue
+		}
+		if at := lim.Reserve(sub.Address); !at.IsZero() {
+			_ = s.store.DeferJob(ctx, job, s.store.Now().Add(time.Until(at)))
+			continue
+		}
+		sent++
+		sem <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			s.record(ctx, job, sub, s.sendPush(ctx, app, n, sub, job.ID))
+		}()
+	}
+	wg.Wait()
+	return sent, 0
 }
 
 func (s *Server) record(ctx context.Context, job store.PushJob, sub store.Subscription, o push.Outcome) {
@@ -415,6 +503,17 @@ func (s *Server) record(ctx context.Context, job store.PushJob, sub store.Subscr
 		errText = o.Err.Error()
 	}
 	var err error
+	// Telegram's flood limit: pause the whole bot and try again later,
+	// without using up an attempt.
+	if sub.Kind == store.KindTelegram && o.Result == push.Retry && o.Status == http.StatusTooManyRequests {
+		wait := max(o.RetryAfter, time.Second)
+		s.push.tgLimit.Pause(wait)
+		s.warnOnce("telegram-flood", "telegram rate limit hit; pausing", "seconds", wait.Seconds())
+		if err := s.store.DeferJob(ctx, job, s.store.Now().Add(wait)); err != nil {
+			s.warnOnce("record", "push bookkeeping", "error", err)
+		}
+		return
+	}
 	switch o.Result {
 	case push.Delivered:
 		err = s.store.JobDelivered(ctx, job)
@@ -519,6 +618,12 @@ func (s *Server) sendPush(ctx context.Context, app model.App, n model.Notificati
 			}
 		}
 		text := push.TelegramText(n.Level, item.Title, item.Text, app.Name)
+		if delivery == 0 {
+			// Not from the queue, which reserves its slots itself.
+			if err := s.push.tgLimit.Wait(ctx, sub.Address); err != nil {
+				return push.Outcome{Result: push.Retry, Err: err}
+			}
+		}
 		return s.telegram(token, false).SendMessage(ctx, sub.Address, text, buttons)
 
 	case store.KindWebhook:

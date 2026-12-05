@@ -11,6 +11,9 @@
 ### Webhooks
 - Apps can post notifications to Discord, Slack or a JSON endpoint signed with HMAC-SHA256. Each webhook can also take notifications without push and ones for specific users, in a chosen language. Webhooks share the push queue, retries and reports.
 
+### Telegram limits
+- Telegram messages go through their own queue within Telegram's limits: about 25 a second for the bot, one a second per private chat and one every three seconds per group or channel. A `429` pauses all Telegram sending for `retry_after` and does not use up the message's attempts. Bot replies and test messages share the same limits, and the other channels never wait for Telegram.
+
 ### One user
 - `POST /v1/users/{user}/notifications` sends to one user's inbox and every device and chat they registered. `GET` and `DELETE /v1/users/{user}/devices` list and remove their devices.
 - The admin panel finds a user's devices and opens the composer for them.

@@ -291,11 +291,16 @@ type PushJob struct {
 	Attempts       int
 }
 
-// DueJobs returns deliveries whose time has come.
-func (s *Store) DueJobs(ctx context.Context, limit int) ([]PushJob, error) {
+// DueJobs returns deliveries whose time has come: the Telegram ones, which
+// go through their own rate-limited queue, or all others.
+func (s *Store) DueJobs(ctx context.Context, limit int, telegram bool) ([]PushJob, error) {
+	op := "<>"
+	if telegram {
+		op = "="
+	}
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, notification_id, subscription_id, attempts FROM push_deliveries
-WHERE status = 'pending' AND next_at <= ? ORDER BY next_at, id LIMIT ?`, ms(s.Now()), limit)
+WHERE status = 'pending' AND next_at <= ? AND kind `+op+` 'telegram' ORDER BY next_at, id LIMIT ?`, ms(s.Now()), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -422,6 +427,13 @@ func (s *Store) JobGone(ctx context.Context, job PushJob, errText string) error 
 		return err
 	}
 	return tx.Commit()
+}
+
+// DeferJob moves a delivery to a later time without counting an attempt,
+// to keep within a rate limit.
+func (s *Store) DeferJob(ctx context.Context, job PushJob, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE push_deliveries SET next_at = ? WHERE id = ? AND status = 'pending'`, ms(at), job.ID)
+	return err
 }
 
 // RetryJob schedules another attempt.

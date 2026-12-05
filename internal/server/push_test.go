@@ -116,7 +116,10 @@ func (e *env) usePushHTTP(c *http.Client) {
 	e.srv.push.hosts = append(e.srv.push.hosts, "127.0.0.1")
 }
 
-func (e *env) pushNow() { e.srv.pushOnce(context.Background()) }
+func (e *env) pushNow() {
+	e.srv.pushOnce(context.Background())
+	e.srv.telegramOnce(context.Background())
+}
 
 func TestWebPushDelivery(t *testing.T) {
 	e := newEnv(t)
@@ -389,6 +392,7 @@ func TestTelegramDelivery(t *testing.T) {
 	e.usePushHTTP(tg.srv.Client())
 	e.srv.push.longPoll = tg.srv.Client()
 	e.srv.push.telegramAPI = tg.srv.URL
+	e.srv.push.tgLimit.PrivateGap, e.srv.push.tgLimit.GroupGap = 0, 0
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go e.srv.Run(ctx)
