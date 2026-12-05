@@ -42,14 +42,14 @@ type App struct {
 	SecretHint     string   `json:"secretHint"`
 	AllowedOrigins []string `json:"allowedOrigins"`
 	// RequireSignedUsers makes clients prove user IDs with UserSignature.
-	RequireSignedUsers bool      `json:"requireSignedUsers"`
-	SigningSecret      string    `json:"signingSecret"`
-	FCM                AppFCM    `json:"fcm"`
+	RequireSignedUsers bool   `json:"requireSignedUsers"`
+	SigningSecret      string `json:"signingSecret"`
+	FCM                AppFCM `json:"fcm"`
 	// Appearance holds default display settings per display type.
 	Appearance AppAppearance `json:"appearance"`
-	CreatedAt          time.Time `json:"createdAt"`
-	UpdatedAt          time.Time `json:"updatedAt"`
-	Counts             AppCounts `json:"counts"`
+	CreatedAt  time.Time     `json:"createdAt"`
+	UpdatedAt  time.Time     `json:"updatedAt"`
+	Counts     AppCounts     `json:"counts"`
 }
 
 // AppFCM describes the Firebase project an app sends FCM pushes with.

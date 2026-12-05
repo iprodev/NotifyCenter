@@ -34,9 +34,9 @@ type Item struct {
 	// Appearance is the notification's display settings merged over the
 	// app's defaults for its display type. Absent when nothing is set.
 	Appearance *model.Appearance `json:"appearance,omitempty"`
-	CreatedAt   time.Time       `json:"createdAt"`
-	EndsAt      *time.Time      `json:"endsAt,omitempty"`
-	State       model.UserState `json:"state"`
+	CreatedAt  time.Time         `json:"createdAt"`
+	EndsAt     *time.Time        `json:"endsAt,omitempty"`
+	State      model.UserState   `json:"state"`
 }
 
 // Matches reports whether a client fits the target of a notification.
