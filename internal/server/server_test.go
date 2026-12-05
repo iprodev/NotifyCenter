@@ -782,7 +782,9 @@ func TestScopedKeys(t *testing.T) {
 	created := r.json(t)
 	pub := created["token"].(string)
 	keyID := created["key"].(map[string]any)["id"].(string)
-	mgr := e.admin("POST", "/v1/apps/shop/keys", map[string]any{"name": "Dashboard", "scopes": []string{"manage"}}).json(t)["token"].(string)
+	mgrKey := e.admin("POST", "/v1/apps/shop/keys", map[string]any{"name": "Dashboard", "scopes": []string{"manage"}}).json(t)
+	mgr := mgrKey["token"].(string)
+	mgrID := mgrKey["key"].(map[string]any)["id"].(string)
 
 	if r := e.do("POST", "/v1/notifications", map[string]any{"title": "x"}, "Authorization", "Bearer "+pub); r.code != http.StatusCreated {
 		t.Fatalf("publish key publishes: %d %s", r.code, r.body)
@@ -823,8 +825,7 @@ func TestScopedKeys(t *testing.T) {
 	if r := e.admin("DELETE", "/v1/apps/shop/keys/"+keyID, nil); r.code != 200 || r.json(t)["revokedAt"] == nil {
 		t.Fatalf("revoke: %d %s", r.code, r.body)
 	}
-	revokedMgr := e.admin("GET", "/v1/apps/shop/keys", nil).json(t)["items"].([]any)[0].(map[string]any)["id"].(string)
-	e.admin("DELETE", "/v1/apps/shop/keys/"+revokedMgr, nil)
+	e.admin("DELETE", "/v1/apps/shop/keys/"+mgrID, nil)
 	if r := e.do("GET", "/v1/notifications", nil, "Authorization", "Bearer "+mgr); r.code != http.StatusUnauthorized {
 		t.Fatalf("revoked key: %d", r.code)
 	}

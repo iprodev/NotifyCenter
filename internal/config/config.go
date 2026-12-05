@@ -28,6 +28,11 @@ type Config struct {
 	LogFormat     string
 	TLSCert       string
 	TLSKey        string
+
+	// Push delivery.
+	TelegramBotToken string   // overrides the token set in the admin panel
+	WebPushContact   string   // overrides the contact set in the admin panel
+	PushHosts        []string // extra Web Push service hosts to allow
 }
 
 // DBPath is the location of the SQLite database.
@@ -88,11 +93,19 @@ func Parse(name string, args []string) (Config, error) {
 	fs.StringVar(&c.LogFormat, "log-format", env("NC_LOG_FORMAT", "text"), "text or json (NC_LOG_FORMAT)")
 	fs.StringVar(&c.TLSCert, "tls-cert", env("NC_TLS_CERT", ""), "TLS certificate file, to serve HTTPS directly (NC_TLS_CERT)")
 	fs.StringVar(&c.TLSKey, "tls-key", env("NC_TLS_KEY", ""), "TLS key file (NC_TLS_KEY)")
+	fs.StringVar(&c.TelegramBotToken, "telegram-bot-token", env("NC_TELEGRAM_BOT_TOKEN", ""), "Telegram bot token; overrides the admin panel setting (NC_TELEGRAM_BOT_TOKEN)")
+	fs.StringVar(&c.WebPushContact, "webpush-contact", env("NC_WEBPUSH_CONTACT", ""), "mailto: or https: contact sent to Web Push services (NC_WEBPUSH_CONTACT)")
+	pushHosts := fs.String("push-hosts", env("NC_PUSH_ALLOWED_HOSTS", ""), "extra Web Push service hosts to allow, comma separated (NC_PUSH_ALLOWED_HOSTS)")
 	if err := fs.Parse(args); err != nil {
 		return c, err
 	}
 	if fs.NArg() > 0 {
 		return c, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	for _, h := range strings.Split(*pushHosts, ",") {
+		if h = strings.TrimSpace(h); h != "" {
+			c.PushHosts = append(c.PushHosts, strings.ToLower(h))
+		}
 	}
 	return c, c.validate()
 }
@@ -116,6 +129,9 @@ func (c Config) validate() error {
 	}
 	if c.PollInterval < 5*time.Second {
 		errs = append(errs, errors.New("NC_POLL_INTERVAL must be at least 5s"))
+	}
+	if c.WebPushContact != "" && !strings.HasPrefix(c.WebPushContact, "mailto:") && !strings.HasPrefix(c.WebPushContact, "https://") {
+		errs = append(errs, errors.New("NC_WEBPUSH_CONTACT must start with mailto: or https://"))
 	}
 	if c.MaxStreams < 1 {
 		errs = append(errs, errors.New("NC_MAX_STREAMS must be at least 1"))

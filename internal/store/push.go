@@ -1,0 +1,403 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/iprodev/notifycenter/internal/ids"
+)
+
+// Push subscription kinds.
+const (
+	KindWebPush  = "webpush"
+	KindFCM      = "fcm"
+	KindTelegram = "telegram"
+)
+
+// Subscription is one device, browser or chat that receives push messages.
+type Subscription struct {
+	ID            string     `json:"id"`
+	App           string     `json:"app"`
+	Kind          string     `json:"kind"`
+	Address       string     `json:"-"` // endpoint, FCM token or chat ID
+	Keys          string     `json:"-"` // Web Push keys as JSON
+	User          string     `json:"user"`
+	Owner         bool       `json:"owner"`
+	Platform      string     `json:"platform"`
+	Locale        string     `json:"locale"`
+	Version       string     `json:"version"`
+	Tags          []string   `json:"tags"`
+	Label         string     `json:"label"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	UpdatedAt     time.Time  `json:"updatedAt"`
+	LastSuccessAt *time.Time `json:"lastSuccessAt"`
+	Failures      int        `json:"failures"`
+	LastError     string     `json:"lastError"`
+}
+
+const subCols = `id, app_id, kind, address, keys, user_id, owner, platform, locale, version, tags, label,
+  created_at, updated_at, last_success_at, failures, last_error`
+
+func scanSub(row interface{ Scan(...any) error }) (Subscription, error) {
+	var s Subscription
+	var owner int
+	var tags string
+	var created, updated int64
+	var success sql.NullInt64
+	err := row.Scan(&s.ID, &s.App, &s.Kind, &s.Address, &s.Keys, &s.User, &owner, &s.Platform, &s.Locale,
+		&s.Version, &tags, &s.Label, &created, &updated, &success, &s.Failures, &s.LastError)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, ErrNotFound
+	}
+	if err != nil {
+		return s, err
+	}
+	s.Owner = owner == 1
+	s.CreatedAt, s.UpdatedAt, s.LastSuccessAt = fromMS(created), fromMS(updated), fromNullMS(success)
+	if json.Unmarshal([]byte(tags), &s.Tags) != nil || s.Tags == nil {
+		s.Tags = []string{}
+	}
+	return s, nil
+}
+
+func scanSubs(rows *sql.Rows) ([]Subscription, error) {
+	defer rows.Close()
+	out := []Subscription{}
+	for rows.Next() {
+		s, err := scanSub(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// UpsertSubscription creates a subscription, or updates the one with the
+// same app, kind and address (a device that signs in as another user, or
+// refreshes its keys).
+func (s *Store) UpsertSubscription(ctx context.Context, sub Subscription) (Subscription, error) {
+	now := ms(s.Now())
+	if sub.Tags == nil {
+		sub.Tags = []string{}
+	}
+	_, err := s.db.ExecContext(ctx, `
+INSERT INTO push_subscriptions(id, app_id, kind, address, keys, user_id, owner, platform, locale, version, tags, label, created_at, updated_at)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(app_id, kind, address) DO UPDATE SET
+  keys = excluded.keys, user_id = excluded.user_id, owner = excluded.owner, platform = excluded.platform,
+  locale = excluded.locale, version = excluded.version, tags = excluded.tags, label = excluded.label,
+  updated_at = excluded.updated_at, failures = 0, last_error = ''`,
+		"sub_"+ids.New(), sub.App, sub.Kind, sub.Address, sub.Keys, sub.User, boolInt(sub.Owner), sub.Platform,
+		sub.Locale, sub.Version, mustJSON(sub.Tags), sub.Label, now, now)
+	if err != nil {
+		return Subscription{}, err
+	}
+	return scanSub(s.db.QueryRowContext(ctx, `SELECT `+subCols+` FROM push_subscriptions WHERE app_id = ? AND kind = ? AND address = ?`,
+		sub.App, sub.Kind, sub.Address))
+}
+
+// GetSubscription loads one subscription.
+func (s *Store) GetSubscription(ctx context.Context, id string) (Subscription, error) {
+	return scanSub(s.db.QueryRowContext(ctx, `SELECT `+subCols+` FROM push_subscriptions WHERE id = ?`, id))
+}
+
+// DeleteSubscription removes a subscription and its pending deliveries.
+func (s *Store) DeleteSubscription(ctx context.Context, id string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// DeleteSubscriptionAddress removes the subscription with an address.
+func (s *Store) DeleteSubscriptionAddress(ctx context.Context, app, kind, address string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE app_id = ? AND kind = ? AND address = ?`, app, kind, address)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// ChatSubscriptions lists the Telegram subscriptions of one chat.
+func (s *Store) ChatSubscriptions(ctx context.Context, chatID string) ([]Subscription, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+subCols+` FROM push_subscriptions WHERE kind = ? AND address = ? ORDER BY app_id`, KindTelegram, chatID)
+	if err != nil {
+		return nil, err
+	}
+	return scanSubs(rows)
+}
+
+// DeleteChatSubscriptions removes a chat's subscriptions. Owner links,
+// which the admin made, stay unless includeOwner is set.
+func (s *Store) DeleteChatSubscriptions(ctx context.Context, chatID string, includeOwner bool) (int64, error) {
+	q := `DELETE FROM push_subscriptions WHERE kind = ? AND address = ?`
+	if !includeOwner {
+		q += ` AND owner = 0`
+	}
+	res, err := s.db.ExecContext(ctx, q, KindTelegram, chatID)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// MoveChat updates subscriptions after a Telegram group got a new ID.
+func (s *Store) MoveChat(ctx context.Context, from, to string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE OR REPLACE push_subscriptions SET address = ?, updated_at = ? WHERE kind = ? AND address = ?`,
+		to, ms(s.Now()), KindTelegram, from)
+	return err
+}
+
+// AppSubscriptions lists every subscription of an app.
+func (s *Store) AppSubscriptions(ctx context.Context, app string) ([]Subscription, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+subCols+` FROM push_subscriptions WHERE app_id = ? ORDER BY owner DESC, created_at DESC`, app)
+	if err != nil {
+		return nil, err
+	}
+	return scanSubs(rows)
+}
+
+// PushCounts counts the subscriptions of an app by kind.
+type PushCounts struct {
+	WebPush  int `json:"webpush"`
+	FCM      int `json:"fcm"`
+	Telegram int `json:"telegram"`
+	Owner    int `json:"owner"`
+	Users    int `json:"users"`
+	Pending  int `json:"pending"`
+}
+
+// PushCounts returns subscription and queue counts for an app.
+func (s *Store) PushCounts(ctx context.Context, app string) (PushCounts, error) {
+	var c PushCounts
+	err := s.db.QueryRowContext(ctx, `
+SELECT
+  COALESCE(SUM(kind = 'webpush'), 0), COALESCE(SUM(kind = 'fcm'), 0), COALESCE(SUM(kind = 'telegram'), 0),
+  COALESCE(SUM(owner), 0), COUNT(DISTINCT CASE WHEN owner = 0 THEN user_id END)
+FROM push_subscriptions WHERE app_id = ?`, app).Scan(&c.WebPush, &c.FCM, &c.Telegram, &c.Owner, &c.Users)
+	if err != nil {
+		return c, err
+	}
+	err = s.db.QueryRowContext(ctx, `
+SELECT COUNT(*) FROM push_jobs j JOIN push_subscriptions p ON p.id = j.subscription_id WHERE p.app_id = ?`, app).Scan(&c.Pending)
+	return c, err
+}
+
+// PendingPush lists notifications that should be pushed now but were not
+// queued yet.
+func (s *Store) PendingPush(ctx context.Context, limit int) ([]string, error) {
+	now := ms(s.Now())
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id FROM notifications
+WHERE push = 1 AND pushed_at IS NULL AND draft = 0 AND archived_at IS NULL
+  AND starts_at <= ?1 AND (ends_at IS NULL OR ends_at > ?1)
+ORDER BY starts_at LIMIT ?2`, now, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// EnqueuePush queues a notification for the given subscriptions and marks
+// it as pushed, so it is never queued twice.
+func (s *Store) EnqueuePush(ctx context.Context, notificationID string, subIDs []string) error {
+	now := ms(s.Now())
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE notifications SET pushed_at = ? WHERE id = ? AND pushed_at IS NULL`, now, notificationID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil // already queued by someone else
+	}
+	stmt, err := tx.PrepareContext(ctx, `INSERT OR IGNORE INTO push_jobs(notification_id, subscription_id, next_at, created_at) VALUES(?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, id := range subIDs {
+		if _, err := stmt.ExecContext(ctx, notificationID, id, now, now); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// PushJob is one queued delivery.
+type PushJob struct {
+	ID             int64
+	NotificationID string
+	SubscriptionID string
+	Attempts       int
+}
+
+// DueJobs returns deliveries whose time has come.
+func (s *Store) DueJobs(ctx context.Context, limit int) ([]PushJob, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, notification_id, subscription_id, attempts FROM push_jobs WHERE next_at <= ? ORDER BY next_at, id LIMIT ?`,
+		ms(s.Now()), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PushJob
+	for rows.Next() {
+		var j PushJob
+		if err := rows.Scan(&j.ID, &j.NotificationID, &j.SubscriptionID, &j.Attempts); err != nil {
+			return nil, err
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+// DropJob removes a delivery without counting it.
+func (s *Store) DropJob(ctx context.Context, id int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM push_jobs WHERE id = ?`, id)
+	return err
+}
+
+// JobDelivered records a successful delivery.
+func (s *Store) JobDelivered(ctx context.Context, job PushJob) error {
+	now := ms(s.Now())
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`DELETE FROM push_jobs WHERE id = ?`, []any{job.ID}},
+		{`UPDATE push_subscriptions SET last_success_at = ?, failures = 0, last_error = '' WHERE id = ?`, []any{now, job.SubscriptionID}},
+		{`UPDATE notifications SET push_sent = push_sent + 1 WHERE id = ?`, []any{job.NotificationID}},
+	} {
+		if _, err := tx.ExecContext(ctx, q.sql, q.args...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// JobFailed records a delivery that will not be retried. When count is
+// set the subscription's failure counter grows; it returns the new count.
+func (s *Store) JobFailed(ctx context.Context, job PushJob, errText string, count bool) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	inc := 0
+	if count {
+		inc = 1
+	}
+	if len(errText) > 500 {
+		errText = errText[:500]
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM push_jobs WHERE id = ?`, job.ID); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE push_subscriptions SET failures = failures + ?, last_error = ? WHERE id = ?`, inc, errText, job.SubscriptionID); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE notifications SET push_failed = push_failed + 1 WHERE id = ?`, job.NotificationID); err != nil {
+		return 0, err
+	}
+	var failures int
+	err = tx.QueryRowContext(ctx, `SELECT failures FROM push_subscriptions WHERE id = ?`, job.SubscriptionID).Scan(&failures)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+	return failures, tx.Commit()
+}
+
+// JobGone records that the subscription no longer exists and deletes it.
+func (s *Store) JobGone(ctx context.Context, job PushJob) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE notifications SET push_failed = push_failed + 1 WHERE id = ?`, job.NotificationID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE id = ?`, job.SubscriptionID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// RetryJob schedules another attempt.
+func (s *Store) RetryJob(ctx context.Context, job PushJob, at time.Time, errText string) error {
+	if len(errText) > 500 {
+		errText = errText[:500]
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE push_jobs SET attempts = attempts + 1, next_at = ? WHERE id = ?`, ms(at), job.ID)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE push_subscriptions SET last_error = ? WHERE id = ?`, errText, job.SubscriptionID)
+	return err
+}
+
+// CreateTelegramLink stores a one-time code that links a Telegram chat to
+// a user when it is sent to the bot with /start.
+func (s *Store) CreateTelegramLink(ctx context.Context, app, user, locale string, ttl time.Duration) (string, time.Time, error) {
+	now := s.Now()
+	code := ids.Token("", 24)
+	expires := now.Add(ttl)
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM telegram_links WHERE expires_at < ?`, ms(now)); err != nil {
+		return "", time.Time{}, err
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO telegram_links(code, app_id, user_id, locale, expires_at) VALUES(?, ?, ?, ?, ?)`,
+		code, app, user, locale, ms(expires))
+	return code, expires, err
+}
+
+// ConsumeTelegramLink uses up a link code.
+func (s *Store) ConsumeTelegramLink(ctx context.Context, code string) (app, user, locale string, err error) {
+	var expires int64
+	err = s.db.QueryRowContext(ctx, `DELETE FROM telegram_links WHERE code = ? RETURNING app_id, user_id, locale, expires_at`, code).
+		Scan(&app, &user, &locale, &expires)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", "", ErrNotFound
+	}
+	if err != nil {
+		return "", "", "", err
+	}
+	if expires < ms(s.Now()) {
+		return "", "", "", ErrNotFound
+	}
+	return app, user, locale, nil
+}
+
+// AppName returns the name of an app, or its ID when it has none.
+func (s *Store) AppName(ctx context.Context, id string) string {
+	var name string
+	if err := s.db.QueryRowContext(ctx, `SELECT name FROM apps WHERE id = ?`, id).Scan(&name); err != nil || name == "" {
+		return id
+	}
+	return name
+}
