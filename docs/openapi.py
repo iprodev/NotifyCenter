@@ -153,7 +153,9 @@ paths = {
  },
  "/v1/notifications/{id}/deliveries": {"parameters": [p("id")], "get": op("Delivery report: where it was pushed, what arrived, failed and was opened", "Notifications", MG,
     resp(200, "Report", obj({"notification": S(), "push": B, "pushedAt": TN, "summary": ref("DeliveryCounts"),
-                             "byKind": {"type": "object", "additionalProperties": ref("DeliveryCounts")}, "items": arr(ref("Delivery")), "nextCursor": S()})),
+                             "byKind": {"type": "object", "additionalProperties": ref("DeliveryCounts")}, "items": arr(ref("Delivery")), "nextCursor": S(),
+                             "pruned": {"type": "boolean", "description": "The per-device log is gone; summary comes from the stats"},
+                             "detailsDays": {"type": "integer", "description": "How many days per-device details are kept"}})),
     params=[q("status", "pending, delivered, failed or opened"), q("kind", "webpush, fcm, telegram or webhook"), q("user", "User ID"),
             q("limit", "1–200, default 50", schema=I()), q("cursor", "nextCursor of the previous page")], desc="Scope: manage.")},
  "/v1/users/{user}/notifications": {"parameters": [p("user")], "post": op("Send to one user: their inbox and, as a push, every device they registered", "Users", MG,
@@ -231,7 +233,7 @@ paths = {
 
 doc = {
  "openapi": "3.1.0",
- "info": {"title": "NotifyCenter API", "version": "1.2.0",
+ "info": {"title": "NotifyCenter API", "version": "1.3.0",
           "description": "Self-hosted in-app and push notifications. See /docs for the full reference and /llms.txt for a short guide.",
           "license": {"name": "MIT", "identifier": "MIT"}},
  "servers": [{"url": "/"}],

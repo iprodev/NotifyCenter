@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 — 2026-12-05
+
+Faster with large amounts of data, and retention for data that used to grow forever. Databases from 1.0–1.2 are not opened: start with an empty data directory.
 
 ### Faster with much more data
 - A user's inbox no longer looks at every live notification of the app: notifications for everyone come from their own index and personal ones through the user. With 500,000 notifications and 100,000 users an inbox takes under a millisecond, the same as with a few hundred; before, it grew with every personal notification.
