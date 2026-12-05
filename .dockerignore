@@ -2,7 +2,11 @@
 .github
 data
 dist
-docs
+sdk
+docs/screenshots
+docs/README.fa.md
+docs/openapi.py
 *.db
 *.md
 !README.md
+!docs/API.md
