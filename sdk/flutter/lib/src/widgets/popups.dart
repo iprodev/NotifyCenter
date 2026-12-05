@@ -66,8 +66,8 @@ class _NotifyCenterPopupsState extends State<NotifyCenterPopups> {
   final List<NotifyItem> _toasts = [];
   final Map<String, Timer> _timers = {};
   final Set<String> _closed = {};
-  // Delayed popups: when each may appear.
-  final Map<String, DateTime> _readyAt = {};
+  // Delayed popups: the ones whose wait is over, and the running waits.
+  final Set<String> _waited = {};
   final Map<String, Timer> _delayTimers = {};
   // Banners and modals with a duration that are shown on this screen.
   final Set<String> _timedShown = {};
@@ -107,19 +107,16 @@ class _NotifyCenterPopupsState extends State<NotifyCenterPopups> {
   /// a delayed item, it starts a timer that checks again.
   bool _ready(NotifyItem item, {bool schedule = false}) {
     final delay = item.appearance.delay;
-    if (delay == null || delay <= Duration.zero) return true;
-    final at = _readyAt[item.id];
-    if (at == null) {
-      if (!schedule) return false;
-      _readyAt[item.id] = DateTime.now().add(delay);
-      _delayTimers[item.id] = Timer(delay + const Duration(milliseconds: 20), () {
+    if (delay == null || delay <= Duration.zero || _waited.contains(item.id)) return true;
+    if (schedule && !_delayTimers.containsKey(item.id)) {
+      _delayTimers[item.id] = Timer(delay, () {
         _delayTimers.remove(item.id);
+        _waited.add(item.id);
         _onChange();
         _rebuild();
       });
-      return false;
     }
-    return !DateTime.now().isBefore(at);
+    return false;
   }
 
   /// A banner or modal with a duration is shown once, like a toast: while

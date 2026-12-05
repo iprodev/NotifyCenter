@@ -35,7 +35,7 @@ Map<String, dynamic> itemJson(
       'dismissible': dismissible,
       'inbox': inbox,
       'createdAt': createdAt,
-      if (appearance != null) 'appearance': appearance,
+      'appearance': ?appearance,
       'state': {'seen': false, 'read': false, 'clicked': false, 'dismissed': false, ...state},
     };
 
