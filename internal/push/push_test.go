@@ -129,6 +129,10 @@ func TestSubscriptionValidate(t *testing.T) {
 	hosts := DefaultPushHosts
 	for endpoint, ok := range map[string]bool{
 		"https://fcm.googleapis.com/fcm/send/x":            true,
+		"https://jmt17.google.com/fcm/send/x":              true,
+		"https://jmt18.google.com/fcm/send/x":              false,
+		"https://www.google.com/fcm/send/x":                false,
+		"https://jmt17.google.com.evil.com/x":              false,
 		"https://updates.push.services.mozilla.com/wpush/": true,
 		"https://web.push.apple.com/QGx":                   true,
 		"https://evil.example.com/push":                    false,

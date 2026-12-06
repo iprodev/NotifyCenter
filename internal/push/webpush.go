@@ -132,6 +132,7 @@ type Subscription struct {
 // DefaultPushHosts are the push services browsers use.
 var DefaultPushHosts = []string{
 	"fcm.googleapis.com",        // Chrome, Edge, Opera, Samsung Internet
+	"jmt17.google.com",          // Chrome Beta, Dev and Canary, and Chromium builds such as Brave and Vivaldi
 	"push.services.mozilla.com", // Firefox
 	"push.apple.com",            // Safari and iOS web apps
 	"notify.windows.com",        // older Edge

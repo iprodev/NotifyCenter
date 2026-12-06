@@ -188,7 +188,7 @@ Registers a browser or an app install. Sending the same endpoint or token again 
   "platform": "web", "locale": "fa", "version": "", "tags": [] }
 ```
 
-For FCM, send `"type": "fcm"` and `"token": "<registration token>"` instead of `subscription`; `platform` defaults to `android`. Tokens are 16–4096 letters, digits, `-`, `_`, `:` and `.`. Web Push endpoints must belong to a known push service (Google, Mozilla, Apple, Microsoft, or hosts in `NC_PUSH_ALLOWED_HOSTS`). A user keeps at most 10 devices of each type: registering an eleventh removes the one refreshed longest ago. Returns `201 { "id", "type", "fcmConfigured" }`.
+For FCM, send `"type": "fcm"` and `"token": "<registration token>"` instead of `subscription`; `platform` defaults to `android`. Tokens are 16–4096 letters, digits, `-`, `_`, `:` and `.`. Web Push endpoints must belong to a known push service (Google's `fcm.googleapis.com` and `jmt17.google.com`, Mozilla, Apple, Microsoft, or hosts in `NC_PUSH_ALLOWED_HOSTS`). A user keeps at most 10 devices of each type: registering an eleventh removes the one refreshed longest ago. Returns `201 { "id", "type", "fcmConfigured" }`.
 
 ### `POST /v1/push/unsubscribe`
 
