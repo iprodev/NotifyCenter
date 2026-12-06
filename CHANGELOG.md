@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 — 2026-12-06
+
+A simpler admin panel. Nothing changes in the API, the database or the SDKs.
 
 ### A simpler admin panel
 - **One app at a time.** The app is picked once, in the top bar on phones and in the sidebar on wide screens, and remembered. The dashboard, notifications, analytics, segments, automations and the notification form all show that app, so their own app pickers are gone. The Apps tab is gone too: the switcher lists the apps and has **New app**. Four tabs instead of five.
