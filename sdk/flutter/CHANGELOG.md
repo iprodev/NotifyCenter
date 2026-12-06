@@ -1,4 +1,4 @@
-## Unreleased
+## 1.5.0
 
 - Site statistics: `trackScreen(name)` and `trackEvent(name, props:, value:)`.
   They are sent only when the app has statistics on (`statsEnabled`), and

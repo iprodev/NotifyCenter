@@ -3,7 +3,7 @@ description: >-
   Flutter client and widgets for NotifyCenter, a self-hosted in-app
   notification service: bell inbox, toasts, banners and modals with live
   updates, translations and right-to-left support.
-version: 1.4.0
+version: 1.5.0
 homepage: https://github.com/iprodev/NotifyCenter
 repository: https://github.com/iprodev/NotifyCenter/tree/main/sdk/flutter
 issue_tracker: https://github.com/iprodev/NotifyCenter/issues
