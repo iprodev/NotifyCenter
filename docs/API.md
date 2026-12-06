@@ -409,6 +409,19 @@ Scope: manage. `days` (1–400), or `from` and `to` as `YYYY-MM-DD` (UTC days), 
 
 `previous` is the period of the same length just before. In `lists`, `hits` counts page views (events for `event`) and `sessions` counts visits that started on that page or came that way; an empty `source` means direct. Unique visitors are estimated within about 2%, and over several days a signed-out visitor counts once per day. `current` is visitors in the last five minutes; `users` counts signed-in users seen in the period, first seen in it, and in total.
 
+### Conversions
+
+An event of a user who clicked a notification shortly before is credited to that notification: "this notification brought 120 purchases". The window is the app's `analytics.attributionHours` (24 by default, 1–720), set on the app's page. Each event counts for the notification the user clicked last. Clicks in the widget, in browser and app pushes (`/v1/push/opened`) and in Telegram and webhook links all count.
+
+It works for signed-in users and for anonymous device IDs: the SDK sends the visitor's device ID, the server looks up their last click with it, and keeps only the notification's ID with the event.
+
+- `GET /v1/notifications/{id}/conversions` (scope manage): `{ "enabled": true, "attributionHours": 24, "clicked": 310, "conversions": 120, "amount": 3480, "rate": 0.39, "events": [{ "name": "purchase", "count": 104, "amount": 3480 }, { "name": "signup", "count": 16, "amount": 0 }] }`. `rate` is conversions per user who clicked.
+- In the report, `lists.conversion` ranks notifications by the events credited to them in the period, and `titles` names them.
+
+### `POST /v1/track`
+
+Events from your server, such as a confirmed payment: scope publish, `{ "user": "42", "name": "purchase", "props": { "plan": "pro" }, "value": 29 }` or `{ "user": "42", "events": [{ "name": "…" }, …] }` (up to 50; with the admin token add `"app"`). They count in the statistics of that user and as conversions, like events from the SDK. Returns `202 { "accepted": 1, "notification": "01M9…" }` with the notification they were credited to, or `""`.
+
 Statistics live in their own database, `analytics.db`, next to `notifycenter.db`. Raw page views and events are kept for `NC_ANALYTICS_DAYS` (90); the daily totals behind the reports stay for two years.
 
 ## Apps
@@ -426,7 +439,7 @@ These endpoints work with the admin token or a session only.
 | `POST` | `/v1/apps/{id}/rotate-signing-secret` | New signing secret; hashes made with the old one stop working |
 | `DELETE` | `/v1/apps/{id}` | Deletes the app, its notifications, stats, keys and push subscriptions |
 
-App IDs are 1–40 lowercase letters, digits and dashes. An app also has `signingSecret` (`us_…`), `requireSignedUsers`, `analytics` ([site statistics](#site-statistics): `enabled`), `appearance` (default [display settings](#display-settings) by display type: `toast`, `banner`, `modal`), and `fcm` (`configured`, `projectId`, `clientEmail`; the private key is never returned).
+App IDs are 1–40 lowercase letters, digits and dashes. An app also has `signingSecret` (`us_…`), `requireSignedUsers`, `analytics` ([site statistics](#site-statistics): `enabled`, `attributionHours`), `appearance` (default [display settings](#display-settings) by display type: `toast`, `banner`, `modal`), and `fcm` (`configured`, `projectId`, `clientEmail`; the private key is never returned).
 
 ### API keys
 

@@ -147,6 +147,12 @@ $report = $nc->deliveries($sent['id']);
 check(isset($report['summary']['total'], $report['byKind']) && is_array($report['items']), 'deliveries report');
 check($nc->deliveries($sent['id'], ['status' => 'failed', 'limit' => 5])['items'] === [], 'deliveries filter');
 
+// Statistics: off on the test app, so events are taken and ignored.
+$tracked = $nc->track($who, 'purchase', ['plan' => 'pro'], 29.5);
+check(($tracked['accepted'] ?? null) === 0, 'track while statistics are off');
+$conv = $nc->conversions($sent['id']);
+check(($conv['conversions'] ?? null) === 0 && ($conv['enabled'] ?? null) === false, 'conversions of a notification');
+
 $admin = getenv('NC_E2E_ADMIN') ?: '';
 if ($admin !== '') {
     $root = new Client($server, $admin, ['timeout' => 5]);

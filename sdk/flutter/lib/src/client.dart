@@ -39,6 +39,8 @@ class NotifyCenterClient extends ChangeNotifier {
     http.Client Function()? streamClientFactory,
     this.requestTimeout = const Duration(seconds: 20),
     this.flushDelay = const Duration(milliseconds: 600),
+    this.analytics = true,
+    this.trackAnonymous = false,
   })  : assert(publicKey.startsWith('pk_'), 'publicKey must be an app public key (pk_…)'),
         assert(user.isNotEmpty, 'user must not be empty'),
         server = _trimServer(server),
@@ -65,6 +67,15 @@ class NotifyCenterClient extends ChangeNotifier {
 
   final Duration requestTimeout;
   final Duration flushDelay;
+
+  /// false never sends site statistics. Otherwise [trackScreen] and
+  /// [trackEvent] are sent when the app has statistics on in the admin
+  /// panel.
+  final bool analytics;
+
+  /// Count a signed-out user by their anonymous ID instead of a daily hash.
+  /// Set it only when the user agreed to it.
+  final bool trackAnonymous;
 
   final http.Client _http;
   final bool _ownsHttp;
@@ -119,6 +130,15 @@ class NotifyCenterClient extends ChangeNotifier {
   bool _disposed = false;
   SseConnection? _sse;
   final List<Map<String, String>> _queue = [];
+
+  // Site statistics: null until the first inbox says whether they are on.
+  bool? _statsOn;
+  final List<Map<String, Object?>> _stats = [];
+  Timer? _statsTimer;
+
+  /// Whether the app has statistics on, as the server last said; null
+  /// before the first fetch.
+  bool? get statsEnabled => _statsOn;
 
   /// Whether a live stream is open.
   bool get streaming => _sse?.connected ?? false;
@@ -231,6 +251,12 @@ class NotifyCenterClient extends ChangeNotifier {
 
   void _apply(Map<String, dynamic> body) {
     final first = !_snapshot.loaded;
+    _statsOn = analytics && body['analytics'] == true;
+    if (_statsOn!) {
+      _scheduleStats();
+    } else {
+      _stats.clear();
+    }
     final poll = (body['pollAfter'] as num?)?.toInt() ?? 60;
     _pollAfter = Duration(seconds: poll < 5 ? 5 : poll);
     final items = [
@@ -379,6 +405,69 @@ class NotifyCenterClient extends ChangeNotifier {
       return;
     }
     if (_queue.isNotEmpty) await flush();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Site statistics
+
+  /// Records that a screen was shown, for the app's statistics. [name] may
+  /// be a route such as `/settings` or a plain name.
+  void trackScreen(String name) {
+    final path = name.startsWith('/') ? name : '/$name';
+    _addStat({'type': 'pageview', 'path': path});
+  }
+
+  /// Records an event such as `signup` or `purchase`, with details and an
+  /// amount such as revenue. It counts as a conversion of the notification
+  /// the user clicked last.
+  void trackEvent(String name, {Map<String, Object?>? props, num? value}) {
+    _addStat({
+      'type': 'event',
+      'name': name.length > 80 ? name.substring(0, 80) : name,
+      if (props != null && props.isNotEmpty) 'props': props,
+      'value': ?value,
+    });
+  }
+
+  void _addStat(Map<String, Object?> ev) {
+    if (_disposed || !analytics || _statsOn == false) return;
+    if (_stats.length >= 200) _stats.removeAt(0);
+    _stats.add(ev);
+    if (_statsOn == true) _scheduleStats();
+  }
+
+  void _scheduleStats() {
+    if (_stats.isEmpty || (_statsTimer?.isActive ?? false)) return;
+    _statsTimer = Timer(const Duration(seconds: 2), () => unawaited(flushStats()));
+  }
+
+  /// Sends recorded screens and events now.
+  Future<void> flushStats() async {
+    _statsTimer?.cancel();
+    if (_statsOn != true || _stats.isEmpty) return;
+    final batch = _stats.take(50).toList();
+    _stats.removeRange(0, batch.length);
+    try {
+      final res = await _http
+          .post(
+            _endpoint('/v1/collect', {'key': publicKey}),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'user': _user,
+              if (_userHash.isNotEmpty) 'userHash': _userHash,
+              if (trackAnonymous) 'anonymous': true,
+              'events': batch,
+            }),
+          )
+          .timeout(requestTimeout);
+      if (res.statusCode >= 500 || res.statusCode == 429) throw _errorFrom(res);
+      if (res.statusCode != 202) _fail(_errorFrom(res), quiet: true);
+    } catch (e) {
+      if (_stats.length < 200) _stats.insertAll(0, batch);
+      _fail(e, quiet: true);
+      return;
+    }
+    if (_stats.isNotEmpty) await flushStats();
   }
 
   /// Marks every inbox notification as read.
@@ -586,9 +675,10 @@ class NotifyCenterClient extends ChangeNotifier {
     _active = false;
     _pollTimer?.cancel();
     _flushTimer?.cancel();
+    _statsTimer?.cancel();
     _sse?.close();
     _sse = null;
-    unawaited(flush().whenComplete(() {
+    unawaited(Future.wait([flush(), flushStats()]).whenComplete(() {
       if (_ownsHttp) _http.close();
     }));
     _disposed = true;

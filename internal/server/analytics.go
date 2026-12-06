@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"math"
@@ -72,10 +73,20 @@ func (s *Server) handleCollect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusAccepted, map[string]any{"accepted": 0, "reason": "bot"})
 		return
 	}
-	visitor, user, err := s.collectVisitor(r, app, req)
+	visitor, user, credit, err := s.collectVisitor(r, app, req)
 	if err != nil {
 		s.internal(w, err)
 		return
+	}
+	notification := ""
+	for _, in := range inputs {
+		if in.Kind == analytics.KindEvent && credit != "" {
+			if notification, err = s.creditedTo(r.Context(), app, credit); err != nil {
+				s.internal(w, err)
+				return
+			}
+			break
+		}
 	}
 	country := ""
 	if s.px.viaProxy(r) {
@@ -85,6 +96,9 @@ func (s *Server) handleCollect(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, in := range inputs {
 		in.App, in.Visitor, in.User, in.Agent, in.Country = app.ID, visitor, user, agent, country
+		if in.Kind == analytics.KindEvent {
+			in.Notification = notification
+		}
 		s.collector.Add(in)
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": len(inputs)})
@@ -93,24 +107,152 @@ func (s *Server) handleCollect(w http.ResponseWriter, r *http.Request) {
 // collectVisitor decides who is counted. Signed-in users (with a valid
 // userHash when the app requires one) are counted by their ID and can be
 // segmented; others by a daily hash, unless the site says the visitor
-// agreed to be counted by device ID.
-func (s *Server) collectVisitor(r *http.Request, app model.App, req collectRequest) (visitor, user string, err error) {
+// agreed to be counted by device ID. credit is the ID whose notification
+// clicks events are credited to: it is used for that lookup only and not
+// kept for anonymous visitors.
+func (s *Server) collectVisitor(r *http.Request, app model.App, req collectRequest) (visitor, user, credit string, err error) {
 	id := strings.TrimSpace(req.User)
 	if id != "" && model.ValidUserID(id) {
-		anon := strings.HasPrefix(id, AnonymousPrefix)
-		if !anon {
+		if strings.HasPrefix(id, AnonymousPrefix) {
+			credit = id
+			if req.Anonymous {
+				return "u:" + id, id, credit, nil
+			}
+		} else {
 			if req.UserHash == "" {
 				req.UserHash = hashFromRequest(r)
 			}
 			if _, err := userAccess(app, id, req.UserHash); err == nil {
-				return "u:" + id, id, nil
+				return "u:" + id, id, id, nil
 			}
-		} else if req.Anonymous {
-			return "u:" + id, id, nil
 		}
 	}
 	v, err := s.collector.AnonymousVisitor(r.Context(), app.ID, s.px.clientIP(r), r.UserAgent())
-	return v, "", err
+	return v, "", credit, err
+}
+
+// creditedTo returns the notification of app that user clicked last within
+// the app's attribution window, or "".
+func (s *Server) creditedTo(ctx context.Context, app model.App, user string) (string, error) {
+	hours := app.Analytics.AttributionHours
+	if hours <= 0 {
+		hours = model.DefaultAttributionHours
+	}
+	return s.store.LastClick(ctx, app.ID, user, s.store.Now().Add(-time.Duration(hours)*time.Hour))
+}
+
+type trackRequest struct {
+	App    string          `json:"app"`
+	User   string          `json:"user"`
+	Name   string          `json:"name"`
+	Props  json.RawMessage `json:"props"`
+	Value  *float64        `json:"value"`
+	Events []collectEvent  `json:"events"`
+}
+
+// handleTrack records events from your server, such as a confirmed
+// purchase. They belong to a user and are credited to the notification
+// the user clicked last, like events from the SDK.
+func (s *Server) handleTrack(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r.Context())
+	body, ok := readBody(w, r)
+	if !ok {
+		return
+	}
+	var req trackRequest
+	if err := decodeStrict(body, &req); err != nil {
+		badJSON(w, err)
+		return
+	}
+	appID := p.app
+	if appID == "" {
+		appID = req.App
+	}
+	if appID == "" {
+		writeError(w, http.StatusBadRequest, "missing_app", "Send app with the admin token.")
+		return
+	}
+	app, err := s.store.GetApp(r.Context(), appID)
+	if s.appError(w, err) {
+		return
+	}
+	user := strings.TrimSpace(req.User)
+	if !model.ValidUserID(user) {
+		writeError(w, http.StatusBadRequest, "invalid_user", "user is required and must not contain commas.")
+		return
+	}
+	events := req.Events
+	if req.Name != "" {
+		events = append(events, collectEvent{Name: req.Name, Props: req.Props, Value: req.Value})
+	}
+	if len(events) == 0 || len(events) > MaxCollectEvents {
+		writeError(w, http.StatusBadRequest, "invalid_events", "Send name, or 1 to 50 events.")
+		return
+	}
+	inputs := make([]analytics.Input, 0, len(events))
+	for i, ev := range events {
+		if ev.Type == "" {
+			ev.Type = analytics.KindEvent
+		}
+		if ev.Type != analytics.KindEvent {
+			writeError(w, http.StatusBadRequest, "invalid_event", "events["+strconv.Itoa(i)+"]: only events can be sent from a server")
+			return
+		}
+		in, err := collectInput(ev)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_event", "events["+strconv.Itoa(i)+"]: "+err.Error())
+			return
+		}
+		inputs = append(inputs, in)
+	}
+	if !app.Analytics.Enabled {
+		writeJSON(w, http.StatusAccepted, map[string]any{"accepted": 0, "reason": "statistics are off for this app"})
+		return
+	}
+	notification, err := s.creditedTo(r.Context(), app, user)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	for _, in := range inputs {
+		in.App, in.Visitor, in.User, in.Notification, in.NoSession = app.ID, "u:"+user, user, notification, true
+		s.collector.Add(in)
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": len(inputs), "notification": notification})
+}
+
+// handleConversions lists the events credited to a notification.
+func (s *Server) handleConversions(w http.ResponseWriter, r *http.Request) {
+	n, ok := s.loadOwned(w, r)
+	if !ok {
+		return
+	}
+	app, err := s.store.GetApp(r.Context(), n.App)
+	if s.appError(w, err) {
+		return
+	}
+	list, err := s.analytics.Conversions(r.Context(), n.ID)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	var total analytics.Conversion
+	for _, c := range list {
+		total.Count += c.Count
+		total.Amount += c.Amount
+	}
+	clicked := 0
+	if n.Stats != nil {
+		clicked = n.Stats.Clicked
+	}
+	rate := 0.0
+	if clicked > 0 {
+		rate = float64(total.Count) / float64(clicked)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"notification": n.ID, "enabled": app.Analytics.Enabled, "attributionHours": app.Analytics.AttributionHours,
+		"clicked": clicked, "conversions": total.Count, "amount": total.Amount, "rate": rate, "events": list,
+	})
 }
 
 func collectInput(ev collectEvent) (analytics.Input, error) {
@@ -208,6 +350,14 @@ func (s *Server) handleAnalytics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rep.Current = s.collector.Current(app)
+	if conv := rep.Lists["conversion"]; len(conv) > 0 {
+		rep.Titles = map[string]string{}
+		for _, row := range conv {
+			if n, err := s.store.GetNotification(r.Context(), row.Value); err == nil {
+				rep.Titles[row.Value] = n.Title
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, rep)
 }
 

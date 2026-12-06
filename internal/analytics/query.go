@@ -43,6 +43,33 @@ type Report struct {
 	Lists    map[string][]Row `json:"lists"`
 	Current  int              `json:"current"` // visitors in the last five minutes
 	Users    UserCounts       `json:"users"`
+	// Titles names the notifications in the conversion list.
+	Titles map[string]string `json:"titles,omitempty"`
+}
+
+// Conversion counts the events credited to one notification.
+type Conversion struct {
+	Name   string  `json:"name"`
+	Count  int     `json:"count"`
+	Amount float64 `json:"amount"`
+}
+
+// Conversions returns the events credited to a notification, most first.
+func (s *Store) Conversions(ctx context.Context, notification string) ([]Conversion, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT name, count, amount FROM conversions WHERE notification = ? ORDER BY count DESC, name`, notification)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Conversion{}
+	for rows.Next() {
+		var c Conversion
+		if err := rows.Scan(&c.Name, &c.Count, &c.Amount); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 // UserCounts counts known (signed-in) users.
@@ -53,7 +80,7 @@ type UserCounts struct {
 }
 
 // Dimensions of the top lists, and what they are ordered by.
-var Dimensions = []string{"page", "entry", "source", "medium", "campaign", "device", "browser", "os", "country", "event"}
+var Dimensions = []string{"page", "entry", "source", "medium", "campaign", "device", "browser", "os", "country", "event", "conversion"}
 
 // Report sums the days from..to (UTC, inclusive) of app.
 func (s *Store) Report(ctx context.Context, app string, from, to time.Time, limit int) (Report, error) {
@@ -72,7 +99,7 @@ func (s *Store) Report(ctx context.Context, app string, from, to time.Time, limi
 	}
 	for _, dim := range Dimensions {
 		order := "sessions"
-		if dim == "page" || dim == "event" {
+		if dim == "page" || dim == "event" || dim == "conversion" {
 			order = "hits"
 		}
 		rows, err := s.db.QueryContext(ctx, `
@@ -186,6 +213,9 @@ func (s *Store) Purge(ctx context.Context, cutoff time.Time) (PurgeResult, error
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE last_seen < ?`, ms(s.Now().AddDate(-2, 0, 0))); err != nil {
 		return out, err
 	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM conversions WHERE last_at < ?`, ms(s.Now().AddDate(-2, 0, 0))); err != nil {
+		return out, err
+	}
 	_, err := s.db.ExecContext(ctx, `DELETE FROM salts WHERE day < ?`, dayOf(s.Now().Add(-24*time.Hour)))
 	return out, err
 }
@@ -197,7 +227,7 @@ func (s *Store) DeleteApp(ctx context.Context, app string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, t := range []string{"hits", "daily", "daily_dim", "users"} {
+	for _, t := range []string{"hits", "daily", "daily_dim", "users", "conversions"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+t+` WHERE app_id = ?`, app); err != nil {
 			return err
 		}

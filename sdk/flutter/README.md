@@ -183,6 +183,17 @@ Telegram opens the bot, the user taps **Start**, and the chat is connected. `/st
 
 The widget labels come in English, Persian, Sorani and Kurmanji Kurdish, Arabic, Swedish, German and Turkish. Persian, Sorani and Arabic use their own digits. Pass `strings:` to the scope to use your own labels.
 
+## Statistics
+
+When the app has statistics on in the admin panel, record screens and events:
+
+```dart
+client.trackScreen('/settings');
+client.trackEvent('purchase', props: {'plan': 'pro'}, value: 29.5);
+```
+
+They show on the panel's analytics page, and an event counts as a conversion of the notification the user tapped last. Pass `analytics: false` to the client to never send them, and `trackAnonymous: true` only when a signed-out user agreed to be counted by their anonymous ID.
+
 ## Example
 
 [`example/lib/main.dart`](example/lib/main.dart) is a complete app. Create the platform folders with `flutter create .` inside `example/`, then run:

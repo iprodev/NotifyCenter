@@ -172,6 +172,43 @@ final class Client
         return $this->request('GET', '/v1/notifications/' . rawurlencode($id) . '/deliveries' . $query);
     }
 
+    /**
+     * Records an event of a user from your server, such as a confirmed
+     * purchase, for the app's statistics. It also counts as a conversion of
+     * the notification the user clicked last. Returns 'accepted' (0 when
+     * statistics are off) and 'notification', the one it was credited to.
+     * $app is needed only with the admin token.
+     *
+     * @param array<string, mixed> $props
+     * @return array<string, mixed>
+     */
+    public function track(string|int $user, string $name, array $props = [], ?float $value = null, ?string $app = null): array
+    {
+        $event = ['name' => $name];
+        if ($props !== []) {
+            $event['props'] = $props;
+        }
+        if ($value !== null) {
+            $event['value'] = $value;
+        }
+        $body = ['user' => (string) $user, 'events' => [$event]];
+        if ($app !== null && $app !== '') {
+            $body['app'] = $app;
+        }
+        return $this->request('POST', '/v1/track', $body) ?? [];
+    }
+
+    /**
+     * What a notification brought in: 'conversions', 'amount', 'rate' (of
+     * clicks) and 'events' by name.
+     *
+     * @return array<string, mixed>
+     */
+    public function conversions(string $id): array
+    {
+        return $this->request('GET', '/v1/notifications/' . rawurlencode($id) . '/conversions') ?? [];
+    }
+
     private static function appQuery(?string $app): string
     {
         return $app !== null && $app !== '' ? '?app=' . rawurlencode($app) : '';

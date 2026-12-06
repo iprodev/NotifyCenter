@@ -126,6 +126,8 @@ func (s *Server) Handler() http.Handler {
 
 	// Site statistics.
 	mux.Handle("GET /v1/analytics", s.manage(model.ScopeManage, s.handleAnalytics))
+	mux.Handle("POST /v1/track", s.manage(model.ScopePublish, s.handleTrack))
+	mux.Handle("GET /v1/notifications/{id}/conversions", s.manage(model.ScopeManage, s.handleConversions))
 
 	// Admin API: admin token or admin session only.
 	mux.Handle("GET /v1/apps", s.admin(s.handleListApps))

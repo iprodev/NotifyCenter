@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/netip"
 	"testing"
+	"time"
 
 	"github.com/iprodev/notifycenter/internal/config"
 )
@@ -146,4 +147,69 @@ func mustProxies(t *testing.T, v string) []netip.Prefix {
 		t.Fatal(err)
 	}
 	return p
+}
+
+func TestConversions(t *testing.T) {
+	e := newEnv(t)
+	a := e.app("shop")
+	e.admin("PATCH", "/v1/apps/shop", map[string]any{"analytics": map[string]any{"enabled": true, "attributionHours": 2}})
+	sale := e.publish(a, map[string]any{"title": "Winter sale", "display": "toast"})
+	other := e.publish(a, map[string]any{"title": "Other news"})
+	click := func(user, id string) {
+		if r := e.do("POST", "/v1/inbox/events", map[string]any{"user": user, "events": []any{map[string]any{"id": id, "type": "click"}}}, "X-App-Key", a.pk); r.code != 200 {
+			t.Fatalf("click: %d %s", r.code, r.body)
+		}
+	}
+	buy := func(user string, value float64) {
+		r := e.do("POST", "/v1/collect", map[string]any{"user": user, "events": []any{map[string]any{"type": "event", "name": "purchase", "value": value}}},
+			"X-App-Key", a.pk, "User-Agent", testUA)
+		if r.code != http.StatusAccepted {
+			t.Fatalf("collect: %d %s", r.code, r.body)
+		}
+	}
+	// An anonymous visitor and a signed-in user click the sale, then buy.
+	click("anon-v1", sale["id"].(string))
+	click("42", other["id"].(string))
+	e.clock.Add(time.Minute)
+	click("42", sale["id"].(string)) // the last click wins
+	e.clock.Add(30 * time.Minute)
+	buy("anon-v1", 20)
+	buy("42", 30)
+	// The server confirms another order of user 42.
+	r := e.do("POST", "/v1/track", map[string]any{"user": "42", "name": "renewal", "value": 5}, "Authorization", "Bearer "+a.sk)
+	if r.code != http.StatusAccepted || r.json(t)["notification"] != sale["id"] {
+		t.Fatalf("track: %d %s", r.code, r.body)
+	}
+	// Someone who never clicked, and a purchase after the window closed.
+	buy("anon-v2", 99)
+	e.clock.Add(3 * time.Hour)
+	buy("42", 40)
+	e.srv.collector.Flush(context.Background())
+
+	conv := e.admin("GET", "/v1/notifications/"+sale["id"].(string)+"/conversions", nil).json(t)
+	if conv["conversions"] != float64(3) || conv["amount"] != float64(55) || conv["clicked"] != float64(2) || conv["attributionHours"] != float64(2) {
+		t.Fatalf("conversions: %v", conv)
+	}
+	if ev := conv["events"].([]any); len(ev) != 2 || ev[0].(map[string]any)["name"] != "purchase" || ev[0].(map[string]any)["count"] != float64(2) {
+		t.Fatalf("by event: %v", ev)
+	}
+	if c := e.admin("GET", "/v1/notifications/"+other["id"].(string)+"/conversions", nil).json(t); c["conversions"] != float64(0) {
+		t.Fatalf("the earlier click should get nothing: %v", c)
+	}
+	// The report lists notifications by conversions, with their titles.
+	rep := e.admin("GET", "/v1/analytics?app=shop&days=1", nil).json(t)
+	list := rep["lists"].(map[string]any)["conversion"].([]any)
+	if len(list) != 1 || list[0].(map[string]any)["hits"] != float64(3) || rep["titles"].(map[string]any)[sale["id"].(string)] != "Winter sale" {
+		t.Fatalf("report: %v %v", list, rep["titles"])
+	}
+
+	// Validation of server events.
+	for _, body := range []map[string]any{{"name": "x"}, {"user": "42"}, {"user": "42", "events": []any{map[string]any{"type": "pageview", "url": "https://a/"}}}} {
+		if r := e.do("POST", "/v1/track", body, "Authorization", "Bearer "+a.sk); r.code != http.StatusBadRequest {
+			t.Errorf("%v: %d", body, r.code)
+		}
+	}
+	if r := e.admin("POST", "/v1/track", map[string]any{"user": "42", "name": "x"}); r.code != http.StatusBadRequest {
+		t.Errorf("admin without app: %d", r.code)
+	}
 }

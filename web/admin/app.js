@@ -455,6 +455,10 @@ async function viewAnalytics(parts, query) {
         { label: t('systems'), rows: L.os, col: t('system'), ...visits }]),
       topCard(t('countries'), 'globe', [
         { label: t('countries'), rows: L.country, col: t('country'), label2: (r) => r.value ? `${flag(r.value)} ${regionName(r.value)}` : t('unknown'), ...visits }]),
+      topCard(t('notificationConversions'), 'bell', [
+        { label: t('notificationConversions'), rows: L.conversion || [], col: t('notification'), metric: 'hits', metricLabel: t('conversions'),
+          label2: (r) => [h('a', { href: '#/n/' + encodeURIComponent(r.value), text: (rep.titles || {})[r.value] || r.value }),
+            r.amount ? h('small', { class: 'tl-sub', text: `${t('value')}: ${num(Math.round(r.amount * 100) / 100)}` }) : null] }]),
       topCard(t('events'), 'click', [
         { label: t('events'), rows: L.event, col: t('event'), metric: 'hits', metricLabel: t('count'),
           label2: (r) => [h('span', { text: r.value }), r.amount ? h('small', { class: 'tl-sub', text: `${t('value')}: ${num(Math.round(r.amount * 100) / 100)}` }) : null] }]),
@@ -1253,6 +1257,7 @@ async function viewDetail(parts) {
         statBox(t('clicked'), s.clicked, 'click', s.seen),
         statBox(t('dismissed'), s.dismissed, 'x', s.seen)),
       n.push || n.pushedAt ? deliveryCard(n) : null,
+      conversionsCard(n),
       h('div', { class: 'card pad' },
         h('dl', { class: 'kv' },
           h('dt', { text: t('id') }), h('dd', null, h('code', { class: 'ltr', text: n.id }), ' ', copyBtn(n.id)),
@@ -1287,6 +1292,36 @@ function deliveryRow(d) {
 }
 
 /** Delivery report of a pushed notification. */
+/** Events credited to the notification: what it brought in. */
+function conversionsCard(n) {
+  const body = h('div', { class: 'card-body' }, loading());
+  const card = h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('chart', 18), h('h2', { text: t('conversions') })), body);
+  (async () => {
+    let c;
+    try { c = await api('GET', `/v1/notifications/${encodeURIComponent(n.id)}/conversions`); } catch (err) { clear(body).appendChild(errorBox(err)); return; }
+    clear(body);
+    if (!c.enabled && !c.conversions) {
+      body.appendChild(h('div', { class: 'hint' }, t('conversionsOff'), ' ',
+        h('a', { href: '#/apps/' + encodeURIComponent(n.app), text: t('openApp') })));
+      return;
+    }
+    const money = (v) => num(Math.round(v * 100) / 100);
+    body.appendChild(h('div', { class: 'an-users' },
+      h('div', null, h('b', { text: num(c.conversions) }), h('span', { text: t('conversions') })),
+      h('div', null, h('b', { text: c.clicked ? num(Math.round(c.rate * 100)) + '%' : '—' }), h('span', { text: t('conversionRate') })),
+      h('div', null, h('b', { text: money(c.amount) }), h('span', { text: t('value') }))));
+    if (c.events.length) {
+      body.appendChild(h('div', { class: 'toplist', style: 'margin-top:14px' },
+        h('div', { class: 'tl-head' }, h('span', { text: t('event') }), h('span', { text: t('count') })),
+        c.events.map((ev) => h('div', { class: 'tl-row' },
+          h('span', { class: 'tl-label' }, h('span', { text: ev.name }), ev.amount ? h('small', { class: 'tl-sub', text: `${t('value')}: ${money(ev.amount)}` }) : null),
+          h('b', { text: num(ev.count) })))));
+    }
+    body.appendChild(h('div', { class: 'hint', style: 'margin-top:10px', text: t('conversionsHint', { h: num(c.attributionHours) }) }));
+  })();
+  return card;
+}
+
 function deliveryCard(n) {
   const body = h('div', { class: 'card-body' }, loading());
   const path = `/v1/notifications/${encodeURIComponent(n.id)}/deliveries`;
@@ -1513,7 +1548,18 @@ function statsCard(app, onChange) {
         try { onChange(await api('PATCH', path, { analytics: { ...an, enabled: v } })); snack(t('updated')); } catch (err) { el.checked = !v; showError(err); }
         el.disabled = false;
       }),
-      h('div', { class: 'hint', style: 'margin-top:4px', text: t('statsCollectHint') })));
+      h('div', { class: 'hint', style: 'margin-top:4px', text: t('statsCollectHint') }),
+      (() => {
+        const hours = h('input', { class: 'input', type: 'number', min: 1, max: 720, step: 1, inputmode: 'numeric', dir: 'ltr', style: 'max-width:120px', value: an.attributionHours });
+        const save = async () => {
+          const v = Number(hours.value);
+          if (!v || v === an.attributionHours) return;
+          try { onChange(await api('PATCH', path, { analytics: { ...an, attributionHours: v } })); snack(t('updated')); } catch (err) { showError(err); }
+        };
+        hours.addEventListener('change', save);
+        return h('div', { class: 'field', style: 'margin-top:12px' }, h('label', { class: 'label', text: t('attributionHours') }), hours,
+          h('div', { class: 'hint', text: t('attributionHint') }));
+      })()));
 }
 
 /** The app's default appearance per display type. */

@@ -412,6 +412,10 @@ END;
 	`
 ALTER TABLE apps ADD COLUMN analytics TEXT NOT NULL DEFAULT '{}';
 `,
+	// 4: finding a user's last click quickly, to credit conversions
+	`
+CREATE INDEX idx_user_states_clicks ON user_states(app_id, user_id, clicked_at) WHERE clicked_at IS NOT NULL;
+`,
 }
 
 // ErrOldSchema means the database was made by a development build whose
