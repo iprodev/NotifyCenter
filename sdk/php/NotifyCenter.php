@@ -49,7 +49,7 @@ final class ApiException extends \RuntimeException
  */
 final class Client
 {
-    public const VERSION = '1.2.0';
+    public const VERSION = '1.5.0';
 
     private string $server;
     private float $timeout;

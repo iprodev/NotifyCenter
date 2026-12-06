@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 — 2026-12-06
+
+Site statistics, conversions per notification, segments and automations. Databases from 1.4 are upgraded on start; statistics go in a new file, `analytics.db`, next to the main database.
 
 ### Site statistics
 - NotifyCenter can now count visits like a small, private analytics service. Turn it on for an app on its page; the NotifyCenter script already on the site starts sending page views, including in single-page apps. Nothing else to install.
@@ -17,6 +19,9 @@
 - **Automations** send a notification to one user after something they did or did not do: an event (`signup`), a page view (`/pricing`), or not coming back for N days. Each can wait first (minutes to 30 days), be cancelled by an event in the meantime ("unless they bought"), reach a user at most once every N days, and end some time after it is sent. Sends that fall due together go out as one notification, which has its stats, delivery report and conversions like any other and links back to its automation.
 - Both work with known users only: signed-in users, and anonymous devices counted with consent.
 - API: `/v1/segments` (with `/preview`) and `/v1/automations`, scope manage. The Go SDK has `Target.Segment` and `Notification.Automation`.
+
+### SDKs
+- The browser SDK, the Go SDK, the Flutter package and the PHP SDK are 1.5.0. The WordPress plugin stays at 1.2.0; it loads the browser SDK from the server, so its sites get statistics without an update.
 
 ## 1.4.0 — 2026-12-06
 
