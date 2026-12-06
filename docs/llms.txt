@@ -61,7 +61,7 @@ Devices are registered with the user ID, so `POST {base}/v1/users/42/notificatio
 
 ## Push for mobile apps and Telegram
 
-- FCM: put the Firebase service account JSON on the app's page in the admin panel, then register each device: `POST /v1/push/subscriptions?key=pk_…` `{"user": "42", "type": "fcm", "token": "<FCM token>", "platform": "android", "locale": "fa"}`.
+- FCM: put the Firebase service account JSON in the admin panel under Settings → Push → Android and iOS, then register each device: `POST /v1/push/subscriptions?key=pk_…` `{"user": "42", "type": "fcm", "token": "<FCM token>", "platform": "android", "locale": "fa"}`.
 - Telegram: after a bot token is set in Settings, `POST /v1/push/telegram/link?key=pk_…` `{"user": "42"}` returns a one-time `https://t.me/<bot>?start=…` link for the user to open.
 
 ## Errors

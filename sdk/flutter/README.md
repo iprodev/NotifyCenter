@@ -128,7 +128,7 @@ The snapshot has views for each display type: `snapshot.inbox`, `snapshot.unread
 
 ### Signed users
 
-When the app requires signed users (a switch on the app's page in the admin panel), your backend computes `userHash = HMAC-SHA256(signing secret, user ID)` in hex and sends it to the app, for example in the sign-in response. Pass it next to the user ID:
+When the app requires signed users (a switch in the admin panel under Settings → Advanced), your backend computes `userHash = HMAC-SHA256(signing secret, user ID)` in hex and sends it to the app, for example in the sign-in response. Pass it next to the user ID:
 
 ```dart
 final notifications = NotifyCenterClient(
@@ -147,7 +147,7 @@ Without it, anyone who has the public key could read another user's inbox.
 
 Notifications published with `"push": true` (a switch in the composer) are also sent as push notifications, so they reach the phone while the app is closed. Set it up once:
 
-1. In the admin panel, open the app's page and paste the service account JSON of your Firebase project under **Firebase** (Project settings → Service accounts → Generate new private key).
+1. In the admin panel, open **Settings → Push → Android and iOS** and add the service account JSON of your Firebase project (Project settings → Service accounts → Generate new private key).
 2. Add [firebase_messaging](https://pub.dev/packages/firebase_messaging) to your app as its docs describe.
 3. Register the device token with NotifyCenter:
 

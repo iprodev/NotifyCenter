@@ -62,6 +62,7 @@ const PATHS = {
   globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/>',
   code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
   chevron: '<path d="m9 18 6-6-6-6"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
@@ -150,6 +151,17 @@ async function loadApps(force) {
   if (!state.apps || force) state.apps = (await api('GET', '/v1/apps')).items;
   return state.apps;
 }
+
+// The app the panel works on. It is picked once in the top bar (or the
+// sidebar) and remembered; every page shows that app.
+const LAST_APP = 'nc-admin-last-app';
+function currentApp(apps = state.apps) {
+  if (!apps || !apps.length) return null;
+  const id = store.get(LAST_APP, '');
+  return apps.find((a) => a.id === id) || apps[0];
+}
+function setCurrentApp(id) { store.set(LAST_APP, id); }
+const initial = (name) => (Array.from(name.trim())[0] || '?').toUpperCase();
 
 // ---------------------------------------------------------------------------
 // Feedback: snackbars, dialogs, clipboard
@@ -252,7 +264,6 @@ const NAV = [
   { key: 'dashboard', path: '', icon: 'dashboard' },
   { key: 'notifications', path: 'notifications', icon: 'bell' },
   { key: 'analytics', path: 'analytics', icon: 'chart' },
-  { key: 'apps', path: 'apps', icon: 'apps' },
   { key: 'settings', path: 'settings', icon: 'settings' },
 ];
 
@@ -261,31 +272,89 @@ function buildShell() {
     cls === 'tab' ? h('span', { class: 'pill' }, icon(n.icon, 21)) : icon(n.icon, 19), h('span', { text: t(n.key) })));
   const topTitle = h('h1');
   const topBack = h('span');
+  const topSwitch = h('div', { class: 'top-switch' });
+  const sideSwitch = h('div', { class: 'side-switch' });
   const topActions = h('div', { class: 'actions-row' });
   const main = h('main', { class: 'main', id: 'main' });
-  const topbar = h('header', { class: 'topbar' }, topBack, topTitle, topActions);
+  const topbar = h('header', { class: 'topbar' }, topBack, topSwitch, topTitle, topActions);
   const el = h('div', { class: 'shell' },
     h('aside', { class: 'sidebar' },
       h('div', { class: 'brand' }, h('div', { class: 'logo' }, icon('bell', 17)), 'NotifyCenter'),
+      sideSwitch,
       h('nav', null, nav('')),
       h('div', { class: 'grow' }),
       h('div', { class: 'foot ltr', text: state.session && state.session.version ? 'v' + state.session.version.replace(/^v/, '') : '' })),
     h('div', null, topbar, main),
     h('nav', { class: 'tabbar' }, nav('tab')));
   window.addEventListener('scroll', () => topbar.classList.toggle('scrolled', window.scrollY > 4), { passive: true });
-  return { el, main, topTitle, topBack, topActions, topbar };
+  return { el, main, topTitle, topBack, topActions, topbar, topSwitch, sideSwitch };
 }
 
-function setTop({ title, back, actions, nav }) {
+/**
+ * Sets the top bar. Pages without back are top-level: on phones the bar
+ * shows the app switcher and the page's title goes at the top of the page.
+ * appChip names the current app on pages that belong to it: true opens the
+ * switcher and reloads the page, a function is called with the picked app
+ * instead, 'static' only shows it.
+ */
+function setTop({ title, back, actions, nav, appChip }) {
   document.title = title ? `${title} · NotifyCenter` : 'NotifyCenter';
   shell.topTitle.textContent = title || '';
+  shell.topbar.classList.toggle('top', !back);
+  shell.title = back ? '' : title || '';
   clear(shell.topBack);
   if (back) {
     shell.topBack.appendChild(h('a', { class: 'icon-btn back', href: '#/' + back, 'aria-label': t('back') }, icon('back', 22, 'flip')));
   }
   clear(shell.topActions);
-  append(shell.topActions, actions || []);
+  const app = appChip ? currentApp() : null;
+  let chip = null;
+  if (app) {
+    const inner = [h('span', { class: 'av', text: initial(app.name) }), h('span', { dir: 'auto', text: app.name })];
+    chip = appChip === 'static' ? h('span', { class: 'app-chip', title: app.name }, inner)
+      : h('button', { type: 'button', class: 'app-chip', 'aria-haspopup': 'dialog', 'aria-label': `${t('switchApp')}: ${app.name}`,
+        onclick: () => openSwitcher(typeof appChip === 'function' ? appChip : null) }, inner, icon('chevronDown', 14));
+  }
+  append(shell.topActions, [chip, ...(actions || [])]);
   shell.el.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === nav));
+}
+
+function switcherButton() {
+  const app = currentApp();
+  if (!app) return null;
+  return h('button', { type: 'button', class: 'switcher', 'aria-haspopup': 'dialog', 'aria-label': `${t('switchApp')}: ${app.name}`, onclick: () => openSwitcher() },
+    h('span', { class: 'av', text: initial(app.name) }),
+    h('span', { class: 'sw-text' }, h('b', { dir: 'auto', text: app.name }), h('small', { class: 'ltr', text: app.id })),
+    icon('chevronDown', 18));
+}
+
+function drawSwitcher() {
+  if (!shell) return;
+  clear(shell.topSwitch).appendChild(switcherButton() || h('span'));
+  clear(shell.sideSwitch).appendChild(switcherButton() || h('span'));
+}
+
+async function openSwitcher(onPick) {
+  let apps;
+  try { apps = await loadApps(true); } catch (err) { showError(err); return; }
+  const cur = currentApp(apps);
+  const pick = await dialog((close) => ({
+    title: t('apps'),
+    body: h('div', { class: 'app-list' },
+      apps.map((a) => h('button', { type: 'button', class: 'app-pick' + (a.id === cur.id ? ' on' : ''), 'aria-current': a.id === cur.id ? 'true' : null, onclick: () => close(a.id) },
+        h('span', { class: 'av', text: initial(a.name) }),
+        h('span', { class: 'grow' }, h('b', { dir: 'auto', text: a.name }),
+          h('small', null, h('span', { class: 'ltr', text: a.id }), ' · ', t('activeCount', { n: num(a.counts.active) }))),
+        a.id === cur.id ? icon('check', 18) : null)),
+      h('button', { type: 'button', class: 'app-pick new', onclick: () => close('*new') },
+        h('span', { class: 'av' }, icon('plus', 18)), h('span', { class: 'grow' }, h('b', { text: t('newApp') })))),
+    actions: [{ label: t('close') }],
+  }));
+  if (pick === '*new') { createAppDialog(); return; }
+  if (pick && pick !== cur.id) {
+    setCurrentApp(pick);
+    if (onPick) { drawSwitcher(); onPick(pick); } else route();
+  }
 }
 
 function loading() { return h('div', { class: 'center' }, h('div', { class: 'spinner' })); }
@@ -328,9 +397,14 @@ async function route() {
   };
   const view = views[parts[0] || ''] || viewDashboard;
   try {
+    const apps = await loadApps();
+    const asked = query.get('app');
+    if (asked && apps.some((a) => a.id === asked)) setCurrentApp(asked);
+    drawSwitcher();
     const node = await view(parts.slice(1), query);
     if (token !== viewToken) return;
     clear(main);
+    if (shell.title) main.appendChild(h('h1', { class: 'page-title', text: shell.title }));
     if (node) main.appendChild(node);
   } catch (err) {
     if (token !== viewToken) return;
@@ -393,18 +467,14 @@ function analyticsTabs(active) {
 async function viewAnalytics(parts, query) {
   if (parts[0] === 'segments') return viewSegments(parts.slice(1), query);
   if (parts[0] === 'automations') return viewAutomations(parts.slice(1), query);
-  const apps = await loadApps();
   setTop({ title: t('analytics'), nav: 'analytics' });
-  if (!apps.length) return onboarding();
-  let appId = query.get('app') || store.get('nc-admin-last-app') || apps[0].id;
-  if (!apps.some((a) => a.id === appId)) appId = apps[0].id;
+  if (!currentApp()) return onboarding();
+  const appId = currentApp().id;
   let days = Number(store.get('nc-admin-an-days')) || 7;
   const box = h('div', { class: 'stack' });
-  const appSel = h('select', { class: 'select', style: 'width:auto;max-width:60vw', 'aria-label': t('app'), onchange: () => { appId = appSel.value; store.set('nc-admin-last-app', appId); load(); } },
-    apps.map((a) => h('option', { value: a.id, text: a.name, selected: a.id === appId })));
   const periods = h('div', { class: 'seg' }, AN_PERIODS.map(([d, k]) => h('button', { type: 'button', class: d === days ? 'on' : '',
     onclick: (e) => { days = d; store.set('nc-admin-an-days', String(d)); periods.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.target)); load(); } }, t(k))));
-  const head = h('div', { class: 'an-head' }, appSel, periods,
+  const head = h('div', { class: 'an-head' }, periods,
     h('button', { type: 'button', class: 'icon-btn', title: t('refresh'), 'aria-label': t('refresh'), onclick: () => load() }, icon('refresh', 18)));
 
   async function enable() {
@@ -413,7 +483,7 @@ async function viewAnalytics(parts, query) {
 
   async function load() {
     clear(box).appendChild(loading());
-    const app = (await loadApps()).find((a) => a.id === appId) || apps[0];
+    const app = (await loadApps()).find((a) => a.id === appId) || currentApp();
     let rep;
     try { rep = await api('GET', `/v1/analytics?app=${encodeURIComponent(appId)}&days=${days}`); } catch (err) { clear(box).appendChild(errorBox(err, load)); return; }
     clear(box);
@@ -500,23 +570,14 @@ function condText(c) {
   }
 }
 
-function appPicker(apps, appId, onChange) {
-  return h('select', { class: 'select', style: 'width:auto;max-width:70vw', 'aria-label': t('app'), onchange: (e) => { store.set('nc-admin-last-app', e.target.value); onChange(e.target.value); } },
-    apps.map((a) => h('option', { value: a.id, text: a.name, selected: a.id === appId })));
-}
-
-function pickApp(apps, query) {
-  let id = query.get('app') || store.get('nc-admin-last-app') || apps[0].id;
-  if (!apps.some((a) => a.id === id)) id = apps[0].id;
-  return id;
-}
+function pickApp(apps) { return currentApp(apps).id; }
 
 async function viewSegments(parts, query) {
   const apps = await loadApps();
-  if (!apps.length) { setTop({ title: t('segments'), nav: 'analytics' }); return onboarding(); }
+  if (!apps.length) { setTop({ title: t('analytics'), nav: 'analytics' }); return onboarding(); }
   if (parts[0]) return segmentEditor(parts[0], apps, query);
-  let appId = pickApp(apps, query);
-  setTop({ title: t('segments'), nav: 'analytics', actions: [h('a', { class: 'btn primary sm', href: '#/analytics/segments/new?app=' + encodeURIComponent(appId) }, icon('plus', 16), h('span', { text: t('newSegment') }))] });
+  const appId = pickApp(apps);
+  setTop({ title: t('analytics'), nav: 'analytics', actions: [h('a', { class: 'btn primary sm', href: '#/analytics/segments/new' }, icon('plus', 16), h('span', { text: t('newSegment') }))] });
   const box = h('div', { class: 'stack' });
   const load = async () => {
     clear(box).appendChild(loading());
@@ -525,7 +586,7 @@ async function viewSegments(parts, query) {
     if (!res.items.length) {
       box.appendChild(h('div', { class: 'card empty', style: 'padding:36px 20px' }, h('div', { class: 'ill' }, icon('users', 28)),
         h('h3', { text: t('noSegments') }), h('p', { text: t('segmentsIntro') }),
-        h('a', { class: 'btn primary', href: '#/analytics/segments/new?app=' + encodeURIComponent(appId) }, icon('plus', 16), t('newSegment'))));
+        h('a', { class: 'btn primary', href: '#/analytics/segments/new' }, icon('plus', 16), t('newSegment'))));
       return;
     }
     box.appendChild(h('div', { class: 'card' }, h('div', { class: 'list' }, res.items.map((g) => h('div', { class: 'row-item' },
@@ -537,15 +598,15 @@ async function viewSegments(parts, query) {
   };
   load();
   return h('div', { class: 'stack' }, analyticsTabs('segments'),
-    h('div', { class: 'an-head' }, appPicker(apps, appId, (v) => { appId = v; go('analytics/segments?app=' + encodeURIComponent(v)); })),
     h('div', { class: 'hint', text: t('segmentsHint') }), box);
 }
 
 async function segmentEditor(id, apps, query) {
   const isNew = id === 'new';
-  let seg = isNew ? { app: pickApp(apps, query), name: '', rules: { match: 'all', conditions: [{ type: 'inactive', days: 7 }] } }
+  let seg = isNew ? { app: pickApp(apps), name: '', rules: { match: 'all', conditions: [{ type: 'inactive', days: 7 }] } }
     : (await api('GET', '/v1/segments/' + encodeURIComponent(id))).segment;
-  setTop({ title: isNew ? t('newSegment') : seg.name, back: 'analytics/segments?app=' + encodeURIComponent(seg.app), nav: 'analytics' });
+  if (!isNew) setCurrentApp(seg.app);
+  setTop({ title: isNew ? t('newSegment') : seg.name, back: 'analytics/segments', nav: 'analytics', appChip: isNew ? true : 'static' });
   const rules = JSON.parse(JSON.stringify(seg.rules));
   const name = h('input', { class: 'input', value: seg.name, maxlength: 80, dir: 'auto', required: true });
   const condBox = h('div', { class: 'stack', style: 'gap:10px' });
@@ -605,7 +666,7 @@ async function segmentEditor(id, apps, query) {
   };
   const del = async () => {
     if (!(await confirmDialog({ title: t('deleteSegment'), text: t('deleteSegmentText'), confirm: t('delete'), danger: true }))) return;
-    try { await api('DELETE', '/v1/segments/' + encodeURIComponent(id)); go('analytics/segments?app=' + encodeURIComponent(seg.app)); } catch (err) { showError(err); }
+    try { await api('DELETE', '/v1/segments/' + encodeURIComponent(id)); go('analytics/segments'); } catch (err) { showError(err); }
   };
   return h('form', { class: 'stack', onsubmit: save },
     h('div', { class: 'card' }, h('div', { class: 'card-body' },
@@ -640,10 +701,10 @@ function delayText(m) {
 
 async function viewAutomations(parts, query) {
   const apps = await loadApps();
-  if (!apps.length) { setTop({ title: t('automations'), nav: 'analytics' }); return onboarding(); }
+  if (!apps.length) { setTop({ title: t('analytics'), nav: 'analytics' }); return onboarding(); }
   if (parts[0]) return automationEditor(parts[0], apps, query);
-  let appId = pickApp(apps, query);
-  setTop({ title: t('automations'), nav: 'analytics', actions: [h('a', { class: 'btn primary sm', href: '#/analytics/automations/new?app=' + encodeURIComponent(appId) }, icon('plus', 16), h('span', { text: t('newAutomation') }))] });
+  const appId = pickApp(apps);
+  setTop({ title: t('analytics'), nav: 'analytics', actions: [h('a', { class: 'btn primary sm', href: '#/analytics/automations/new' }, icon('plus', 16), h('span', { text: t('newAutomation') }))] });
   const box = h('div', { class: 'stack' });
   const load = async () => {
     clear(box).appendChild(loading());
@@ -652,7 +713,7 @@ async function viewAutomations(parts, query) {
     if (!res.items.length) {
       box.appendChild(h('div', { class: 'card empty', style: 'padding:36px 20px' }, h('div', { class: 'ill' }, icon('send', 28)),
         h('h3', { text: t('noAutomations') }), h('p', { text: t('automationsIntro') }),
-        h('a', { class: 'btn primary', href: '#/analytics/automations/new?app=' + encodeURIComponent(appId) }, icon('plus', 16), t('newAutomation'))));
+        h('a', { class: 'btn primary', href: '#/analytics/automations/new' }, icon('plus', 16), t('newAutomation'))));
       return;
     }
     box.appendChild(h('div', { class: 'card' }, h('div', { class: 'list' }, res.items.map((a) => h('div', { class: 'row-item' },
@@ -667,16 +728,16 @@ async function viewAutomations(parts, query) {
   };
   load();
   return h('div', { class: 'stack' }, analyticsTabs('automations'),
-    h('div', { class: 'an-head' }, appPicker(apps, appId, (v) => { appId = v; go('analytics/automations?app=' + encodeURIComponent(v)); })),
     h('div', { class: 'hint', text: t('automationsHint') }), box);
 }
 
 async function automationEditor(id, apps, query) {
   const isNew = id === 'new';
-  const a = isNew ? { app: pickApp(apps, query), name: '', enabled: true, trigger: { type: 'event', event: 'signup' }, delayMinutes: 0, unless: '', cooldownDays: 7,
+  const a = isNew ? { app: pickApp(apps), name: '', enabled: true, trigger: { type: 'event', event: 'signup' }, delayMinutes: 0, unless: '', cooldownDays: 7,
     notification: { display: 'toast', level: 'info', title: '', body: '', url: '', push: true } }
     : await api('GET', '/v1/automations/' + encodeURIComponent(id));
-  setTop({ title: isNew ? t('newAutomation') : a.name, back: 'analytics/automations?app=' + encodeURIComponent(a.app), nav: 'analytics' });
+  if (!isNew) setCurrentApp(a.app);
+  setTop({ title: isNew ? t('newAutomation') : a.name, back: 'analytics/automations', nav: 'analytics', appChip: isNew ? true : 'static' });
   const tr = { ...a.trigger };
   const n = { display: 'toast', level: 'info', title: '', body: '', url: '', push: false, ...a.notification };
   let unit = a.delayMinutes % 1440 === 0 && a.delayMinutes ? 1440 : a.delayMinutes % 60 === 0 && a.delayMinutes ? 60 : 1;
@@ -721,7 +782,7 @@ async function automationEditor(id, apps, query) {
   };
   const del = async () => {
     if (!(await confirmDialog({ title: t('deleteAutomation'), text: t('deleteAutomationText'), confirm: t('delete'), danger: true }))) return;
-    try { await api('DELETE', '/v1/automations/' + encodeURIComponent(id)); go('analytics/automations?app=' + encodeURIComponent(a.app)); } catch (err) { showError(err); }
+    try { await api('DELETE', '/v1/automations/' + encodeURIComponent(id)); go('analytics/automations'); } catch (err) { showError(err); }
   };
   return h('form', { class: 'stack', onsubmit: save },
     h('div', { class: 'card' }, h('div', { class: 'card-body' },
@@ -823,7 +884,6 @@ function notificationRow(n) {
       h('div', { class: 'ttl', dir: 'auto', text: n.title }),
       h('div', { class: 'meta' },
         statusBadge(n.status),
-        h('span', { class: 'm ltr', text: n.app }),
         h('span', { class: 'm' }, icon('clock', 13), scheduleText(n)),
         h('span', { class: 'm', title: t('seen') }, icon('eye', 13), num(s.seen || 0)),
         s.clicked ? h('span', { class: 'm', title: t('clicked') }, icon('click', 13), num(s.clicked)) : null)),
@@ -882,12 +942,13 @@ function previewPanel(getInput, locales, opts = {}) {
 
 async function viewDashboard() {
   setTop({ title: t('dashboard'), nav: 'dashboard', actions: [h('a', { class: 'btn primary sm', href: '#/compose' }, icon('plus', 16), h('span', { text: t('newNotification') }))] });
-  const [overview, apps, recent] = await Promise.all([
-    api('GET', '/v1/overview?days=14'),
-    loadApps(true),
-    api('GET', '/v1/notifications?limit=6'),
+  const app = currentApp();
+  if (!app) return onboarding();
+  const q = 'app=' + encodeURIComponent(app.id);
+  const [overview, recent] = await Promise.all([
+    api('GET', '/v1/overview?days=14&' + q),
+    api('GET', '/v1/notifications?limit=6&' + q),
   ]);
-  if (!apps.length) return onboarding();
 
   const stat = (label, value, ic, sub) => h('div', { class: 'card stat' },
     h('div', { class: 'k' }, icon(ic, 15), label), h('div', { class: 'v', text: num(value) }), sub ? h('div', { class: 's', text: sub }) : null);
@@ -914,10 +975,7 @@ async function viewDashboard() {
         h('div', { class: 'card-head' }, h('h2', { text: t('recent') }), h('a', { class: 'btn ghost sm', href: '#/notifications' }, t('viewAll'))),
         recent.items.length
           ? h('div', { class: 'list', style: 'margin-top:8px' }, recent.items.map(notificationRow))
-          : h('div', { class: 'empty' }, h('p', { text: t('noNotifications') }), h('a', { class: 'btn primary', href: '#/compose' }, icon('plus', 16), t('newNotification'))))),
-    h('div', { class: 'card' },
-      h('div', { class: 'card-head' }, h('h2', { text: t('apps') }), h('a', { class: 'btn ghost sm', href: '#/apps' }, t('viewAll'))),
-      h('div', { class: 'list', style: 'margin-top:8px' }, apps.map(appRow))));
+          : h('div', { class: 'empty' }, h('p', { text: t('noNotifications') }), h('a', { class: 'btn primary', href: '#/compose' }, icon('plus', 16), t('newNotification'))))));
 }
 
 function onboarding() {
@@ -979,10 +1037,11 @@ function chart(days, { a = 'seen', b = 'clicked', tip } = {}) {
 // ---------------------------------------------------------------------------
 
 async function viewNotifications(_, query) {
-  const apps = await loadApps();
-  const filter = { status: query.get('status') || 'all', app: query.get('app') || '', q: query.get('q') || '' };
-  const newBtn = () => h('a', { class: 'btn primary sm', href: '#/compose' + (filter.app ? '?app=' + encodeURIComponent(filter.app) : '') }, icon('plus', 16), h('span', { text: t('newNotification') }));
+  const app = currentApp();
+  const newBtn = () => h('a', { class: 'btn primary sm', href: '#/compose' }, icon('plus', 16), h('span', { text: t('newNotification') }));
   setTop({ title: t('notifications'), nav: 'notifications', actions: [newBtn()] });
+  if (!app) return onboarding();
+  const filter = { status: query.get('status') || 'all', app: app.id, q: query.get('q') || '' };
 
   const tabs = h('div', { class: 'tabs' });
   const drawTabs = () => {
@@ -994,8 +1053,6 @@ async function viewNotifications(_, query) {
   const search = h('input', { class: 'input', type: 'search', placeholder: t('searchPlaceholder'), value: filter.q, enterkeyhint: 'search', 'aria-label': t('search') });
   let st;
   search.addEventListener('input', () => { clearTimeout(st); st = setTimeout(() => { filter.q = search.value.trim(); reload(); }, 350); });
-  const appSel = h('select', { class: 'select', 'aria-label': t('app'), onchange: () => { filter.app = appSel.value; reload(); } },
-    h('option', { value: '', text: t('allApps') }), apps.map((a) => h('option', { value: a.id, text: a.name, selected: a.id === filter.app })));
 
   const body = h('div');
   const more = h('button', { class: 'btn block', hidden: true }, t('loadMore'));
@@ -1022,7 +1079,6 @@ async function viewNotifications(_, query) {
     const tok = ++token;
     const p = new URLSearchParams();
     if (filter.status !== 'all') p.set('status', filter.status);
-    if (filter.app) p.set('app', filter.app);
     if (filter.q) p.set('q', filter.q);
     history.replaceState(null, '', '#/notifications' + (p.toString() ? '?' + p : ''));
     setTop({ title: t('notifications'), nav: 'notifications', actions: [newBtn()] });
@@ -1039,7 +1095,7 @@ async function viewNotifications(_, query) {
   await load(token);
   return h('div', null,
     tabs,
-    h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search', 17), search), apps.length > 1 ? appSel : null),
+    h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search', 17), search)),
     body,
     h('div', { style: 'margin-top:12px' }, more));
 }
@@ -1192,12 +1248,15 @@ async function viewCompose(parts, query) {
     f = fromNotification(await api('GET', '/v1/notifications/' + encodeURIComponent(fromId)), true);
     f.draft = false;
   } else {
-    f = blankForm(query.get('app') || (apps.length === 1 ? apps[0].id : store.get('nc-admin-last-app', '')));
-    if (!apps.some((a) => a.id === f.app)) f.app = apps.length === 1 ? apps[0].id : '';
+    f = blankForm(currentApp(apps).id);
     if (query.get('user')) { f.audience = 'users'; f.users = query.get('user'); f.push = true; }
     if (query.get('segment')) { f.audience = 'segment'; f.segment = query.get('segment'); }
   }
-  setTop({ title: editId ? t('editNotification') : t('newNotification'), back: editId ? 'n/' + editId : 'notifications', nav: 'notifications' });
+  if (apps.some((a) => a.id === f.app) && f.app !== currentApp(apps).id) { setCurrentApp(f.app); drawSwitcher(); }
+  const top = () => setTop({ title: editId ? t('editNotification') : t('newNotification'), back: editId ? 'n/' + editId : 'notifications', nav: 'notifications',
+    // Picking another app keeps what was typed.
+    appChip: editId ? 'static' : (id) => { f.app = id; f.appMode = 'one'; f.segment = ''; errors = {}; top(); render(); changed(); } });
+  top();
 
   let errors = {};
   let activeLoc = '';
@@ -1219,47 +1278,14 @@ async function viewCompose(parts, query) {
   const err = (k) => errors[k];
   const markInvalid = (el, k) => { if (errors[k]) el.classList.add('invalid'); return el; };
 
+  let moreOpen = false;
   const render = () => {
     const y = window.scrollY;
     clear(formEl);
+    const toggle = (label, checked, onchange, disabled) => sw(label, checked, (v) => { onchange(v); changed(); }, disabled);
+    const sec = (title, ...kids) => h('div', { class: 'more-sec' }, h('h3', { class: 'sub-h', text: title }), kids);
 
-    // App and display.
-    const multi = !editId && apps.length > 1;
-    const appSel = h('select', { class: 'select', id: 'f-app', disabled: !!editId, onchange: (e) => {
-      const v = e.target.value;
-      if (v === '*many' || v === '*all') {
-        f.appMode = v === '*many' ? 'many' : 'all';
-        if (f.appMode === 'many' && !f.apps.length && f.app) f.apps = [f.app];
-      } else {
-        f.appMode = 'one'; f.app = v; store.set('nc-admin-last-app', f.app);
-      }
-      errors = {}; render(); changed();
-    } },
-      h('option', { value: '', text: t('chooseApp'), disabled: true, selected: f.appMode === 'one' && !f.app }),
-      apps.map((a) => h('option', { value: a.id, text: `${a.name} (${a.id})`, selected: f.appMode === 'one' && a.id === f.app })),
-      multi ? [h('option', { value: '*many', text: t('severalApps'), selected: f.appMode === 'many' }),
-        h('option', { value: '*all', text: t('everyApp'), selected: f.appMode === 'all' })] : null);
-    const appChips = f.appMode === 'many' ? h('div', { class: 'chips', style: 'margin-top:10px' }, apps.map((a) => h('button', {
-      type: 'button', class: 'chip' + (f.apps.includes(a.id) ? ' on' : ''), 'aria-pressed': f.apps.includes(a.id) ? 'true' : 'false',
-      onclick: () => { f.apps = f.apps.includes(a.id) ? f.apps.filter((x) => x !== a.id) : [...f.apps, a.id]; errors = {}; render(); changed(); },
-    }, h('span', { dir: 'auto', text: a.name })))) : null;
-    const types = h('div', { class: 'types' }, ['inbox', 'toast', 'banner', 'modal'].map((d) => h('button', {
-      type: 'button', class: 'type' + (f.display === d ? ' on' : ''), 'aria-pressed': f.display === d ? 'true' : 'false',
-      onclick: () => {
-        f.display = d; f.inbox = null;
-        if (!(POSITIONS[d] || []).includes(f.look.position)) f.look.position = '';
-        render(); changed();
-      },
-    }, h('span', { class: 'ic' }, icon(DISPLAY_ICON[d], 18)), h('b', { text: t(d) }), h('small', { text: t(d + 'Desc') }))));
-    const levels = h('div', { class: 'chips' }, ['info', 'success', 'warning', 'error'].map((l) => h('button', {
-      type: 'button', class: 'chip' + (f.level === l ? ' on' : ''), onclick: () => { f.level = l; render(); changed(); },
-    }, h('span', { class: 'dot', style: `background:var(--${l})` }), t(l))));
-    formEl.appendChild(h('div', { class: 'card pad' },
-      field(t('app'), h('div', null, markInvalid(appSel, 'app'), appChips), { error: err('app') || err('apps'), id: 'f-app' }),
-      h('div', { class: 'field' }, h('span', { class: 'label', text: t('display') }), types),
-      h('div', { class: 'field' }, h('span', { class: 'label', text: t('level') }), levels)));
-
-    // Content with translations.
+    // Content with translations, and the link.
     const locTabs = h('div', { class: 'loc-tabs' },
       h('button', { type: 'button', class: 'loc-tab' + (activeLoc === '' ? ' on' : ''), onclick: () => { activeLoc = ''; render(); } }, t('defaultLang')),
       Object.keys(f.translations).map((l) => h('button', { type: 'button', class: 'loc-tab ltr' + (activeLoc === l ? ' on' : ''), onclick: () => { activeLoc = l; render(); } }, l)),
@@ -1290,10 +1316,9 @@ async function viewCompose(parts, query) {
     if (activeLoc === '') {
       content = [
         field(t('title'), markInvalid(bind(f, 'title', { id: 'f-title', maxlength: 200, dir: 'auto', required: true }), 'title'), { error: err('title'), id: 'f-title' }),
-        field(t('body'), markInvalid(bind(f, 'body', { id: 'f-body', rows: 4, dir: 'auto' }, 'textarea'), 'body'), {
+        field(t('body'), markInvalid(bind(f, 'body', { id: 'f-body', rows: 3, dir: 'auto' }, 'textarea'), 'body'), {
           optional: true, error: err('body'), id: 'f-body', hint: f.format === 'markdown' ? t('markdownHint') : null }),
-        h('div', { class: 'field' }, h('span', { class: 'label', text: t('format') }),
-          h('div', null, h('div', { class: 'seg' }, ['text', 'markdown'].map((x) => h('button', { type: 'button', class: f.format === x ? 'on' : '', onclick: () => { f.format = x; render(); changed(); } }, t(x)))))),
+        field(t('link'), markInvalid(bind(f, 'url', { id: 'f-url', inputmode: 'url', dir: 'ltr', placeholder: 'https://…', autocapitalize: 'off', maxlength: 2048 }), 'url'), { optional: true, error: err('url'), id: 'f-url' }),
       ];
     } else {
       const tr = f.translations[activeLoc];
@@ -1302,7 +1327,7 @@ async function viewCompose(parts, query) {
       content = [
         h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('translationHint') }),
         field(`${t('title')} · ${activeLoc}`, markInvalid(bind(tr, 'title', { dir, placeholder: f.title, maxlength: 200 }), `translations.${activeLoc}.title`), { error: err(`translations.${activeLoc}.title`) }),
-        field(`${t('body')} · ${activeLoc}`, bind(tr, 'body', { dir, rows: 4, placeholder: f.body }, 'textarea'), { error: err(`translations.${activeLoc}.body`) }),
+        field(`${t('body')} · ${activeLoc}`, bind(tr, 'body', { dir, rows: 3, placeholder: f.body }, 'textarea'), { error: err(`translations.${activeLoc}.body`) }),
         f.actions.length ? h('div', { class: 'field' }, h('span', { class: 'label', text: t('buttons') }),
           f.actions.map((a, i) => h('input', { class: 'input', dir, value: tr.actions[i] || '', placeholder: a.label,
             oninput: (e) => { tr.actions[i] = e.target.value; changed(); } }))) : null,
@@ -1312,74 +1337,14 @@ async function viewCompose(parts, query) {
       ];
     }
     formEl.appendChild(h('div', { class: 'card' },
-      h('div', { class: 'card-head' }, h('h2', { text: t('content') })),
       h('div', { class: 'card-body' }, locTabs, content)));
-
-    // Image and buttons.
-    const actionRows = f.actions.map((a, i) => h('div', { class: 'action-row' },
-      markInvalid(h('input', { class: 'input', value: a.label, placeholder: t('buttonLabel'), dir: 'auto', maxlength: 60,
-        oninput: (e) => { a.label = e.target.value; changed(); } }), `actions[${i}].label`),
-      markInvalid(h('input', { class: 'input url ltr', value: a.url || '', placeholder: t('buttonUrl'), inputmode: 'url', autocapitalize: 'off', dir: 'ltr',
-        oninput: (e) => { a.url = e.target.value; changed(); } }), `actions[${i}].url`),
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('delete'), onclick: () => {
-        f.actions.splice(i, 1);
-        for (const tr of Object.values(f.translations)) if (tr.actions) tr.actions.splice(i, 1);
-        render(); changed();
-      } }, icon('x', 18))));
-    const actionErrors = Object.keys(errors).filter((k) => k.startsWith('actions')).map((k) => h('div', { class: 'err-text', text: `${k}: ${errors[k]}` }));
-    formEl.appendChild(h('div', { class: 'card' },
-      h('div', { class: 'card-head' }, h('h2', { text: t('buttons') }),
-        f.actions.length < 3 ? h('button', { type: 'button', class: 'btn sm', onclick: () => { f.actions.push({ label: '', url: '' }); render(); } }, icon('plus', 15), t('addButton')) : null),
-      h('div', { class: 'card-body' },
-        actionRows.length ? actionRows : null,
-        actionErrors,
-        h('div', { class: 'hint', style: 'margin-top:8px', text: t('buttonsHint') }),
-        h('div', { style: 'margin-top:14px' }, field(t('link'), markInvalid(bind(f, 'url', { inputmode: 'url', dir: 'ltr', placeholder: 'https://…', autocapitalize: 'off', maxlength: 2048 }), 'url'), { optional: true, error: err('url'), hint: t('linkHint') })),
-        h('div', { style: 'margin-top:14px' }, field(t('image'), markInvalid(bind(f, 'imageUrl', { type: 'url', inputmode: 'url', dir: 'ltr', placeholder: 'https://…', autocapitalize: 'off' }), 'imageUrl'), { optional: true, error: err('imageUrl') })))));
-
-    // Behaviour.
-    const toggle = (label, checked, onchange, disabled) => sw(label, checked, (v) => { onchange(v); changed(); }, disabled);
-    const inboxDefault = f.display === 'inbox' || f.display === 'toast';
-    formEl.appendChild(h('div', { class: 'card' },
-      h('div', { class: 'card-head' }, h('h2', { text: t('behavior') })),
-      h('div', { class: 'card-body' },
-        toggle(t('sendPush'), !!f.push, (v) => { f.push = v; }),
-        h('div', { class: 'hint', style: 'margin:-2px 0 10px', text: t('pushHint') }),
-        toggle(t('dismissible'), f.dismissible, (v) => { f.dismissible = v; }),
-        toggle(t('showInInbox'), f.display === 'inbox' ? true : (f.inbox ?? inboxDefault), (v) => { f.inbox = v; }, f.display === 'inbox'),
-        h('div', { style: 'margin-top:10px' }, field(t('priority'), markInvalid(bind(f, 'priority', { type: 'number', min: 0, max: 100, step: 1, inputmode: 'numeric', style: 'max-width:140px' }), 'priority'), { hint: t('priorityHint'), error: err('priority') })))));
-
-    // Appearance: position, size, duration and delay.
-    if (f.display !== 'inbox') {
-      const appDefaults = (apps.find((a) => a.id === f.app)?.appearance || {})[f.display] || {};
-      const lookErrors = { position: err('appearance.position'), size: err('appearance.size'), duration: err('appearance.duration'), delay: err('appearance.delay') };
-      formEl.appendChild(h('div', { class: 'card' },
-        h('div', { class: 'card-head' }, icon('eye', 18), h('h2', { text: t('appearance') })),
-        h('div', { class: 'card-body' },
-          lookFields(f.display, f.look, changed, { inherited: appDefaults, inheritLabel: t('appDefault'), errors: lookErrors }),
-          h('div', { class: 'hint', text: t('appearanceHint') }))));
-    }
-
-    // Schedule.
-    const startSeg = h('div', { class: 'seg' }, [['now', t('now')], ...(f.keepStartsAt && editId ? [['keep', dateTime(f.keepStartsAt)]] : []), ['later', t('later')]].map(([k, label]) =>
-      h('button', { type: 'button', class: f.startMode === k ? 'on' : '', onclick: () => { f.startMode = k; render(); changed(); } }, label)));
-    const endSeg = h('div', { class: 'seg', style: 'flex-wrap:wrap' }, [['never', t('never')], ['1h', t('in1h')], ['1d', t('in1d')], ['7d', t('in7d')], ['custom', t('custom')]].map(([k, label]) =>
-      h('button', { type: 'button', class: f.endMode === k ? 'on' : '', onclick: () => { f.endMode = k; render(); } }, label)));
-    formEl.appendChild(h('div', { class: 'card' },
-      h('div', { class: 'card-head' }, h('h2', { text: t('schedule') })),
-      h('div', { class: 'card-body' },
-        h('div', { class: 'field' }, h('span', { class: 'label', text: t('start') }), h('div', null, startSeg),
-          f.startMode === 'later' ? markInvalid(bind(f, 'startsAt', { type: 'datetime-local' }), 'startsAt') : null),
-        h('div', { class: 'field' }, h('span', { class: 'label', text: t('endIn') }), h('div', null, endSeg),
-          f.endMode === 'custom' ? markInvalid(bind(f, 'endsAt', { type: 'datetime-local' }), 'endsAt') : null,
-          err('endsAt') ? h('div', { class: 'err-text', text: err('endsAt') }) : null))));
 
     // Audience.
     const audOptions = [['all', t('everyone')], ['users', t('specificUsers')]];
     if (f.appMode === 'one' && f.app) audOptions.push(['segment', t('segment')]);
     if (f.audience === 'segment' && f.appMode !== 'one') f.audience = 'all';
-    const audSeg = h('div', { class: 'seg' }, audOptions.map(([k, label]) =>
-      h('button', { type: 'button', class: f.audience === k ? 'on' : '', onclick: () => { f.audience = k; render(); } }, label)));
+    const audSeg = h('div', { class: 'seg wide' }, audOptions.map(([k, label]) =>
+      h('button', { type: 'button', class: f.audience === k ? 'on' : '', 'aria-pressed': f.audience === k ? 'true' : 'false', onclick: () => { f.audience = k; render(); } }, label)));
     let segPick = null;
     if (f.audience === 'segment') {
       const list = segCache[f.app];
@@ -1387,7 +1352,7 @@ async function viewCompose(parts, query) {
         segPick = h('div', { style: 'margin-top:12px' }, loading());
         api('GET', `/v1/segments?app=${encodeURIComponent(f.app)}&count=1`).then((r) => { segCache[f.app] = r.items; render(); }).catch(showError);
       } else if (!list.length) {
-        segPick = h('div', { class: 'hint', style: 'margin-top:12px' }, t('noSegments'), ' ', h('a', { href: '#/analytics/segments/new?app=' + encodeURIComponent(f.app), text: t('newSegment') }));
+        segPick = h('div', { class: 'hint', style: 'margin-top:12px' }, t('noSegments'), ' ', h('a', { href: '#/analytics/segments/new', text: t('newSegment') }));
       } else {
         if (!list.some((g) => g.id === f.segment)) f.segment = list[0].id;
         segPick = h('div', { style: 'margin-top:12px' }, field(t('segment'), markInvalid(h('select', { class: 'select', onchange: (e) => { f.segment = e.target.value; } },
@@ -1395,47 +1360,136 @@ async function viewCompose(parts, query) {
         { hint: t('segmentSendHint'), error: err('target.segment') }));
       }
     }
-    const platformChips = h('div', { class: 'chips' }, [...new Set([...PLATFORMS, ...f.platforms])].map((p) => h('button', {
-      type: 'button', class: 'chip ltr' + (f.platforms.includes(p) ? ' on' : ''),
-      onclick: () => { f.platforms = f.platforms.includes(p) ? f.platforms.filter((x) => x !== p) : [...f.platforms, p]; render(); },
-    }, p)));
-    const hasFilters = f.platforms.length || f.locales || f.tags || f.minVersion || f.maxVersion;
-    const targetErrors = Object.keys(errors).filter((k) => k.startsWith('target.'));
     formEl.appendChild(h('div', { class: 'card' },
       h('div', { class: 'card-head' }, h('h2', { text: t('audience') })),
       h('div', { class: 'card-body' },
         audSeg,
         segPick,
-        f.audience === 'users' ? h('div', { style: 'margin-top:12px' }, field(t('specificUsers'), markInvalid(bind(f, 'users', { rows: 3, dir: 'ltr', placeholder: '42, 1337, user@example.com', autocapitalize: 'off' }, 'textarea'), 'target.users'), { hint: t('usersHint'), error: err('target.users') })) : null,
-        h('details', { class: 'more', open: hasFilters || targetErrors.length ? true : null },
-          h('summary', null, icon('chevron', 16), t('filters')),
-          h('div', null,
-            h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('filtersHint') }),
-            h('div', { class: 'field' }, h('span', { class: 'label', text: t('platforms') }), platformChips),
-            h('div', { class: 'row stack-sm', style: 'margin-top:14px' },
-              field(t('locales'), markInvalid(bind(f, 'locales', { dir: 'ltr', placeholder: t('localesHint'), autocapitalize: 'off' }), 'target.locales'), { error: err('target.locales') }),
-              field(t('tags'), markInvalid(bind(f, 'tags', { dir: 'ltr', placeholder: t('tagsHint'), autocapitalize: 'off' }), 'target.tags'), { error: err('target.tags') })),
-            h('div', { class: 'row', style: 'margin-top:14px' },
-              field(t('minVersion'), markInvalid(bind(f, 'minVersion', { dir: 'ltr', placeholder: '1.0.0', inputmode: 'decimal' }), 'target.minVersion'), { error: err('target.minVersion') }),
-              field(t('maxVersion'), markInvalid(bind(f, 'maxVersion', { dir: 'ltr', placeholder: '2.9.9', inputmode: 'decimal' }), 'target.maxVersion'), { error: err('target.maxVersion') })))),
-        h('details', { class: 'more', open: errors.data ? true : null },
-          h('summary', null, icon('chevron', 16), t('advanced')),
-          h('div', null, field(t('data'), markInvalid(bind(f, 'data', { rows: 4, dir: 'ltr', spellcheck: 'false', mono: true }, 'textarea'), 'data'), { hint: t('dataHint'), error: err('data') }))))));
+        f.audience === 'users' ? h('div', { style: 'margin-top:12px' }, field(t('specificUsers'), markInvalid(bind(f, 'users', { rows: 3, dir: 'ltr', placeholder: '42, 1337, user@example.com', autocapitalize: 'off' }, 'textarea'), 'target.users'), { hint: t('usersHint'), error: err('target.users') })) : null)));
+
+    // More settings, folded, with a one-line summary.
+    const parts = [];
+    if (!editId && apps.length > 1) {
+      const cur = apps.find((a) => a.id === f.app) || currentApp();
+      const modeSeg = h('div', { class: 'seg' }, [['one', cur ? cur.name : t('app')], ['many', t('severalApps')], ['all', t('everyApp')]].map(([k, label]) =>
+        h('button', { type: 'button', class: f.appMode === k ? 'on' : '', 'aria-pressed': f.appMode === k ? 'true' : 'false', onclick: () => {
+          f.appMode = k;
+          if (k === 'many' && !f.apps.length && f.app) f.apps = [f.app];
+          errors = {}; render(); changed();
+        } }, h('span', { dir: 'auto', text: label }))));
+      const appChips = f.appMode === 'many' ? h('div', { class: 'chips', style: 'margin-top:10px' }, apps.map((a) => h('button', {
+        type: 'button', class: 'chip' + (f.apps.includes(a.id) ? ' on' : ''), 'aria-pressed': f.apps.includes(a.id) ? 'true' : 'false',
+        onclick: () => { f.apps = f.apps.includes(a.id) ? f.apps.filter((x) => x !== a.id) : [...f.apps, a.id]; errors = {}; render(); changed(); },
+      }, h('span', { dir: 'auto', text: a.name })))) : null;
+      parts.push(sec(t('sendTo'), modeSeg, appChips, err('app') || err('apps') ? h('div', { class: 'err-text', text: err('app') || err('apps') }) : null));
+    }
+    const types = h('div', { class: 'types compact' }, ['inbox', 'toast', 'banner', 'modal'].map((d) => h('button', {
+      type: 'button', class: 'type' + (f.display === d ? ' on' : ''), 'aria-pressed': f.display === d ? 'true' : 'false', title: t(d + 'Desc'),
+      onclick: () => {
+        f.display = d; f.inbox = null;
+        if (!(POSITIONS[d] || []).includes(f.look.position)) f.look.position = '';
+        render(); changed();
+      },
+    }, h('span', { class: 'ic' }, icon(DISPLAY_ICON[d], 17)), h('b', { text: t(d) }))));
+    const levels = h('div', { class: 'chips' }, ['info', 'success', 'warning', 'error'].map((l) => h('button', {
+      type: 'button', class: 'chip' + (f.level === l ? ' on' : ''), 'aria-pressed': f.level === l ? 'true' : 'false', onclick: () => { f.level = l; render(); changed(); },
+    }, h('span', { class: 'dot', style: `background:var(--${l})` }), t(l))));
+    parts.push(sec(t('display'), types, h('div', { class: 'hint', style: 'margin-top:6px', text: t(f.display + 'Desc') }),
+      h('div', { class: 'field', style: 'margin-top:12px' }, h('span', { class: 'label', text: t('level') }), levels)));
+
+    const startSeg = h('div', { class: 'seg' }, [['now', t('now')], ...(f.keepStartsAt && editId ? [['keep', dateTime(f.keepStartsAt)]] : []), ['later', t('later')]].map(([k, label]) =>
+      h('button', { type: 'button', class: f.startMode === k ? 'on' : '', onclick: () => { f.startMode = k; render(); changed(); } }, label)));
+    const endSeg = h('div', { class: 'seg', style: 'flex-wrap:wrap' }, [['never', t('never')], ['1h', t('in1h')], ['1d', t('in1d')], ['7d', t('in7d')], ['custom', t('custom')]].map(([k, label]) =>
+      h('button', { type: 'button', class: f.endMode === k ? 'on' : '', onclick: () => { f.endMode = k; render(); } }, label)));
+    parts.push(sec(t('schedule'),
+      h('div', { class: 'field' }, h('span', { class: 'label', text: t('start') }), h('div', null, startSeg),
+        f.startMode === 'later' ? markInvalid(bind(f, 'startsAt', { type: 'datetime-local' }), 'startsAt') : null,
+        err('startsAt') ? h('div', { class: 'err-text', text: err('startsAt') }) : null),
+      h('div', { class: 'field' }, h('span', { class: 'label', text: t('endIn') }), h('div', null, endSeg),
+        f.endMode === 'custom' ? markInvalid(bind(f, 'endsAt', { type: 'datetime-local' }), 'endsAt') : null,
+        err('endsAt') ? h('div', { class: 'err-text', text: err('endsAt') }) : null)));
+
+    const inboxDefault = f.display === 'inbox' || f.display === 'toast';
+    parts.push(sec(t('behavior'),
+      toggle(t('sendPush'), !!f.push, (v) => { f.push = v; render(); }),
+      h('div', { class: 'hint', style: 'margin:-2px 0 10px', text: t('pushHint') }),
+      toggle(t('dismissible'), f.dismissible, (v) => { f.dismissible = v; }),
+      toggle(t('showInInbox'), f.display === 'inbox' ? true : (f.inbox ?? inboxDefault), (v) => { f.inbox = v; }, f.display === 'inbox'),
+      h('div', { style: 'margin-top:10px' }, field(t('priority'), markInvalid(bind(f, 'priority', { type: 'number', min: 0, max: 100, step: 1, inputmode: 'numeric', style: 'max-width:140px' }), 'priority'), { hint: t('priorityHint'), error: err('priority') }))));
+
+    const actionRows = f.actions.map((a, i) => h('div', { class: 'action-row' },
+      markInvalid(h('input', { class: 'input', value: a.label, placeholder: t('buttonLabel'), dir: 'auto', maxlength: 60, 'aria-label': t('buttonLabel'),
+        oninput: (e) => { a.label = e.target.value; changed(); } }), `actions[${i}].label`),
+      markInvalid(h('input', { class: 'input url ltr', value: a.url || '', placeholder: t('buttonUrl'), inputmode: 'url', autocapitalize: 'off', dir: 'ltr', 'aria-label': t('buttonUrl'),
+        oninput: (e) => { a.url = e.target.value; changed(); } }), `actions[${i}].url`),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('delete'), onclick: () => {
+        f.actions.splice(i, 1);
+        for (const tr of Object.values(f.translations)) if (tr.actions) tr.actions.splice(i, 1);
+        render(); changed();
+      } }, icon('x', 18))));
+    const actionErrors = Object.keys(errors).filter((k) => k.startsWith('actions')).map((k) => h('div', { class: 'err-text', text: `${k}: ${errors[k]}` }));
+    parts.push(sec(t('buttonsAndImage'),
+      actionRows, actionErrors,
+      f.actions.length < 3 ? h('button', { type: 'button', class: 'btn sm', style: actionRows.length ? 'margin-top:8px' : '', onclick: () => { f.actions.push({ label: '', url: '' }); render(); } }, icon('plus', 15), t('addButton')) : null,
+      h('div', { class: 'hint', style: 'margin-top:8px', text: t('buttonsHint') }),
+      h('div', { style: 'margin-top:14px' }, field(t('image'), markInvalid(bind(f, 'imageUrl', { type: 'url', inputmode: 'url', dir: 'ltr', placeholder: 'https://…', autocapitalize: 'off' }), 'imageUrl'), { optional: true, error: err('imageUrl') }))));
+
+    if (f.display !== 'inbox') {
+      const appDefaults = (apps.find((a) => a.id === f.app)?.appearance || {})[f.display] || {};
+      const lookErrors = { position: err('appearance.position'), size: err('appearance.size'), duration: err('appearance.duration'), delay: err('appearance.delay') };
+      parts.push(sec(t('appearance'),
+        lookFields(f.display, f.look, changed, { inherited: appDefaults, inheritLabel: t('appDefault'), errors: lookErrors }),
+        h('div', { class: 'hint', style: 'margin-top:8px', text: t('appearanceHint') })));
+    }
+
+    const platformChips = h('div', { class: 'chips' }, [...new Set([...PLATFORMS, ...f.platforms])].map((p) => h('button', {
+      type: 'button', class: 'chip ltr' + (f.platforms.includes(p) ? ' on' : ''), 'aria-pressed': f.platforms.includes(p) ? 'true' : 'false',
+      onclick: () => { f.platforms = f.platforms.includes(p) ? f.platforms.filter((x) => x !== p) : [...f.platforms, p]; render(); },
+    }, p)));
+    parts.push(sec(t('filters'),
+      h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('filtersHint') }),
+      h('div', { class: 'field' }, h('span', { class: 'label', text: t('platforms') }), platformChips),
+      h('div', { class: 'row stack-sm', style: 'margin-top:14px' },
+        field(t('locales'), markInvalid(bind(f, 'locales', { dir: 'ltr', placeholder: t('localesHint'), autocapitalize: 'off' }), 'target.locales'), { error: err('target.locales') }),
+        field(t('tags'), markInvalid(bind(f, 'tags', { dir: 'ltr', placeholder: t('tagsHint'), autocapitalize: 'off' }), 'target.tags'), { error: err('target.tags') })),
+      h('div', { class: 'row', style: 'margin-top:14px' },
+        field(t('minVersion'), markInvalid(bind(f, 'minVersion', { dir: 'ltr', placeholder: '1.0.0', inputmode: 'decimal' }), 'target.minVersion'), { error: err('target.minVersion') }),
+        field(t('maxVersion'), markInvalid(bind(f, 'maxVersion', { dir: 'ltr', placeholder: '2.9.9', inputmode: 'decimal' }), 'target.maxVersion'), { error: err('target.maxVersion') })),
+      h('div', { style: 'margin-top:14px' }, field(t('data'), markInvalid(bind(f, 'data', { rows: 3, dir: 'ltr', spellcheck: 'false', mono: true }, 'textarea'), 'data'), { hint: t('dataHint'), error: err('data') }))));
+
+    const ends = { never: t('noEnd'), '1h': t('endsIn1h'), '1d': t('endsIn1d'), '7d': t('endsIn7d'), custom: f.endsAt ? t('endsAt', { t: dateTime(new Date(f.endsAt).toISOString()) }) : t('custom') };
+    const starts = f.startMode === 'later' && f.startsAt ? dateTime(new Date(f.startsAt).toISOString()) : f.startMode === 'keep' ? dateTime(f.keepStartsAt) : t('now');
+    const summary = [
+      f.appMode === 'many' ? t('appsN', { n: num(f.apps.length) }) : f.appMode === 'all' ? t('everyApp') : null,
+      t(f.display), t(f.level), starts, ends[f.endMode], f.push ? t('withPush') : t('noPush'),
+      f.actions.length ? t('buttonsN', { n: num(f.actions.length) }) : null,
+      f.platforms.length || f.locales || f.tags || f.minVersion || f.maxVersion ? t('filtered') : null,
+    ].filter(Boolean).join(' · ');
+    formEl.appendChild(h('details', { class: 'card fold-card', open: moreOpen ? true : null, ontoggle: (e) => { moreOpen = e.currentTarget.open; } },
+      h('summary', { class: 'set-row' },
+        h('span', { class: 'set-ic' }, icon('settings', 19)),
+        h('span', { class: 'grow' }, h('b', { text: t('moreSettings') }), h('small', { text: summary })),
+        icon('chevronDown', 18, 'caret')),
+      h('div', { class: 'card-body more-body' }, parts)));
 
     // Save bar.
     const startsLater = f.startMode === 'later' && f.startsAt && new Date(f.startsAt) > new Date();
     const primaryLabel = editId && !original.draft ? t('saveChanges') : startsLater ? t('scheduleBtn') : t('publish');
     formEl.appendChild(h('div', { class: 'savebar' },
       h('div', { class: 'grow' }),
-      !editId || original.draft ? h('button', { type: 'button', class: 'btn', onclick: () => save(true) }, t('saveDraft')) : null,
+      !editId || original.draft ? h('button', { type: 'button', class: 'btn ghost', onclick: () => save(true) }, t('saveDraft')) : null,
+      h('button', { type: 'button', class: 'btn preview-btn', onclick: () => dialog(() => {
+        const p = previewPanel(() => buildPayload(f, { forPreview: true }), Object.keys(f.translations));
+        return { title: t('preview'), body: p.node, actions: [{ label: t('close') }] };
+      }) }, icon('eye', 16), t('preview')),
       h('button', { type: 'button', class: 'btn primary', onclick: () => save(false) }, icon(startsLater ? 'calendar' : 'send', 16), primaryLabel)));
     window.scrollTo(0, y);
   };
 
   const save = async (asDraft) => {
-    try { JSON.parse(f.data || '{}'); } catch { errors = { data: t('invalidJson') }; render(); return; }
-    if (f.appMode === 'one' && !f.app) { errors = { app: t('chooseApp') }; render(); window.scrollTo(0, 0); return; }
-    if (f.appMode === 'many' && !f.apps.length) { errors = { app: t('chooseAtLeastOne') }; render(); window.scrollTo(0, 0); return; }
+    try { JSON.parse(f.data || '{}'); } catch { errors = { data: t('invalidJson') }; moreOpen = true; render(); return; }
+    if (f.appMode === 'one' && !f.app) { errors = { app: t('chooseApp') }; moreOpen = true; render(); return; }
+    if (f.appMode === 'many' && !f.apps.length) { errors = { app: t('chooseAtLeastOne') }; moreOpen = true; render(); return; }
     const wasDraft = f.draft;
     f.draft = asDraft;
     const payload = buildPayload(f);
@@ -1457,7 +1511,7 @@ async function viewCompose(parts, query) {
       } else {
         n = await api('POST', '/v1/notifications', payload);
       }
-      store.set('nc-admin-last-app', f.app);
+      setCurrentApp(f.app);
       snack(asDraft ? t('savedDraft') : editId ? t('updated') : t('published'));
       state.apps = null;
       go('n/' + n.id);
@@ -1469,6 +1523,8 @@ async function viewCompose(parts, query) {
         for (const fe of ex.fields) errors[fe.field] = fe.message;
         const trErr = Object.keys(errors).find((k) => k.startsWith('translations.'));
         if (trErr && !errors.title) activeLoc = trErr.split('.')[1] || '';
+        const shown = ['title', 'body', 'url', 'target.users', 'target.segment'];
+        if (Object.keys(errors).some((k) => !shown.includes(k) && !k.startsWith('translations.'))) moreOpen = true;
         render();
         snack(t('fixErrors'), true);
         const first = formEl.querySelector('.invalid, .err-text');
@@ -1498,6 +1554,7 @@ function previewInput(n) {
 async function viewDetail(parts) {
   const id = parts[0];
   const n = await api('GET', '/v1/notifications/' + encodeURIComponent(id));
+  if ((state.apps || []).some((a) => a.id === n.app) && n.app !== currentApp().id) { setCurrentApp(n.app); drawSwitcher(); }
   const archived = n.status === 'archived';
   const doArchive = async () => {
     try {
@@ -1599,7 +1656,7 @@ function conversionsCard(n) {
     clear(body);
     if (!c.enabled && !c.conversions) {
       body.appendChild(h('div', { class: 'hint' }, t('conversionsOff'), ' ',
-        h('a', { href: '#/apps/' + encodeURIComponent(n.app), text: t('openApp') })));
+        h('a', { href: '#/settings/display?app=' + encodeURIComponent(n.app), text: t('openApp') })));
       return;
     }
     const money = (v) => num(Math.round(v * 100) / 100);
@@ -1692,19 +1749,6 @@ function deliveryCard(n) {
 // Apps
 // ---------------------------------------------------------------------------
 
-function appRow(a) {
-  return h('a', { class: 'list-item', href: '#/apps/' + encodeURIComponent(a.id) },
-    h('div', { class: 'kind', style: 'background:var(--accent-soft);color:var(--accent);font-weight:800' }, a.name.slice(0, 1).toUpperCase()),
-    h('div', { class: 'grow' },
-      h('div', { class: 'ttl', dir: 'auto', text: a.name }),
-      h('div', { class: 'meta' },
-        h('span', { class: 'm ltr', text: a.id }),
-        h('span', { class: 'badge st-active', text: `${num(a.counts.active)} ${t('active')}` }),
-        a.counts.scheduled ? h('span', { class: 'badge st-scheduled', text: `${num(a.counts.scheduled)} ${t('scheduled')}` }) : null,
-        h('span', { class: 'm', text: t('notificationsCount', { n: num(a.counts.total) }) }))),
-    icon('chevron', 18, 'flip'));
-}
-
 async function createAppDialog() {
   const name = h('input', { class: 'input', required: true, maxlength: 80, dir: 'auto', autocomplete: 'off' });
   const id = h('input', { class: 'input mono', required: true, dir: 'ltr', autocapitalize: 'off', spellcheck: 'false', autocomplete: 'off' });
@@ -1735,9 +1779,10 @@ async function createAppDialog() {
   }));
   if (!created) return;
   state.apps = null;
+  setCurrentApp(created.id);
   snack(t('appCreated'));
   await showSecret(created.secretKey);
-  go('apps/' + encodeURIComponent(created.id));
+  if (location.hash === '#/settings/connect') route(); else go('settings/connect');
 }
 
 function showSecret(secret) {
@@ -1748,12 +1793,12 @@ function showSecret(secret) {
   }));
 }
 
+// Old links: #/apps opens settings, #/apps/{id} that app's settings.
 async function viewApps(parts) {
-  if (parts[0]) return viewApp(parts[0]);
-  setTop({ title: t('apps'), nav: 'apps', actions: [h('button', { class: 'btn primary sm', onclick: createAppDialog }, icon('plus', 16), h('span', { text: t('newApp') }))] });
-  const apps = await loadApps(true);
-  if (!apps.length) return onboarding();
-  return h('div', { class: 'card' }, h('div', { class: 'list' }, apps.map(appRow)));
+  if (parts[0] && (state.apps || []).some((a) => a.id === parts[0])) setCurrentApp(parts[0]);
+  history.replaceState(null, '', '#/settings');
+  drawSwitcher();
+  return viewSettings([]);
 }
 
 function snippets(app) {
@@ -2035,16 +2080,171 @@ function deviceLabel() {
 const KIND_ICON = { webpush: 'globe', fcm: 'phone', telegram: 'send', webhook: 'link' };
 const KIND_NAME = KIND_LABEL;
 
-function pushCard(app) {
+/** A row that opens a settings page. */
+function setRow(href, ic, title, sub, badge) {
+  return h('a', { class: 'set-row', href: '#/settings/' + href },
+    h('span', { class: 'set-ic' }, icon(ic, 19)),
+    h('span', { class: 'grow' }, h('b', { text: title }), sub ? h('small', { dir: 'auto', text: sub }) : null),
+    badge || null,
+    icon('chevron', 18, 'flip'));
+}
+
+/** A row that opens in place. open is a Set of the keys of open rows, kept across redraws. */
+function foldRow(key, open, ic, title, sub, badge, body) {
+  const d = h('details', { class: 'set-fold', open: open.has(key) ? true : null },
+    h('summary', { class: 'set-row' },
+      h('span', { class: 'set-ic' }, icon(ic, 19)),
+      h('span', { class: 'grow' }, h('b', { text: title }), sub ? h('small', { dir: 'auto', text: sub }) : null),
+      badge || null,
+      icon('chevronDown', 18, 'caret')),
+    h('div', { class: 'set-body' }, body));
+  d.addEventListener('toggle', () => { if (d.open) open.add(key); else open.delete(key); });
+  return d;
+}
+
+const okBadge = (text) => h('span', { class: 'badge st-active', text });
+const offBadge = (text) => h('span', { class: 'badge plain', text });
+const warnBadge = (text) => h('span', { class: 'badge st-expired', text });
+
+function setGroup(label, rows) {
+  return h('section', { class: 'set-group' }, h('h2', { class: 'set-label', dir: 'auto', text: label }), h('div', { class: 'card list' }, rows));
+}
+
+async function settingsHome() {
+  setTop({ title: t('settings'), nav: 'settings' });
+  const app = currentApp();
+  const [full, push, ps, session] = await Promise.all([
+    app ? api('GET', '/v1/apps/' + encodeURIComponent(app.id)).catch(() => null) : null,
+    app ? api('GET', `/v1/apps/${encodeURIComponent(app.id)}/push`).catch(() => null) : null,
+    api('GET', '/v1/push/settings').catch(() => null),
+    api('GET', '/v1/auth/session'),
+  ]);
+  const out = h('div', { class: 'set-page' });
+  if (app && full) {
+    const c = push ? push.counts : null;
+    const pushSub = c ? [t('subscribersN', { n: num(c.users) }), push.fcm.configured ? t('firebaseOn') : t('firebaseOff')].join(' · ') : '';
+    out.appendChild(setGroup(t('thisApp', { app: full.name }), [
+      setRow('connect', 'code', t('connectTitle'), t('connectSub')),
+      setRow('push', 'ring', t('pushTitle'), pushSub),
+      setRow('display', 'eye', t('displayAndStats'), [t(full.analytics?.enabled ? 'statsOnShort' : 'statsOffShort'), lookSummary(full.appearance)].filter(Boolean).join(' · ')),
+      setRow('advanced', 'shield', t('advanced'), t('advancedSub'), full.requireSignedUsers ? null : warnBadge(t('signingOffShort'))),
+    ]));
+  } else if (!app) {
+    out.appendChild(onboarding());
+  }
+  const themeName = { auto: t('themeAuto'), light: t('light'), dark: t('dark') }[state.theme];
+  out.appendChild(setGroup(t('serverGroup'), [
+    setRow('general', 'sun', t('languageAndTheme'), `${LANGS[lang()]} · ${themeName}`),
+    setRow('server', 'globe', t('addressAndWebPush'), ps?.publicUrl?.value || t('notSetShort')),
+    setRow('telegram', 'send', t('telegramBot'), ps?.telegram?.bot ? '@' + ps.telegram.bot : t('botNotSet')),
+    setRow('password', 'lock', t('changePassword'), session.passwordManaged ? t('passwordManagedShort') : ''),
+    setRow('about', 'info', t('about'), session.version ? 'v' + session.version.replace(/^v/, '') : ''),
+  ]));
+  return out;
+}
+
+function lookSummary(appearance) {
+  const toast = appearance?.toast;
+  return toast?.position ? `${t('toast')} ${t('pos-' + toast.position)}` : '';
+}
+
+function subTop(title, appChip) {
+  setTop({ title, back: 'settings', nav: 'settings', appChip });
+}
+
+function settingsConnect(app) {
+  subTop(t('connectTitle'), true);
+  const step = (n, title, extra) => h('div', { class: 'card-head' }, h('span', { class: 'step', text: num(n) }), h('h2', { text: title }), extra || null);
+  return h('div', { class: 'set-page' },
+    h('p', { class: 'hint', style: 'margin:0 4px', text: t('connectIntro') }),
+    h('div', { class: 'card' },
+      step(1, t('publicKey')),
+      h('div', { class: 'card-body' },
+        h('div', { class: 'keybox' }, h('code', { text: app.publicKey }), copyBtn(app.publicKey)),
+        h('div', { class: 'hint', style: 'margin-top:8px', text: t('publicKeyHint') }))),
+    h('div', { class: 'card' },
+      step(2, t('installCode')),
+      h('div', { class: 'card-body' }, codeTabs(snippets(app)))),
+    h('a', { class: 'btn block', target: '_blank', rel: 'noopener',
+      href: '/sdk/demo.html#' + new URLSearchParams({ key: app.publicKey, user: 'test-user', locale: lang() }) }, icon('external', 15), t('testPage')),
+    app.requireSignedUsers ? null : h('a', { class: 'warnbox link', href: '#/settings/advanced' }, icon('shield', 16), h('span', { class: 'grow', text: t('signingTip') }), icon('chevron', 16, 'flip')));
+}
+
+function settingsDisplay(app) {
+  subTop(t('displayAndStats'), true);
+  const keep = (updated) => { app = updated; state.apps = null; };
+  return h('div', { class: 'set-page' }, lookCard(app, keep), statsCard(app, keep));
+}
+
+function settingsAdvanced(app) {
+  subTop(t('advanced'), true);
+  const appPath = '/v1/apps/' + encodeURIComponent(app.id);
+  const rotateSecret = async () => {
+    if (!(await confirmDialog({ title: t('rotateSecret'), text: t('rotateSecretConfirm'), confirm: t('rotate'), danger: true }))) return;
+    try { const res = await api('POST', appPath + '/rotate-secret'); await showSecret(res.secretKey); route(); } catch (err) { showError(err); }
+  };
+  const rotatePublic = async () => {
+    if (!(await confirmDialog({ title: t('rotatePublic'), text: t('rotatePublicConfirm'), confirm: t('rotate'), danger: true }))) return;
+    try { await api('POST', appPath + '/rotate-public-key'); route(); } catch (err) { showError(err); }
+  };
+  const del = async () => {
+    if (!(await confirmDialog({ title: t('deleteApp'), text: t('deleteAppConfirm'), confirm: t('delete'), danger: true, requireText: app.id }))) return;
+    try { await api('DELETE', appPath); state.apps = null; snack(t('appDeleted')); go('settings'); } catch (err) { showError(err); }
+  };
+  const nameInput = h('input', { class: 'input', value: app.name, dir: 'auto', maxlength: 80 });
+  const origins = h('textarea', { class: 'textarea mono', rows: 3, dir: 'ltr', placeholder: 'https://shop.example', spellcheck: 'false', autocapitalize: 'off' });
+  origins.value = app.allowedOrigins.join('\n');
+  const settingsErr = h('div', { class: 'err-text', hidden: true });
+  const saveSettings = async (e) => {
+    e.preventDefault();
+    settingsErr.hidden = true;
+    try {
+      app = await api('PATCH', appPath, { name: nameInput.value, allowedOrigins: origins.value.split(/\s+/).filter(Boolean) });
+      state.apps = null;
+      await loadApps();
+      origins.value = app.allowedOrigins.join('\n');
+      drawSwitcher();
+      subTop(t('advanced'), true);
+      snack(t('updated'));
+    } catch (ex) { settingsErr.textContent = fieldErrors(ex); settingsErr.hidden = false; }
+  };
+  const signingSlot = h('div');
+  const drawSigning = () => { clear(signingSlot).appendChild(signingCard(app, (updated) => { app = updated; state.apps = null; drawSigning(); })); };
+  drawSigning();
+  return h('div', { class: 'set-page' },
+    h('form', { class: 'card', onsubmit: saveSettings },
+      h('div', { class: 'card-head' }, icon('settings', 18), h('h2', { text: t('appSettings') })),
+      h('div', { class: 'card-body' },
+        h('div', { class: 'field' }, h('label', { class: 'label', text: t('appNameLabel') }), nameInput),
+        h('div', { class: 'field' }, h('label', { class: 'label' }, icon('globe', 15), t('allowedOrigins')), origins, h('div', { class: 'hint', text: t('allowedOriginsHint') })),
+        settingsErr,
+        h('div', { style: 'margin-top:14px;display:flex;justify-content:flex-end' }, h('button', { class: 'btn primary', type: 'submit' }, t('save'))))),
+    h('div', { class: 'card' },
+      h('div', { class: 'card-head' }, icon('lock', 18), h('h2', { text: t('secretKey') })),
+      h('div', { class: 'card-body' },
+        h('div', { class: 'keybox' }, h('code', { text: 'sk_' + '•'.repeat(20) + app.secretHint }), h('button', { class: 'btn sm', onclick: rotateSecret }, icon('refresh', 14), t('rotate'))),
+        h('div', { class: 'hint', style: 'margin-top:8px', text: t('secretKeyHint') }))),
+    keysCard(app),
+    signingSlot,
+    h('div', { class: 'card', style: 'border-color:color-mix(in srgb, var(--error) 35%, var(--border))' },
+      h('div', { class: 'card-head' }, h('h2', { style: 'color:var(--error)', text: t('dangerZone') })),
+      h('div', { class: 'card-body actions-row' },
+        h('button', { class: 'btn danger sm', onclick: rotatePublic }, icon('refresh', 14), t('rotatePublic')),
+        h('button', { class: 'btn danger sm', onclick: del }, icon('trash', 14), t('deleteApp')))));
+}
+
+function settingsPush(app) {
+  subTop(t('pushTitle'), true);
   const appPath = `/v1/apps/${encodeURIComponent(app.id)}`;
-  const body = h('div', { class: 'card-body' }, loading());
+  const box = h('div', { class: 'set-page' }, loading());
+  const open = new Set();
   let info; let settings;
 
   const load = async () => {
     try {
       [info, settings] = await Promise.all([api('GET', appPath + '/push'), api('GET', '/v1/push/settings')]);
       await draw();
-    } catch (err) { clear(body).appendChild(errorBox(err, load)); }
+    } catch (err) { clear(box).appendChild(errorBox(err, load)); }
   };
 
   const removeSub = async (sub) => {
@@ -2068,6 +2268,13 @@ function pushCard(app) {
         sub.failures ? h('span', { class: 'badge st-expired', title: sub.lastError, text: t('failuresN', { n: num(sub.failures) }) }) : null)),
     h('button', { type: 'button', class: 'icon-btn', title: t('remove'), 'aria-label': t('remove'), onclick: () => removeSub(sub) }, icon('trash', 16)));
 
+  const submitting = (fn) => async (e) => {
+    e.preventDefault();
+    const btn = e.currentTarget.querySelector('[type=submit]');
+    btn.disabled = true;
+    try { await fn(); } finally { btn.disabled = false; }
+  };
+
   const draw = async () => {
     const c = info.counts;
     const owners = info.subscriptions.filter((x) => x.owner && x.kind !== 'webhook');
@@ -2075,7 +2282,87 @@ function pushCard(app) {
     const users = info.subscriptions.filter((x) => !x.owner);
     const bot = settings.telegram.bot;
 
-    // This browser.
+    // Firebase.
+    let fcmBody;
+    if (info.fcm.configured) {
+      fcmBody = h('div', null,
+        h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, icon('check', 16),
+          h('span', { text: t('fcmConnected', { p: '' }) }), h('code', { class: 'ltr', text: info.fcm.projectId })),
+        h('div', { class: 'hint ltr', style: 'text-align:start;margin-top:4px', text: info.fcm.clientEmail }),
+        h('button', { type: 'button', class: 'btn sm danger', style: 'margin-top:10px', onclick: async () => {
+          if (!(await confirmDialog({ title: t('fcmDisconnect'), text: t('fcmDisconnectConfirm'), confirm: t('fcmDisconnect'), danger: true }))) return;
+          try { await api('DELETE', appPath + '/push/fcm'); load(); } catch (err) { showError(err); }
+        } }, t('fcmDisconnect')));
+    } else {
+      const ta = h('textarea', { class: 'textarea mono', rows: 4, dir: 'ltr', spellcheck: 'false', placeholder: '{ "type": "service_account", … }' });
+      const errEl = h('div', { class: 'err-text', hidden: true });
+      const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => {
+        if (file.files[0]) { ta.value = await file.files[0].text(); pasted.open = true; }
+      } });
+      const pasted = h('details', { class: 'more' }, h('summary', null, icon('chevron', 16), t('fcmPaste')), h('div', null, ta));
+      fcmBody = h('form', { onsubmit: submitting(async () => {
+        errEl.hidden = true;
+        try { await api('PUT', appPath + '/push/fcm', { credentials: ta.value.trim() }); snack(t('fcmSaved')); load(); }
+        catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; pasted.open = true; }
+      }) },
+      h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('fcmHint') }),
+      file,
+      h('div', { class: 'actions-row' },
+        h('button', { type: 'button', class: 'btn sm', onclick: () => file.click() }, icon('plus', 14), t('fcmChoose')),
+        h('button', { type: 'submit', class: 'btn primary sm' }, t('fcmConnect'))),
+      pasted, errEl);
+    }
+
+    // Webhooks.
+    const hookUrl = h('input', { class: 'input mono', dir: 'ltr', type: 'url', inputmode: 'url', autocapitalize: 'off', spellcheck: 'false', placeholder: 'https://discord.com/api/webhooks/…', required: true });
+    const hookFormat = h('select', { class: 'select' }, [['', t('formatAuto')], ['discord', 'Discord'], ['slack', 'Slack'], ['json', 'JSON']].map(([v, l]) => h('option', { value: v, text: l })));
+    const hookLabel = h('input', { class: 'input', dir: 'auto', maxlength: 80, placeholder: t('label') });
+    const hookLocale = h('input', { class: 'input mono', dir: 'ltr', maxlength: 20, placeholder: 'fa', autocapitalize: 'off' });
+    const hookAll = h('input', { type: 'checkbox' });
+    const hookTargeted = h('input', { type: 'checkbox' });
+    const hookErr = h('div', { class: 'err-text', hidden: true });
+    const hookForm = h('form', { onsubmit: submitting(async () => {
+      hookErr.hidden = true;
+      try {
+        const res = await api('POST', appPath + '/push/webhooks', { url: hookUrl.value.trim(), format: hookFormat.value, label: hookLabel.value.trim(),
+          locale: hookLocale.value.trim(), allNotifications: hookAll.checked, targeted: hookTargeted.checked });
+        snack(t('webhookAdded'));
+        if (res.secret) {
+          await dialog(() => ({ title: t('webhookSecretTitle'), text: t('webhookSecretText'),
+            body: h('div', { class: 'keybox' }, h('code', { text: res.secret }), copyBtn(res.secret)), actions: [{ label: t('done'), cls: 'primary', value: true }] }));
+        }
+        load();
+      } catch (ex) { hookErr.textContent = fieldErrors(ex); hookErr.hidden = false; }
+    }) },
+    h('div', { class: 'field' }, h('label', { class: 'label', text: t('webhookUrl') }), hookUrl),
+    h('div', { class: 'row stack-sm' },
+      h('div', { class: 'field' }, h('label', { class: 'label', text: t('webhookFormat') }), hookFormat),
+      h('div', { class: 'field' }, h('label', { class: 'label', text: t('webhookLocale') }), hookLocale)),
+    h('div', { class: 'field' }, h('label', { class: 'label', text: t('label') }), hookLabel),
+    h('label', { class: 'check', style: 'margin-top:10px' }, hookAll, h('span', { text: t('webhookAll') })),
+    h('label', { class: 'check', style: 'margin-top:6px' }, hookTargeted, h('span', { text: t('webhookTargeted') })),
+    hookErr,
+    h('div', { style: 'margin-top:10px;display:flex;justify-content:flex-end' }, h('button', { type: 'submit', class: 'btn sm' }, icon('plus', 14), t('addWebhook'))));
+
+    const channels = [
+      foldRow('webpush', open, 'globe', t('chBrowsers'), `Web Push · ${t('subscribersN', { n: num(c.webpush) })}`,
+        c.webpush ? okBadge(t('activeShort')) : offBadge(t('noneYet')),
+        h('div', null, h('span', { class: 'hint', text: t('chBrowsersHint') }), ' ', h('a', { class: 'hint', href: '#/settings/connect', text: t('connectTitle') }))),
+      foldRow('fcm', open, 'phone', t('chMobile'), info.fcm.configured ? `Firebase · ${info.fcm.projectId}` : 'Firebase',
+        info.fcm.configured ? okBadge(t('connectedShort')) : offBadge(t('notConnectedShort')), fcmBody),
+      foldRow('telegram', open, 'send', 'Telegram', bot ? `@${bot} · ${t('chatsN', { n: num(c.telegram) })}` : t('telegramNoBotShort'),
+        bot ? (c.telegram ? okBadge(t('activeShort')) : offBadge(t('noneYet'))) : offBadge(t('notConnectedShort')),
+        bot ? h('div', { class: 'hint', text: t('chTelegramHint') })
+          : h('div', { class: 'hint' }, t('telegramNoBot'), ' ', h('a', { href: '#/settings/telegram', text: t('telegramBot') }))),
+      foldRow('hooks', open, 'link', t('webhooks'), hooks.length ? hooks.map((x) => x.label || KIND_NAME.webhook).join(lang() === 'fa' ? '، ' : ', ') : t('webhooksShort'),
+        hooks.length ? okBadge(num(hooks.length)) : offBadge(t('noneYet')),
+        h('div', null,
+          h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('webhooksHint') }),
+          hooks.length ? h('div', { class: 'list flush', style: 'margin-bottom:12px' }, hooks.map(subRow)) : null,
+          hooks.length ? h('details', { class: 'more' }, h('summary', null, icon('chevron', 16), t('addWebhook')), h('div', null, hookForm)) : hookForm)),
+    ];
+
+    // This browser and the owner's Telegram chat.
     const mine = ownerPushMap()[app.id];
     const current = await browserSubscription().catch(() => null);
     const isOn = !!(current && mine && owners.some((x) => x.id === mine));
@@ -2095,30 +2382,22 @@ function pushCard(app) {
         } catch (err) { showError(err); load(); }
       } }, icon('ring', 15), t('enablePush'));
     }
-
-    // Telegram owner chat.
-    let tgBox;
-    if (!bot) {
-      tgBox = h('div', { class: 'hint' }, t('telegramNoBot'), ' ', h('a', { href: '#/settings', text: t('settings') }));
-    } else {
-      const chat = h('input', { class: 'input mono', dir: 'ltr', placeholder: '-1001234567890', autocomplete: 'off', inputmode: 'text' });
+    let tgBox = null;
+    if (bot) {
+      const chat = h('input', { class: 'input mono', dir: 'ltr', placeholder: '-1001234567890', autocomplete: 'off', required: true });
       const label = h('input', { class: 'input', dir: 'auto', maxlength: 80, placeholder: t('label') });
       const errEl = h('div', { class: 'err-text', hidden: true });
-      tgBox = h('form', { onsubmit: async (e) => {
-        e.preventDefault();
-        errEl.hidden = true;
-        const btn = e.currentTarget.querySelector('[type=submit]');
-        btn.disabled = true;
-        try { await api('POST', appPath + '/push/telegram', { chatId: chat.value.trim(), label: label.value.trim() }); snack(t('chatLinked')); load(); }
-        catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; btn.disabled = false; }
-      } },
-      h('div', { class: 'hint', style: 'margin-bottom:8px' }, t('telegramChatHint', { bot }), ' ',
-        h('a', { href: `https://t.me/${bot}`, target: '_blank', rel: 'noopener', class: 'ltr', text: '@' + bot })),
-      h('div', { class: 'row stack-sm' }, chat, label, h('button', { type: 'submit', class: 'btn sm' }, t('connect'))),
-      errEl);
+      tgBox = h('details', { class: 'more' }, h('summary', null, icon('chevron', 16), t('linkTelegramChat')),
+        h('form', { onsubmit: submitting(async () => {
+          errEl.hidden = true;
+          try { await api('POST', appPath + '/push/telegram', { chatId: chat.value.trim(), label: label.value.trim() }); snack(t('chatLinked')); load(); }
+          catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; }
+        }) },
+        h('div', { class: 'hint', style: 'margin-bottom:8px' }, t('telegramChatHint', { bot }), ' ',
+          h('a', { href: `https://t.me/${bot}`, target: '_blank', rel: 'noopener', class: 'ltr', text: '@' + bot })),
+        h('div', { class: 'row stack-sm' }, chat, label, h('button', { type: 'submit', class: 'btn sm' }, t('connect'))),
+        errEl));
     }
-
-    // Test.
     const testOut = h('div', { class: 'stack', style: 'gap:4px;margin-top:8px' });
     const test = async (e) => {
       const btn = e.currentTarget;
@@ -2137,77 +2416,11 @@ function pushCard(app) {
       btn.disabled = false;
     };
 
-    // Firebase.
-    let fcmBox;
-    if (info.fcm.configured) {
-      fcmBox = h('div', null,
-        h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, icon('check', 16),
-          h('span', { text: t('fcmConnected', { p: '' }) }), h('code', { class: 'ltr', text: info.fcm.projectId })),
-        h('div', { class: 'hint ltr', style: 'text-align:start;margin-top:4px', text: info.fcm.clientEmail }),
-        h('button', { type: 'button', class: 'btn sm danger', style: 'margin-top:10px', onclick: async () => {
-          if (!(await confirmDialog({ title: t('fcmDisconnect'), text: t('fcmDisconnectConfirm'), confirm: t('fcmDisconnect'), danger: true }))) return;
-          try { await api('DELETE', appPath + '/push/fcm'); load(); } catch (err) { showError(err); }
-        } }, t('fcmDisconnect')));
-    } else {
-      const ta = h('textarea', { class: 'textarea mono', rows: 4, dir: 'ltr', spellcheck: 'false', placeholder: '{ "type": "service_account", … }' });
-      const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => {
-        if (file.files[0]) ta.value = await file.files[0].text();
-      } });
-      const errEl = h('div', { class: 'err-text', hidden: true });
-      fcmBox = h('form', { onsubmit: async (e) => {
-        e.preventDefault();
-        errEl.hidden = true;
-        const btn = e.currentTarget.querySelector('[type=submit]');
-        btn.disabled = true;
-        try { await api('PUT', appPath + '/push/fcm', { credentials: ta.value.trim() }); snack(t('fcmSaved')); load(); }
-        catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; btn.disabled = false; }
-      } },
-      h('div', { class: 'hint', style: 'margin-bottom:8px', text: t('fcmHint') }),
-      file,
-      h('button', { type: 'button', class: 'btn sm', onclick: () => file.click() }, icon('plus', 14), t('fcmChoose')),
-      h('div', { class: 'hint', style: 'margin:8px 0 4px', text: t('fcmPaste') }), ta, errEl,
-      h('div', { style: 'margin-top:10px;display:flex;justify-content:flex-end' }, h('button', { type: 'submit', class: 'btn primary sm' }, t('fcmConnect'))));
-    }
-
-    // Webhooks.
-    const hookUrl = h('input', { class: 'input mono', dir: 'ltr', type: 'url', inputmode: 'url', autocapitalize: 'off', spellcheck: 'false', placeholder: 'https://discord.com/api/webhooks/…' });
-    const hookFormat = h('select', { class: 'select' }, [['', t('formatAuto')], ['discord', 'Discord'], ['slack', 'Slack'], ['json', 'JSON']].map(([v, l]) => h('option', { value: v, text: l })));
-    const hookLabel = h('input', { class: 'input', dir: 'auto', maxlength: 80, placeholder: t('label') });
-    const hookLocale = h('input', { class: 'input mono', dir: 'ltr', maxlength: 20, placeholder: 'fa', autocapitalize: 'off' });
-    const hookAll = h('input', { type: 'checkbox' });
-    const hookTargeted = h('input', { type: 'checkbox' });
-    const hookErr = h('div', { class: 'err-text', hidden: true });
-    const hookForm = h('form', { onsubmit: async (e) => {
-      e.preventDefault();
-      hookErr.hidden = true;
-      const btn = e.currentTarget.querySelector('[type=submit]');
-      btn.disabled = true;
-      try {
-        const res = await api('POST', appPath + '/push/webhooks', { url: hookUrl.value.trim(), format: hookFormat.value, label: hookLabel.value.trim(),
-          locale: hookLocale.value.trim(), allNotifications: hookAll.checked, targeted: hookTargeted.checked });
-        snack(t('webhookAdded'));
-        if (res.secret) {
-          await dialog(() => ({ title: t('webhookSecretTitle'), text: t('webhookSecretText'),
-            body: h('div', { class: 'keybox' }, h('code', { text: res.secret }), copyBtn(res.secret)), actions: [{ label: t('done'), cls: 'primary', value: true }] }));
-        }
-        load();
-      } catch (ex) { hookErr.textContent = fieldErrors(ex); hookErr.hidden = false; btn.disabled = false; }
-    } },
-    h('div', { class: 'field' }, h('label', { class: 'label', text: t('webhookUrl') }), hookUrl),
-    h('div', { class: 'row stack-sm' },
-      h('div', { class: 'field' }, h('label', { class: 'label', text: t('webhookFormat') }), hookFormat),
-      h('div', { class: 'field' }, h('label', { class: 'label', text: t('webhookLocale') }), hookLocale)),
-    h('div', { class: 'field' }, h('label', { class: 'label', text: t('label') }), hookLabel),
-    h('label', { class: 'check', style: 'margin-top:10px' }, hookAll, h('span', { text: t('webhookAll') })),
-    h('label', { class: 'check', style: 'margin-top:6px' }, hookTargeted, h('span', { text: t('webhookTargeted') })),
-    hookErr,
-    h('div', { style: 'margin-top:10px;display:flex;justify-content:flex-end' }, h('button', { type: 'submit', class: 'btn sm' }, icon('plus', 14), t('addWebhook'))));
-
     // One user.
-    const userInput = h('input', { class: 'input mono', dir: 'ltr', autocapitalize: 'off', spellcheck: 'false', placeholder: t('userIdPlaceholder') });
+    const userInput = h('input', { class: 'input mono', dir: 'ltr', autocapitalize: 'off', spellcheck: 'false', placeholder: t('userIdPlaceholder'), required: true });
     const userOut = h('div');
     const findUser = async (e) => {
-      if (e) e.preventDefault();
+      e.preventDefault();
       const user = userInput.value.trim();
       if (!user) return;
       clear(userOut).appendChild(loading());
@@ -2217,7 +2430,7 @@ function pushCard(app) {
         append(userOut, [
           res.items.length ? h('div', { class: 'list flush' }, res.items.map(subRow)) : h('div', { class: 'hint', style: 'margin-top:8px', text: t('noDevices') }),
           h('div', { class: 'actions-row', style: 'margin-top:10px' },
-            h('a', { class: 'btn sm primary', href: `#/compose?app=${encodeURIComponent(app.id)}&user=${encodeURIComponent(user)}` }, icon('send', 14), t('sendToUser')),
+            h('a', { class: 'btn sm primary', href: `#/compose?user=${encodeURIComponent(user)}` }, icon('send', 14), t('sendToUser')),
             res.items.length ? h('button', { type: 'button', class: 'btn sm danger', onclick: async () => {
               if (!(await confirmDialog({ title: t('removeAllDevices'), text: t('removeAllConfirm'), confirm: t('remove'), danger: true }))) return;
               try {
@@ -2230,138 +2443,37 @@ function pushCard(app) {
       } catch (err) { clear(userOut); showError(err); }
     };
 
-    clear(body);
-    append(body, [
-      h('div', { class: 'chips' },
-        h('span', { class: 'badge plain' }, icon('globe', 13), ` Web Push ${num(c.webpush)}`),
-        h('span', { class: 'badge plain' }, icon('phone', 13), ` FCM ${num(c.fcm)}`),
-        h('span', { class: 'badge plain' }, icon('send', 13), ` Telegram ${num(c.telegram)}`),
-        c.webhook ? h('span', { class: 'badge plain' }, icon('link', 13), ` Webhook ${num(c.webhook)}`) : null,
-        c.pending ? h('span', { class: 'badge st-scheduled', text: `${num(c.pending)} ${t('pending')}` }) : null),
-      h('h3', { class: 'sub-h', text: t('ownerDevices') }),
-      h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('ownerDevicesHint') }),
-      h('div', { class: 'field' }, h('span', { class: 'label' }, icon('globe', 15), t('thisBrowser')), browserRow),
-      h('div', { class: 'field' }, h('span', { class: 'label' }, icon('send', 15), t('telegramChat')), tgBox),
-      owners.length ? h('div', { class: 'list flush' }, owners.map(subRow)) : null,
-      h('div', { style: 'margin-top:10px' }, h('button', { type: 'button', class: 'btn sm', onclick: test }, icon('send', 15), t('sendTest')), testOut),
-      h('h3', { class: 'sub-h' }, icon('link', 16), t('webhooks')),
-      h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('webhooksHint') }),
-      hooks.length ? h('div', { class: 'list flush', style: 'margin-bottom:12px' }, hooks.map(subRow)) : null,
-      h('details', { class: 'more', open: hooks.length ? null : true }, h('summary', null, icon('chevron', 16), t('addWebhook')), h('div', null, hookForm)),
-      h('h3', { class: 'sub-h' }, icon('phone', 16), t('fcmTitle')),
-      fcmBox,
-      h('h3', { class: 'sub-h' }, icon('users', 16), t('findUser')),
-      h('div', { class: 'hint', style: 'margin-bottom:8px', text: t('findUserHint') }),
-      h('form', { class: 'row stack-sm', onsubmit: findUser }, userInput, h('button', { type: 'submit', class: 'btn sm' }, icon('search', 14), t('find'))),
-      userOut,
-      h('details', { class: 'more' },
-        h('summary', null, icon('chevron', 16), `${t('subscribers')} (${num(c.users)})`),
-        h('div', null, users.length ? h('div', { class: 'list flush' }, users.map(subRow)) : h('div', { class: 'hint', text: t('noSubscribers') }))),
+    clear(box);
+    append(box, [
+      setGroup(t('channels'), channels),
+      h('div', { class: 'card' },
+        h('div', { class: 'card-head' }, h('h2', { text: t('ownerDevices') })),
+        h('div', { class: 'card-body' },
+          h('div', { class: 'hint', style: 'margin:-4px 0 12px', text: t('ownerDevicesHint') }),
+          h('div', { class: 'actions-row', style: 'align-items:center' }, browserRow,
+            h('button', { type: 'button', class: 'btn sm', onclick: test }, icon('send', 15), t('sendTest'))),
+          testOut,
+          owners.length ? h('div', { class: 'list flush', style: 'margin-top:10px' }, owners.map(subRow)) : null,
+          tgBox)),
+      h('div', { class: 'card list' },
+        foldRow('user', open, 'users', t('findUser'), t('findUserShort'), null, h('div', null,
+          h('div', { class: 'hint', style: 'margin-bottom:8px', text: t('findUserHint') }),
+          h('form', { class: 'row stack-sm', onsubmit: findUser }, userInput, h('button', { type: 'submit', class: 'btn sm' }, icon('search', 14), t('find'))),
+          userOut)),
+        foldRow('subs', open, 'ring', t('subscribers'), t('subscribersN', { n: num(c.users) }), null,
+          users.length ? h('div', { class: 'list flush' }, users.map(subRow)) : h('div', { class: 'hint', text: t('noSubscribers') }))),
     ]);
   };
 
   load();
-  return h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('ring', 18), h('h2', { text: t('pushTitle') })), body);
-}
-
-async function viewApp(id) {
-  let app = await api('GET', '/v1/apps/' + encodeURIComponent(id));
-  const top = () => setTop({ title: app.name, back: 'apps', nav: 'apps', actions: [h('a', { class: 'btn primary sm', href: '#/compose?app=' + encodeURIComponent(app.id) }, icon('plus', 16), h('span', { text: t('newNotification') }))] });
-  top();
-
-  const rotateSecret = async () => {
-    if (!(await confirmDialog({ title: t('rotateSecret'), text: t('rotateSecretConfirm'), confirm: t('rotate'), danger: true }))) return;
-    try {
-      const res = await api('POST', `/v1/apps/${encodeURIComponent(app.id)}/rotate-secret`);
-      await showSecret(res.secretKey);
-      route();
-    } catch (err) { showError(err); }
-  };
-  const rotatePublic = async () => {
-    if (!(await confirmDialog({ title: t('rotatePublic'), text: t('rotatePublicConfirm'), confirm: t('rotate'), danger: true }))) return;
-    try { await api('POST', `/v1/apps/${encodeURIComponent(app.id)}/rotate-public-key`); route(); } catch (err) { showError(err); }
-  };
-  const del = async () => {
-    if (!(await confirmDialog({ title: t('deleteApp'), text: t('deleteAppConfirm'), confirm: t('delete'), danger: true, requireText: app.id }))) return;
-    try { await api('DELETE', '/v1/apps/' + encodeURIComponent(app.id)); state.apps = null; snack(t('appDeleted')); go('apps'); } catch (err) { showError(err); }
-  };
-
-  const nameInput = h('input', { class: 'input', value: app.name, dir: 'auto', maxlength: 80 });
-  const origins = h('textarea', { class: 'textarea mono', rows: 3, dir: 'ltr', placeholder: 'https://shop.example', spellcheck: 'false', autocapitalize: 'off' });
-  origins.value = app.allowedOrigins.join('\n');
-  const settingsErr = h('div', { class: 'err-text', hidden: true });
-  const saveSettings = async (e) => {
-    e.preventDefault();
-    settingsErr.hidden = true;
-    try {
-      app = await api('PATCH', '/v1/apps/' + encodeURIComponent(app.id), { name: nameInput.value, allowedOrigins: origins.value.split(/\s+/).filter(Boolean) });
-      state.apps = null;
-      origins.value = app.allowedOrigins.join('\n');
-      top();
-      snack(t('updated'));
-    } catch (ex) {
-      settingsErr.textContent = fieldErrors(ex);
-      settingsErr.hidden = false;
-    }
-  };
-
-  // Parts that change with the app's signing settings.
-  const signingSlot = h('div');
-  const integrationSlot = h('div', { class: 'card-body' });
-  const drawSigning = () => {
-    clear(signingSlot).appendChild(signingCard(app, (updated) => { app = updated; state.apps = null; drawSigning(); }));
-    clear(integrationSlot).appendChild(codeTabs(snippets(app)));
-  };
-  drawSigning();
-
-  return h('div', { class: 'grid two' },
-    h('div', { class: 'stack' },
-      h('div', { class: 'card' },
-        h('div', { class: 'card-head' }, icon('key', 18), h('h2', { text: t('publicKey') })),
-        h('div', { class: 'card-body' },
-          h('div', { class: 'keybox' }, h('code', { text: app.publicKey }), copyBtn(app.publicKey)),
-          h('div', { class: 'hint', style: 'margin-top:8px', text: t('publicKeyHint') }),
-          h('a', { class: 'btn sm', style: 'margin-top:12px', target: '_blank', rel: 'noopener',
-            href: '/sdk/demo.html#' + new URLSearchParams({ key: app.publicKey, user: 'test-user', locale: lang() }) }, icon('external', 14), t('testPage')))),
-      h('div', { class: 'card' },
-        h('div', { class: 'card-head' }, icon('lock', 18), h('h2', { text: t('secretKey') })),
-        h('div', { class: 'card-body' },
-          h('div', { class: 'keybox' }, h('code', { text: 'sk_' + '•'.repeat(20) + app.secretHint }), h('button', { class: 'btn sm', onclick: rotateSecret }, icon('refresh', 14), t('rotate'))),
-          h('div', { class: 'hint', style: 'margin-top:8px', text: t('secretKeyHint') }))),
-      keysCard(app),
-      signingSlot,
-      h('div', { class: 'card' },
-        h('div', { class: 'card-head' }, icon('code', 18), h('h2', { text: t('integration') })),
-        integrationSlot)),
-    h('div', { class: 'stack' },
-      h('form', { class: 'card', onsubmit: saveSettings },
-        h('div', { class: 'card-head' }, icon('settings', 18), h('h2', { text: t('settings') })),
-        h('div', { class: 'card-body' },
-          h('div', { class: 'field' }, h('label', { class: 'label', text: t('appNameLabel') }), nameInput),
-          h('div', { class: 'field' }, h('label', { class: 'label' }, icon('globe', 15), t('allowedOrigins')), origins, h('div', { class: 'hint', text: t('allowedOriginsHint') })),
-          settingsErr,
-          h('div', { style: 'margin-top:14px;display:flex;justify-content:flex-end' }, h('button', { class: 'btn primary', type: 'submit' }, t('save'))))),
-      statsCard(app, (updated) => { app = updated; state.apps = null; }),
-      lookCard(app, (updated) => { app = updated; state.apps = null; }),
-      pushCard(app),
-      h('div', { class: 'card' },
-        h('div', { class: 'card-head' }, h('h2', { text: `${t('notifications')}` }), h('a', { class: 'btn ghost sm', href: '#/notifications?app=' + encodeURIComponent(app.id) }, t('viewAll'))),
-        h('div', { class: 'card-body' }, h('div', { class: 'chips' },
-          h('span', { class: 'badge st-active', text: `${num(app.counts.active)} ${t('active')}` }),
-          h('span', { class: 'badge st-scheduled', text: `${num(app.counts.scheduled)} ${t('scheduled')}` }),
-          h('span', { class: 'badge st-draft', text: `${num(app.counts.draft)} ${t('drafts')}` }),
-          h('span', { class: 'badge plain', text: t('notificationsCount', { n: num(app.counts.total) }) })))),
-      h('div', { class: 'card', style: 'border-color:color-mix(in srgb, var(--error) 35%, var(--border))' },
-        h('div', { class: 'card-head' }, h('h2', { style: 'color:var(--error)', text: t('dangerZone') })),
-        h('div', { class: 'card-body actions-row' },
-          h('button', { class: 'btn danger sm', onclick: rotatePublic }, icon('refresh', 14), t('rotatePublic')),
-          h('button', { class: 'btn danger sm', onclick: del }, icon('trash', 14), t('deleteApp'))))));
+  return box;
 }
 
 // ---------------------------------------------------------------------------
-// Settings
+// Server settings
 // ---------------------------------------------------------------------------
 
+/** Public address, Telegram bot and Web Push cards; they share one request. */
 function pushSettingsCards() {
   const tgBody = h('div', { class: 'card-body' }, loading());
   const wpBody = h('div', { class: 'card-body' }, loading());
@@ -2386,7 +2498,7 @@ function pushSettingsCards() {
     const tg = st.telegram;
     const status = tg.bot
       ? h('div', { style: 'display:flex;gap:6px;align-items:center' }, icon('check', 16), t('botConnected', { bot: tg.bot }), ' ',
-        h('a', { href: `https://t.me/${tg.bot}`, target: '_blank', rel: 'noopener' }, icon('external', 14)))
+        h('a', { href: `https://t.me/${tg.bot}`, target: '_blank', rel: 'noopener', 'aria-label': 'Telegram' }, icon('external', 14)))
       : tg.error ? h('div', { class: 'err-text', text: tg.error })
         : h('div', { class: 'hint', text: tg.configured ? t('botStarting') : t('botNotSet') });
     const tgErr = h('div', { class: 'err-text', hidden: true });
@@ -2421,23 +2533,46 @@ function pushSettingsCards() {
     catch (err) { clear(tgBody).appendChild(errorBox(err, load)); clear(wpBody); clear(urlBody); }
   };
   load();
-  return [
-    h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('globe', 18), h('h2', { text: t('publicUrl') })), urlBody),
-    h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('send', 18), h('h2', { text: t('telegramBot') })), tgBody),
-    h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('ring', 18), h('h2', { text: t('webPushTitle') })), wpBody),
-  ];
+  return {
+    url: h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('globe', 18), h('h2', { text: t('publicUrl') })), urlBody),
+    telegram: h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('send', 18), h('h2', { text: t('telegramBot') })), tgBody),
+    webPush: h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('ring', 18), h('h2', { text: t('webPushTitle') })), wpBody),
+  };
 }
 
-async function viewSettings() {
-  setTop({ title: t('settings'), nav: 'settings' });
-  const session = await api('GET', '/v1/auth/session');
+function settingsGeneral() {
+  subTop(t('languageAndTheme'));
   const seg = (items, current, onPick) => h('div', { class: 'seg' }, items.map(([k, label, ic]) =>
-    h('button', { type: 'button', class: current === k ? 'on' : '', onclick: () => onPick(k) }, ic ? icon(ic, 15) : null, label)));
+    h('button', { type: 'button', class: current === k ? 'on' : '', 'aria-pressed': current === k ? 'true' : 'false', onclick: () => onPick(k) }, ic ? icon(ic, 15) : null, label)));
+  return h('div', { class: 'set-page' },
+    h('div', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h2', { text: t('language') })),
+      h('div', { class: 'card-body' }, seg(Object.entries(LANGS), lang(), (k) => { store.set('nc-admin-lang', k); setLang(k); shell = null; route(); }))),
+    h('div', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h2', { text: t('theme') })),
+      h('div', { class: 'card-body' }, seg([['auto', t('themeAuto')], ['light', t('light'), 'sun'], ['dark', t('dark'), 'moon']], state.theme, (k) => {
+        state.theme = k; store.set('nc-admin-theme', k); applyTheme(); route();
+      }))));
+}
 
+function settingsServer() {
+  subTop(t('addressAndWebPush'));
+  const cards = pushSettingsCards();
+  return h('div', { class: 'set-page' }, cards.url, cards.webPush);
+}
+
+function settingsTelegram() {
+  subTop(t('telegramBot'));
+  return h('div', { class: 'set-page' }, pushSettingsCards().telegram);
+}
+
+async function settingsPassword() {
+  subTop(t('changePassword'));
+  const session = await api('GET', '/v1/auth/session');
   const cur = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', dir: 'ltr', required: true });
   const nw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', minlength: 8, dir: 'ltr', required: true });
   const pwErr = h('div', { class: 'err-text', hidden: true });
-  const pwForm = h('form', {
+  return h('div', { class: 'set-page' }, h('form', {
     class: 'card',
     onsubmit: async (e) => {
       e.preventDefault();
@@ -2452,7 +2587,6 @@ async function viewSettings() {
       }
     },
   },
-  h('div', { class: 'card-head' }, icon('lock', 18), h('h2', { text: t('changePassword') })),
   h('div', { class: 'card-body' },
     session.passwordManaged
       ? h('div', { class: 'hint', text: t('passwordManaged') })
@@ -2461,8 +2595,12 @@ async function viewSettings() {
         h('div', { class: 'field' }, h('label', { class: 'label', text: t('newPassword') }), nw),
         pwErr,
         h('div', { style: 'margin-top:14px;display:flex;justify-content:flex-end' }, h('button', { class: 'btn primary', type: 'submit' }, t('save'))),
-      ]));
+      ])));
+}
 
+async function settingsAbout() {
+  subTop(t('about'));
+  const session = await api('GET', '/v1/auth/session');
   const logout = async () => {
     try { await api('POST', '/v1/auth/logout'); } catch { /* ignore */ }
     state.session = null;
@@ -2470,25 +2608,26 @@ async function viewSettings() {
     location.hash = '#/';
     route();
   };
-
-  return h('div', { class: 'stack', style: 'max-width:640px' },
+  return h('div', { class: 'set-page' },
     h('div', { class: 'card' },
-      h('div', { class: 'card-head' }, icon('globe', 18), h('h2', { text: t('language') })),
-      h('div', { class: 'card-body' }, seg(Object.entries(LANGS), lang(), (k) => { store.set('nc-admin-lang', k); setLang(k); shell = null; route(); }))),
-    h('div', { class: 'card' },
-      h('div', { class: 'card-head' }, icon('sun', 18), h('h2', { text: t('theme') })),
-      h('div', { class: 'card-body' }, seg([['auto', t('themeAuto')], ['light', t('light'), 'sun'], ['dark', t('dark'), 'moon']], state.theme, (k) => {
-        state.theme = k; store.set('nc-admin-theme', k); applyTheme(); route();
-      }))),
-    pushSettingsCards(),
-    pwForm,
-    h('div', { class: 'card' },
-      h('div', { class: 'card-head' }, icon('info', 18), h('h2', { text: t('about') })),
       h('div', { class: 'card-body' },
         h('dl', { class: 'kv' }, h('dt', { text: t('version') }), h('dd', { class: 'ltr', style: 'text-align:start', text: session.version })),
         h('div', { class: 'actions-row', style: 'margin-top:14px' },
           h('a', { class: 'btn sm', href: '/docs', target: '_blank', rel: 'noopener' }, icon('external', 14), t('apiDocs')),
           h('button', { class: 'btn sm danger', onclick: logout }, icon('logout', 14, 'flip'), t('signOut'))))));
+}
+
+async function viewSettings(parts = []) {
+  const page = parts[0] || '';
+  const appPages = { connect: settingsConnect, push: settingsPush, display: settingsDisplay, advanced: settingsAdvanced };
+  const serverPages = { general: settingsGeneral, server: settingsServer, telegram: settingsTelegram, password: settingsPassword, about: settingsAbout };
+  if (appPages[page]) {
+    const app = currentApp();
+    if (!app) { go('settings'); return null; }
+    return appPages[page](await api('GET', '/v1/apps/' + encodeURIComponent(app.id)));
+  }
+  if (serverPages[page]) return serverPages[page]();
+  return settingsHome();
 }
 
 // ---------------------------------------------------------------------------

@@ -192,6 +192,23 @@ const en = {
   publicUrl: 'Public address', publicUrlHint: 'The address people reach this server at. Links in Telegram and webhooks go through it, so opens are counted. Telegram needs HTTPS.',
   // time
   justNow: 'just now', startsIn: 'starts {t}', endsIn: 'ends {t}', endedAgo: 'ended {t}',
+  // app switcher and settings
+  switchApp: 'Switch app', activeCount: '{n} active', thisApp: 'This app · {app}', serverGroup: 'Server · every app',
+  connectTitle: 'Connect', connectSub: 'Public key and install code', connectIntro: 'Two steps show notifications on your site or in your app.',
+  installCode: 'Install code', signingTip: 'Do your users sign in? Turn on signed users under Advanced.',
+  displayAndStats: 'Display and statistics', advancedSub: 'Server keys, signed users, delete app', signingOffShort: 'Signing off',
+  languageAndTheme: 'Language and theme', addressAndWebPush: 'Address and Web Push', notSetShort: 'Not set',
+  passwordManagedShort: 'Set by the server', appSettings: 'App', subscribersN: '{n} subscribers',
+  firebaseOn: 'Firebase connected', firebaseOff: 'Firebase not connected', statsOnShort: 'Statistics on', statsOffShort: 'Statistics off',
+  channels: 'Channels', chBrowsers: 'Browsers', chBrowsersHint: 'Visitors who allow notifications on your site. Nothing to set up here beyond the install code:',
+  chMobile: 'Android and iOS', chTelegramHint: 'Users link their chat through your site or app. Your own chats are below.',
+  chatsN: '{n} chats', telegramNoBotShort: 'No bot yet', webhooksShort: 'Discord, Slack or your own URL',
+  activeShort: 'On', noneYet: 'None yet', connectedShort: 'Connected', notConnectedShort: 'Not connected',
+  linkTelegramChat: 'Link a Telegram chat', findUserShort: 'Devices and chats of one user',
+  // composer
+  moreSettings: 'More settings', sendTo: 'Send to', buttonsAndImage: 'Buttons and image', noEnd: 'No end',
+  endsIn1h: 'Ends in 1 hour', endsIn1d: 'Ends in 1 day', endsIn7d: 'Ends in 7 days', endsAt: 'Ends {t}',
+  appsN: '{n} apps', withPush: 'Push', noPush: 'No push', buttonsN: '{n} buttons', filtered: 'Filtered',
 };
 
 const fa = {
@@ -367,6 +384,23 @@ const fa = {
   devicesRemoved: '{n} حذف شد',
   publicUrl: 'آدرس عمومی', publicUrlHint: 'آدرسی که مردم با آن به این سرور می‌رسند. لینک‌های تلگرام و وب‌هوک‌ها از آن عبور می‌کنند تا باز شدن‌ها شمرده شود. تلگرام HTTPS می‌خواهد.',
   justNow: 'همین الان', startsIn: 'شروع {t}', endsIn: 'پایان {t}', endedAgo: 'پایان یافته {t}',
+  // app switcher and settings
+  switchApp: 'تغییر اپ', activeCount: '{n} فعال', thisApp: 'این اپ · {app}', serverGroup: 'سرور · همه‌ی اپ‌ها',
+  connectTitle: 'اتصال', connectSub: 'کلید عمومی و کد نصب', connectIntro: 'برای نشان دادن اعلان‌ها در سایت یا اپ همین دو قدم کافی است.',
+  installCode: 'کد نصب', signingTip: 'کاربرانتان وارد حساب می‌شوند؟ امضای کاربر را در «پیشرفته» روشن کنید.',
+  displayAndStats: 'نمایش و آمار', advancedSub: 'کلیدهای سرور، امضای کاربر، حذف اپ', signingOffShort: 'امضا خاموش',
+  languageAndTheme: 'زبان و پوسته', addressAndWebPush: 'آدرس و Web Push', notSetShort: 'تنظیم نشده',
+  passwordManagedShort: 'با تنظیمات سرور', appSettings: 'اپ', subscribersN: '{n} مشترک',
+  firebaseOn: 'فایربیس وصل است', firebaseOff: 'فایربیس وصل نیست', statsOnShort: 'آمار روشن', statsOffShort: 'آمار خاموش',
+  channels: 'کانال‌ها', chBrowsers: 'مرورگرها', chBrowsersHint: 'بازدیدکننده‌هایی که در سایت شما اعلان را اجازه می‌دهند. جز کد نصب چیزی لازم نیست:',
+  chMobile: 'اندروید و iOS', chTelegramHint: 'کاربران از سایت یا اپ شما چتشان را وصل می‌کنند. چت‌های خودتان پایین‌تر است.',
+  chatsN: '{n} چت', telegramNoBotShort: 'هنوز ربات ندارد', webhooksShort: 'Discord، Slack یا آدرس خودتان',
+  activeShort: 'فعال', noneYet: 'هنوز نه', connectedShort: 'وصل', notConnectedShort: 'وصل نیست',
+  linkTelegramChat: 'وصل کردن چت تلگرام', findUserShort: 'دستگاه‌ها و چت‌های یک کاربر',
+  // composer
+  moreSettings: 'تنظیمات بیشتر', sendTo: 'ارسال به', buttonsAndImage: 'دکمه‌ها و تصویر', noEnd: 'بدون پایان',
+  endsIn1h: 'پایان تا ۱ ساعت', endsIn1d: 'پایان تا ۱ روز', endsIn7d: 'پایان تا ۷ روز', endsAt: 'پایان {t}',
+  appsN: '{n} اپ', withPush: 'با پوش', noPush: 'بدون پوش', buttonsN: '{n} دکمه', filtered: 'با فیلتر',
 };
 
 const dicts = { en, fa };
