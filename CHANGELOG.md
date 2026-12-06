@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Web Push subscriptions from `jmt17.google.com` are accepted without setting `NC_PUSH_ALLOWED_HOSTS`. Chrome Beta, Dev and Canary and other Chromium builds such as Brave and Vivaldi subscribe there instead of `fcm.googleapis.com`, and turning on notifications in them failed.
+
 ## 1.5.0 — 2026-12-06
 
 Site statistics, conversions per notification, segments and automations. Databases from 1.4 are upgraded on start; statistics go in a new file, `analytics.db`, next to the main database.
