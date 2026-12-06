@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### A simpler admin panel
+- **One app at a time.** The app is picked once, in the top bar on phones and in the sidebar on wide screens, and remembered. The dashboard, notifications, analytics, segments, automations and the notification form all show that app, so their own app pickers are gone. The Apps tab is gone too: the switcher lists the apps and has **New app**. Four tabs instead of five.
+- **Settings in short pages.** The app's long page (11 cards) became four rows under **Settings**, each with its status: **Connect** (public key and install code), **Push**, **Display and statistics**, and **Advanced** (app name and allowed sites, server keys, signed users, danger zone). Server settings sit below them: language and theme, address and Web Push, Telegram bot, password, about.
+- **Push channels as rows.** Browsers, Android and iOS, Telegram and webhooks each show whether they are on, and open in place. Your own devices, finding a user and the subscriber list follow.
+- **A shorter notification form.** Title, text, link and audience come first. Display type, level, schedule, push, buttons, image, appearance, filters and data are under **More settings**, with a one-line summary; it opens by itself when one of them has an error. On phones, **Preview** opens in a sheet. Changing the app from the chip at the top keeps what you typed.
+- Old links to `#/apps` and `#/apps/{id}` open the settings of that app.
+
 ## 1.5.1 — 2026-12-06
 
 - Web Push subscriptions from `jmt17.google.com` are accepted without setting `NC_PUSH_ALLOWED_HOSTS`. Chrome Beta, Dev and Canary and other Chromium builds such as Brave and Vivaldi subscribe there instead of `fcm.googleapis.com`, and turning on notifications in them failed.

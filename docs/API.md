@@ -40,7 +40,7 @@ The public key is public: without signatures, anyone who has it could read any u
 userHash = hex( HMAC-SHA256( key = app signing secret, message = user ID ) )
 ```
 
-as the `userHash` query parameter, the `X-User-Hash` header or a `userHash` field in the body. Compute it on your server, never in the browser or app; the signing secret is on the app's page and can be rotated. A missing or wrong hash gets `401 invalid_user_hash`.
+as the `userHash` query parameter, the `X-User-Hash` header or a `userHash` field in the body. Compute it on your server, never in the browser or app; the signing secret is in the panel under Settings → Advanced and can be rotated. A missing or wrong hash gets `401 invalid_user_hash`.
 
 User IDs that start with `anon-` (the browser SDK's anonymous device IDs) need no hash, but then only receive notifications for everyone, never ones aimed at specific users.
 
@@ -160,9 +160,9 @@ Notifications created with `"push": true` are also sent as push notifications wh
 | Channel | For | Needs |
 |---|---|---|
 | Web Push | Browsers, including installed web apps on iOS 16.4+ | Nothing: the server makes its VAPID key on first start. Your site serves a small service worker |
-| FCM | Android and iOS apps | The service account JSON of the app's Firebase project, set on the app's page |
+| FCM | Android and iOS apps | The service account JSON of the app's Firebase project, set in the panel under Settings → Push |
 | Telegram | Anyone with Telegram | A bot token in the settings. The bot uses long polling, so the server needs no public address |
-| Webhooks | Discord, Slack, your own services | A webhook URL on the app's page. See [Webhooks](#webhooks) |
+| Webhooks | Discord, Slack, your own services | A webhook URL, added in the panel under Settings → Push. See [Webhooks](#webhooks) |
 
 Every device is registered with the user ID it belongs to, so one user can have many browsers, phones and chats, and a notification aimed at that user reaches all of them. Subscriptions of the app's owner (your own browser, a Telegram chat, group or channel) get every push of the app, whatever its target. Telegram messages go through their own queue that keeps within Telegram's limits: about 25 messages a second in total, one a second per private chat and one every three seconds per group or channel. When Telegram still answers `429`, all Telegram sending pauses for its `retry_after` and the messages wait without using up attempts, so a push to 10,000 chats takes about seven minutes and shows as `pending` in the delivery report meanwhile. The other channels do not wait for it. Temporary failures are retried with backoff, up to six attempts over about 15 minutes. Subscriptions that the push service reports as gone are deleted, and so are ones it rejects five times.
 
@@ -256,7 +256,7 @@ Unknown fields are rejected, so a typo such as `"titel"` returns `400` instead o
 
 ### Display settings
 
-Toasts, banners and modals can each have their own `appearance`, and an app has defaults per display type (`appearance` on the app, set on its page in the admin panel). A notification's fields win over the app's, and the app's over the page's own SDK options.
+Toasts, banners and modals can each have their own `appearance`, and an app has defaults per display type (`appearance` on the app, set in the admin panel under Settings → Display and statistics). A notification's fields win over the app's, and the app's over the page's own SDK options.
 
 | Field | Toast | Banner | Modal |
 |---|---|---|---|
@@ -364,7 +364,7 @@ curl -X POST https://notify.example.com/v1/users/42/notifications \
 
 ## Site statistics
 
-NotifyCenter can count page views, visitors and events of the sites and apps that use it, like a small, private analytics service. Turn it on per app (`"analytics": { "enabled": true }` on the app, or the switch on its page in the panel). The browser SDK learns it from the inbox answer (`"analytics": true`) and starts sending page views by itself, including in single-page apps; nothing else needs installing.
+NotifyCenter can count page views, visitors and events of the sites and apps that use it, like a small, private analytics service. Turn it on per app (`"analytics": { "enabled": true }` on the app, or the switch in the panel under Settings → Display and statistics). The browser SDK learns it from the inbox answer (`"analytics": true`) and starts sending page views by itself, including in single-page apps; nothing else needs installing.
 
 **Privacy.** No cookies are set. A visitor who is not signed in is counted by a hash of the app, their address and browser with a secret that changes every day and is then deleted; it cannot be traced back and cannot be linked across days. Signed-in users (with a valid `userHash` when the app requires one) are counted by their ID, which lets you see how many of your users came back. A site that has its visitors' consent can set `trackAnonymous: true`, and anonymous device IDs are then counted like user IDs. The SDK sends nothing when the visitor has Do Not Track or Global Privacy Control on, unless the page sets `respectDNT: false`. Addresses and user agents are never stored. Bots and scripts are ignored.
 
@@ -411,7 +411,7 @@ Scope: manage. `days` (1–400), or `from` and `to` as `YYYY-MM-DD` (UTC days), 
 
 ### Conversions
 
-An event of a user who clicked a notification shortly before is credited to that notification: "this notification brought 120 purchases". The window is the app's `analytics.attributionHours` (24 by default, 1–720), set on the app's page. Each event counts for the notification the user clicked last. Clicks in the widget, in browser and app pushes (`/v1/push/opened`) and in Telegram and webhook links all count.
+An event of a user who clicked a notification shortly before is credited to that notification: "this notification brought 120 purchases". The window is the app's `analytics.attributionHours` (24 by default, 1–720), set in the panel under Settings → Display and statistics. Each event counts for the notification the user clicked last. Clicks in the widget, in browser and app pushes (`/v1/push/opened`) and in Telegram and webhook links all count.
 
 It works for signed-in users and for anonymous device IDs: the SDK sends the visitor's device ID, the server looks up their last click with it, and keeps only the notification's ID with the event.
 

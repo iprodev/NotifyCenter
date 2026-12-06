@@ -31,7 +31,7 @@ You write a notification once in the admin panel, or send it from your backend, 
 - **Several apps at once.** Publish the same notification to a list of apps or to all of them.
 - **Per-user state and stats.** Seen, read, clicked and dismissed are tracked for each user, and the panel shows totals and a 14-day chart. The dashboard and delivery reports read counters kept as things happen, so they stay instant with millions of rows.
 - **Safe content.** Bodies are plain text or a small, escaped Markdown subset, rendered on the server. Links are filtered and dangerous URL schemes are rejected.
-- **Mobile-first admin panel** in English and Persian, with light and dark themes. It installs to your home screen, can receive the pushes itself, and has no CDN dependencies.
+- **Mobile-first admin panel** in English and Persian, with light and dark themes. Pick an app once at the top; four tabs (Dashboard, Notifications, Analytics, Settings) show that app, and a new notification needs only a title, text and audience, with the rest folded away. It installs to your home screen, can receive the pushes itself, and has no CDN dependencies.
 - **Documentation on the server.** `/docs` shows the API reference, `/openapi.json` describes it for tools, and `/llms.txt` is a short guide for AI assistants.
 - **Simple to run.** A single binary with SQLite (pure Go, no CGO). There are Docker images for amd64, arm64 and armv7, a one-line installer and graceful shutdown.
 
@@ -52,7 +52,7 @@ Create an **app** for each project. Every app has two keys:
 
 The admin panel signs in with a password. It can also use an optional `NC_ADMIN_TOKEN` for scripts.
 
-**Signed users.** The public key is public, so on its own it would let anyone read any user's inbox. New apps therefore *require signed user IDs*: next to the user ID, clients send `userHash = HMAC-SHA256(signing secret, user ID)`, which your server computes. The app's page has code for PHP, Node.js, Go and Python. IDs that start with `anon-` need no hash and only see notifications meant for everyone. You can turn the requirement off for a quick test; the panel then shows a warning.
+**Signed users.** The public key is public, so on its own it would let anyone read any user's inbox. New apps therefore *require signed user IDs*: next to the user ID, clients send `userHash = HMAC-SHA256(signing secret, user ID)`, which your server computes. **Settings → Advanced** in the panel has code for PHP, Node.js, Go and Python. IDs that start with `anon-` need no hash and only see notifications meant for everyone. You can turn the requirement off for a quick test; the panel then shows a warning.
 
 ## Run it
 
@@ -209,7 +209,7 @@ await http.post(Uri.parse('https://YOUR-SERVER/v1/inbox/events?key=pk_…'),
     body: jsonEncode({'user': userId, 'events': [{'id': id, 'type': 'read'}]}));
 ```
 
-Each item has `display`, `level`, `title`, `html`, `text` (plain), `dir`, `url`, `actions`, `imageUrl`, `data` and the user's `state`. For push, send the device's FCM token to `POST /v1/push/subscriptions?key=pk_…` with `{"user": "42", "type": "fcm", "token": "…"}` and put the app's Firebase service account JSON on its page in the admin panel. For live updates, open `GET /v1/stream?key=…&user=…` (Server-Sent Events) and fetch again on `changed` or `state`. Without a stream, poll every `pollAfter` seconds with `If-None-Match`. See [docs/API.md](docs/API.md).
+Each item has `display`, `level`, `title`, `html`, `text` (plain), `dir`, `url`, `actions`, `imageUrl`, `data` and the user's `state`. For push, send the device's FCM token to `POST /v1/push/subscriptions?key=pk_…` with `{"user": "42", "type": "fcm", "token": "…"}` and put the app's Firebase service account JSON in the admin panel under Settings → Push → Android and iOS. For live updates, open `GET /v1/stream?key=…&user=…` (Server-Sent Events) and fetch again on `changed` or `state`. Without a stream, poll every `pollAfter` seconds with `If-None-Match`. See [docs/API.md](docs/API.md).
 
 ## Configuration
 
