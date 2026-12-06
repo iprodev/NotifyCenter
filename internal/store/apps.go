@@ -304,3 +304,7 @@ func analyticsJSON(a *model.AppAnalytics) string {
 	}
 	return mustJSON(a)
 }
+
+func isForeignKey(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "FOREIGN KEY constraint failed")
+}

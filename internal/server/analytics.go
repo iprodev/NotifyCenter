@@ -101,6 +101,7 @@ func (s *Server) handleCollect(w http.ResponseWriter, r *http.Request) {
 		}
 		s.collector.Add(in)
 	}
+	s.automationHits(r.Context(), app.ID, user, inputs)
 	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": len(inputs)})
 }
 
@@ -218,6 +219,7 @@ func (s *Server) handleTrack(w http.ResponseWriter, r *http.Request) {
 		in.App, in.Visitor, in.User, in.Notification, in.NoSession = app.ID, "u:"+user, user, notification, true
 		s.collector.Add(in)
 	}
+	s.automationHits(r.Context(), app.ID, user, inputs)
 	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": len(inputs), "notification": notification})
 }
 

@@ -11,6 +11,13 @@
 - SDKs: Flutter `trackScreen` and `trackEvent` (sent only when the app has statistics on); Go `Track` and `Conversions`; PHP `track` and `conversions`.
 - Statistics live in their own database, `analytics.db`, and are written in batches every second, so page-view traffic never slows notifications. Raw hits are kept for `NC_ANALYTICS_DAYS` (90); daily totals for two years. A month of 30,000 page views a day (945,000 hits) is written at about 50,000 a second, and its report takes about 130 ms.
 
+### Segments and automations
+- **Segments** are saved groups of users described by what they did: active or inactive for some days, new, visited or did not visit a page, did or did not do an event (at least N times). Combine up to 10 conditions with "all" or "any". The panel's **Segments** tab (under Analytics) shows how many users match while you edit. They are worked out from the statistics each time, so they are always current.
+- Send a notification to a segment: choose **Segment** as the audience in the editor, or set `target.segment` in the API. Its users are worked out at that moment (up to 200,000) and kept for that notification.
+- **Automations** send a notification to one user after something they did or did not do: an event (`signup`), a page view (`/pricing`), or not coming back for N days. Each can wait first (minutes to 30 days), be cancelled by an event in the meantime ("unless they bought"), reach a user at most once every N days, and end some time after it is sent. Sends that fall due together go out as one notification, which has its stats, delivery report and conversions like any other and links back to its automation.
+- Both work with known users only: signed-in users, and anonymous devices counted with consent.
+- API: `/v1/segments` (with `/preview`) and `/v1/automations`, scope manage. The Go SDK has `Target.Segment` and `Notification.Automation`.
+
 ## 1.4.0 — 2026-12-06
 
 Display settings for toasts, banners and modals, and a dashboard and delivery reports that stay fast with any amount of data. Databases from 1.3 are upgraded on start.

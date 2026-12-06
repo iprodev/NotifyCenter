@@ -42,6 +42,7 @@ type Server struct {
 	analytics     *analytics.Store
 	collector     *analytics.Collector
 	collectorDone chan struct{}
+	auto          automationState
 
 	pushKick chan struct{}
 	push     pushState
@@ -74,6 +75,7 @@ func New(cfg config.Config, st *store.Store, an *analytics.Store, log *slog.Logg
 		analytics:     an,
 		collector:     analytics.NewCollector(an, log),
 		collectorDone: make(chan struct{}),
+		auto:          automationState{kick: make(chan struct{}, 1)},
 	}
 	if err := srv.initPush(context.Background()); err != nil {
 		return nil, fmt.Errorf("set up push: %w", err)
@@ -128,6 +130,19 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/analytics", s.manage(model.ScopeManage, s.handleAnalytics))
 	mux.Handle("POST /v1/track", s.manage(model.ScopePublish, s.handleTrack))
 	mux.Handle("GET /v1/notifications/{id}/conversions", s.manage(model.ScopeManage, s.handleConversions))
+
+	// Segments and automations.
+	mux.Handle("GET /v1/segments", s.manage(model.ScopeManage, s.handleListSegments))
+	mux.Handle("POST /v1/segments", s.manage(model.ScopeManage, s.handleCreateSegment))
+	mux.Handle("POST /v1/segments/preview", s.manage(model.ScopeManage, s.handlePreviewSegment))
+	mux.Handle("GET /v1/segments/{id}", s.manage(model.ScopeManage, s.handleGetSegment))
+	mux.Handle("PATCH /v1/segments/{id}", s.manage(model.ScopeManage, s.handleUpdateSegment))
+	mux.Handle("DELETE /v1/segments/{id}", s.manage(model.ScopeManage, s.handleDeleteSegment))
+	mux.Handle("GET /v1/automations", s.manage(model.ScopeManage, s.handleListAutomations))
+	mux.Handle("POST /v1/automations", s.manage(model.ScopeManage, s.handleCreateAutomation))
+	mux.Handle("GET /v1/automations/{id}", s.manage(model.ScopeManage, s.handleGetAutomation))
+	mux.Handle("PATCH /v1/automations/{id}", s.manage(model.ScopeManage, s.handleUpdateAutomation))
+	mux.Handle("DELETE /v1/automations/{id}", s.manage(model.ScopeManage, s.handleDeleteAutomation))
 
 	// Admin API: admin token or admin session only.
 	mux.Handle("GET /v1/apps", s.admin(s.handleListApps))
@@ -275,6 +290,7 @@ func (s *Server) Run(ctx context.Context) {
 		s.collector.Run(ctx)
 		close(s.collectorDone)
 	}()
+	go s.runAutomations(ctx)
 
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
