@@ -485,6 +485,12 @@ type source struct {
 	external                 bool
 }
 
+// PagePath returns the path a page URL is counted under.
+func PagePath(raw string) string {
+	p, _ := parsePage(raw, "")
+	return p
+}
+
 // parsePage returns the path of a page URL, and where the visitor came
 // from: UTM parameters first, then the referrer's host when it is another
 // site.

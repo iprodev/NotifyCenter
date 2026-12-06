@@ -71,3 +71,12 @@ Errors look like `{"error": {"code": "invalid_input", "message": "…", "fields"
 ## Site statistics
 
 Turn on `analytics.enabled` on the app (PATCH `/v1/apps/{id}`, admin). The browser SDK then sends page views by itself; `nc.event(name, props, value)` records events. Others can POST `{base}/v1/collect` with the public key: `{"user": "42", "userHash": "…", "events": [{"type": "pageview", "url": "https://…"}, {"type": "event", "name": "purchase", "value": 29}]}`. Read reports with `GET {base}/v1/analytics?app=shop&days=30` (scope manage): totals (visitors, pageviews, sessions, bounceRate), days, and top lists for page, entry, source, medium, campaign, device, browser, os, country and event. No cookies; signed-out visitors are a daily hash.
+
+Conversions: events of a user who clicked a notification within the app's `analytics.attributionHours` (24) are credited to it. Send server-side events with `POST {base}/v1/track` (scope publish) `{"user": "42", "name": "purchase", "value": 29}`; read a notification's with `GET {base}/v1/notifications/{id}/conversions`.
+
+## Segments and automations
+
+Both need statistics on and work with known users only (signed in, or anonymous devices counted with consent). Scope manage.
+
+- Segment: `POST {base}/v1/segments` `{"app": "shop", "name": "Saw pricing, did not buy", "rules": {"match": "all", "conditions": [{"type": "visited", "path": "/pricing", "days": 7}, {"type": "didNot", "event": "purchase", "days": 7}]}}`. Condition types: active, inactive, new (`days`), visited, notVisited (`path`, `match`: exact or prefix), did (`event`, `min`), didNot (`event`). Count unsaved rules with `POST /v1/segments/preview`. Send to one with `"target": {"segment": "seg_…"}` on `POST /v1/notifications` (up to 200,000 users, fixed at send time).
+- Automation: `POST {base}/v1/automations` `{"app": "shop", "name": "Help choosing", "trigger": {"type": "pageview", "path": "/pricing"}, "delayMinutes": 60, "unless": "purchase", "cooldownDays": 7, "notification": {"display": "toast", "title": "Need help choosing a plan?", "ttl": 86400}}`. Trigger types: `event` (`event`), `pageview` (`path`, `match`), `inactive` (`days`). Each send is a normal notification with `automation` set.

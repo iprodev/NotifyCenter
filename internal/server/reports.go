@@ -328,5 +328,6 @@ func (s *Server) handleNotifyUser(w http.ResponseWriter, r *http.Request) {
 		in.Push = true
 	}
 	in.Target.Users = []string{user}
+	in.Target.Segment = ""
 	s.createNotification(w, r, in)
 }

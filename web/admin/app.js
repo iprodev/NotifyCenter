@@ -385,7 +385,14 @@ function topCard(title, ic, tabs) {
   return h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon(ic, 18), h('h2', { text: title })), h('div', { class: 'card-body' }, tabsEl, body));
 }
 
+function analyticsTabs(active) {
+  return h('div', { class: 'tabs an-tabs' }, [['', 'statsTab', 'chart'], ['segments', 'segments', 'users'], ['automations', 'automations', 'send']].map(([path, key, ic]) =>
+    h('a', { class: 'chip' + (active === path ? ' on' : ''), href: '#/analytics' + (path ? '/' + path : '') }, icon(ic, 14), t(key))));
+}
+
 async function viewAnalytics(parts, query) {
+  if (parts[0] === 'segments') return viewSegments(parts.slice(1), query);
+  if (parts[0] === 'automations') return viewAutomations(parts.slice(1), query);
   const apps = await loadApps();
   setTop({ title: t('analytics'), nav: 'analytics' });
   if (!apps.length) return onboarding();
@@ -472,7 +479,274 @@ async function viewAnalytics(parts, query) {
           h('div', { class: 'hint', style: 'margin-top:10px', text: t('knownUsersHint') })))));
   }
   load();
-  return h('div', { class: 'stack' }, head, box);
+  return h('div', { class: 'stack' }, analyticsTabs(''), head, box);
+}
+
+// ---- Segments ----
+
+const COND_TYPES = ['inactive', 'active', 'new', 'visited', 'notVisited', 'did', 'didNot'];
+
+// iso wraps user text (paths, event names) in a first-strong isolate so
+// it doesn't reorder the Persian around it.
+const iso = (v) => `\u2068${v}\u2069`;
+
+function condText(c) {
+  const days = t('inDays', { n: num(c.days) });
+  switch (c.type) {
+    case 'visited': case 'notVisited': return `${t('cond-' + c.type)} ${iso(c.path + (c.match === 'prefix' ? '*' : ''))} · ${days}`;
+    case 'did': return `${t('cond-did')} ${iso(c.event)}${c.min > 1 ? ' ×' + num(c.min) : ''} · ${days}`;
+    case 'didNot': return `${t('cond-didNot')} ${iso(c.event)} · ${days}`;
+    default: return `${t('cond-' + c.type)} · ${days}`;
+  }
+}
+
+function appPicker(apps, appId, onChange) {
+  return h('select', { class: 'select', style: 'width:auto;max-width:70vw', 'aria-label': t('app'), onchange: (e) => { store.set('nc-admin-last-app', e.target.value); onChange(e.target.value); } },
+    apps.map((a) => h('option', { value: a.id, text: a.name, selected: a.id === appId })));
+}
+
+function pickApp(apps, query) {
+  let id = query.get('app') || store.get('nc-admin-last-app') || apps[0].id;
+  if (!apps.some((a) => a.id === id)) id = apps[0].id;
+  return id;
+}
+
+async function viewSegments(parts, query) {
+  const apps = await loadApps();
+  if (!apps.length) { setTop({ title: t('segments'), nav: 'analytics' }); return onboarding(); }
+  if (parts[0]) return segmentEditor(parts[0], apps, query);
+  let appId = pickApp(apps, query);
+  setTop({ title: t('segments'), nav: 'analytics', actions: [h('a', { class: 'btn primary sm', href: '#/analytics/segments/new?app=' + encodeURIComponent(appId) }, icon('plus', 16), h('span', { text: t('newSegment') }))] });
+  const box = h('div', { class: 'stack' });
+  const load = async () => {
+    clear(box).appendChild(loading());
+    const res = await api('GET', `/v1/segments?app=${encodeURIComponent(appId)}&count=1`);
+    clear(box);
+    if (!res.items.length) {
+      box.appendChild(h('div', { class: 'card empty', style: 'padding:36px 20px' }, h('div', { class: 'ill' }, icon('users', 28)),
+        h('h3', { text: t('noSegments') }), h('p', { text: t('segmentsIntro') }),
+        h('a', { class: 'btn primary', href: '#/analytics/segments/new?app=' + encodeURIComponent(appId) }, icon('plus', 16), t('newSegment'))));
+      return;
+    }
+    box.appendChild(h('div', { class: 'card' }, h('div', { class: 'list' }, res.items.map((g) => h('div', { class: 'row-item' },
+      h('a', { class: 'grow', href: '#/analytics/segments/' + encodeURIComponent(g.id) },
+        h('div', { class: 'title', text: g.name }),
+        h('div', { class: 'hint', text: g.rules.conditions.map(condText).join(g.rules.match === 'any' ? ` ${t('or')} ` : ` ${t('and')} `) })),
+      h('span', { class: 'badge plain', text: t('usersCount', { n: num(g.users ?? 0) }) }),
+      h('a', { class: 'btn sm', href: `#/compose?app=${encodeURIComponent(g.app)}&segment=${encodeURIComponent(g.id)}`, title: t('sendToSegment') }, icon('send', 15)))))));
+  };
+  load();
+  return h('div', { class: 'stack' }, analyticsTabs('segments'),
+    h('div', { class: 'an-head' }, appPicker(apps, appId, (v) => { appId = v; go('analytics/segments?app=' + encodeURIComponent(v)); })),
+    h('div', { class: 'hint', text: t('segmentsHint') }), box);
+}
+
+async function segmentEditor(id, apps, query) {
+  const isNew = id === 'new';
+  let seg = isNew ? { app: pickApp(apps, query), name: '', rules: { match: 'all', conditions: [{ type: 'inactive', days: 7 }] } }
+    : (await api('GET', '/v1/segments/' + encodeURIComponent(id))).segment;
+  setTop({ title: isNew ? t('newSegment') : seg.name, back: 'analytics/segments?app=' + encodeURIComponent(seg.app), nav: 'analytics' });
+  const rules = JSON.parse(JSON.stringify(seg.rules));
+  const name = h('input', { class: 'input', value: seg.name, maxlength: 80, dir: 'auto', required: true });
+  const condBox = h('div', { class: 'stack', style: 'gap:10px' });
+  const countEl = h('div', { class: 'seg-count' });
+  const errEl = h('div', { class: 'err-text', hidden: true });
+  let timer = null;
+  const refreshCount = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      try {
+        const r = await api('POST', '/v1/segments/preview', { app: seg.app, rules });
+        clear(countEl).appendChild(h('span', null, h('b', { text: num(r.users) }), ' ', t('matchingUsers')));
+        if (r.sample.length) countEl.appendChild(h('div', { class: 'hint ltr', text: r.sample.slice(0, 6).join(', ') + (r.users > 6 ? '…' : '') }));
+      } catch (err) { clear(countEl).appendChild(h('span', { class: 'err-text', text: fieldErrors(err) })); }
+    }, 350);
+  };
+  const matchSeg = h('div', { class: 'seg' }, [['all', t('matchAll')], ['any', t('matchAny')]].map(([v, label]) => h('button', {
+    type: 'button', class: rules.match === v ? 'on' : '',
+    onclick: (e) => { rules.match = v; matchSeg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.target)); refreshCount(); } }, label)));
+  const drawConds = () => {
+    clear(condBox);
+    rules.conditions.forEach((c, i) => {
+      const set = (k, v) => { c[k] = v; refreshCount(); };
+      const typeSel = h('select', { class: 'select', onchange: (e) => { c.type = e.target.value; drawConds(); refreshCount(); } },
+        COND_TYPES.map((k) => h('option', { value: k, text: t('cond-' + k), selected: c.type === k })));
+      const days = h('input', { class: 'input', type: 'number', min: 1, max: 400, inputmode: 'numeric', dir: 'ltr', style: 'max-width:90px', value: c.days, oninput: (e) => set('days', Number(e.target.value) || 1) });
+      const extra = [];
+      if (c.type === 'visited' || c.type === 'notVisited') {
+        extra.push(h('input', { class: 'input mono', dir: 'ltr', placeholder: '/pricing', value: c.path || '', oninput: (e) => set('path', e.target.value) }));
+        extra.push(sw(t('includeSubpages'), c.match === 'prefix', (v) => set('match', v ? 'prefix' : 'exact')));
+      }
+      if (c.type === 'did' || c.type === 'didNot') {
+        extra.push(h('input', { class: 'input', dir: 'ltr', placeholder: 'purchase', value: c.event || '', oninput: (e) => set('event', e.target.value) }));
+        if (c.type === 'did') extra.push(h('label', { class: 'inline-field' }, t('atLeast'), h('input', { class: 'input', type: 'number', min: 1, inputmode: 'numeric', dir: 'ltr', style: 'max-width:80px', value: c.min || 1, oninput: (e) => set('min', Number(e.target.value) || 1) }), t('times')));
+      }
+      condBox.appendChild(h('div', { class: 'cond' },
+        h('div', { class: 'cond-head' }, typeSel,
+          rules.conditions.length > 1 ? h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('remove'), onclick: () => { rules.conditions.splice(i, 1); drawConds(); refreshCount(); } }, icon('x', 16)) : null),
+        extra,
+        h('label', { class: 'inline-field' }, t('inLast'), days, t('daysWord'))));
+    });
+    if (rules.conditions.length < 10) {
+      condBox.appendChild(h('button', { type: 'button', class: 'btn sm', onclick: () => { rules.conditions.push({ type: 'visited', days: 7, path: '/', match: 'exact' }); drawConds(); refreshCount(); } }, icon('plus', 14), t('addCondition')));
+    }
+  };
+  drawConds();
+  refreshCount();
+  const save = async (e) => {
+    e.preventDefault();
+    errEl.hidden = true;
+    try {
+      const body = { name: name.value, rules };
+      const saved = isNew ? await api('POST', '/v1/segments', { app: seg.app, ...body }) : await api('PATCH', '/v1/segments/' + encodeURIComponent(id), body);
+      snack(t('saved'));
+      go('analytics/segments/' + encodeURIComponent(saved.id));
+    } catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; }
+  };
+  const del = async () => {
+    if (!(await confirmDialog({ title: t('deleteSegment'), text: t('deleteSegmentText'), confirm: t('delete'), danger: true }))) return;
+    try { await api('DELETE', '/v1/segments/' + encodeURIComponent(id)); go('analytics/segments?app=' + encodeURIComponent(seg.app)); } catch (err) { showError(err); }
+  };
+  return h('form', { class: 'stack', onsubmit: save },
+    h('div', { class: 'card' }, h('div', { class: 'card-body' },
+      h('div', { class: 'field' }, h('label', { class: 'label', text: t('segmentName') }), name),
+      h('div', { class: 'field' }, h('span', { class: 'label', text: t('usersWho') }), matchSeg),
+      condBox,
+      h('div', { class: 'hint', style: 'margin-top:12px', text: t('segmentKnownHint') }))),
+    h('div', { class: 'card pad' }, countEl),
+    errEl,
+    h('div', { class: 'actions-row', style: 'justify-content:space-between' },
+      isNew ? h('span') : h('button', { type: 'button', class: 'btn danger sm', onclick: del }, icon('trash', 15), t('delete')),
+      h('div', { class: 'actions-row' },
+        isNew ? null : h('a', { class: 'btn', href: `#/compose?app=${encodeURIComponent(seg.app)}&segment=${encodeURIComponent(id)}` }, icon('send', 15), t('sendToSegment')),
+        h('button', { type: 'submit', class: 'btn primary' }, t('save')))));
+}
+
+// ---- Automations ----
+
+function triggerText(a) {
+  const tr = a.trigger;
+  let s = tr.type === 'event' ? t('trig-event', { e: iso(tr.event) }) : tr.type === 'pageview' ? t('trig-pageview', { p: iso(tr.path + (tr.match === 'prefix' ? '*' : '')) }) : t('trig-inactive', { n: num(tr.days) });
+  if (a.delayMinutes) s += ' · ' + t('afterDelay', { d: delayText(a.delayMinutes) });
+  if (a.unless) s += ' · ' + t('unlessText', { e: iso(a.unless) });
+  return s;
+}
+
+function delayText(m) {
+  if (m % 1440 === 0) return t('nDays', { n: num(m / 1440) });
+  if (m % 60 === 0) return t('nHours', { n: num(m / 60) });
+  return t('nMinutes', { n: num(m) });
+}
+
+async function viewAutomations(parts, query) {
+  const apps = await loadApps();
+  if (!apps.length) { setTop({ title: t('automations'), nav: 'analytics' }); return onboarding(); }
+  if (parts[0]) return automationEditor(parts[0], apps, query);
+  let appId = pickApp(apps, query);
+  setTop({ title: t('automations'), nav: 'analytics', actions: [h('a', { class: 'btn primary sm', href: '#/analytics/automations/new?app=' + encodeURIComponent(appId) }, icon('plus', 16), h('span', { text: t('newAutomation') }))] });
+  const box = h('div', { class: 'stack' });
+  const load = async () => {
+    clear(box).appendChild(loading());
+    const res = await api('GET', `/v1/automations?app=${encodeURIComponent(appId)}`);
+    clear(box);
+    if (!res.items.length) {
+      box.appendChild(h('div', { class: 'card empty', style: 'padding:36px 20px' }, h('div', { class: 'ill' }, icon('send', 28)),
+        h('h3', { text: t('noAutomations') }), h('p', { text: t('automationsIntro') }),
+        h('a', { class: 'btn primary', href: '#/analytics/automations/new?app=' + encodeURIComponent(appId) }, icon('plus', 16), t('newAutomation'))));
+      return;
+    }
+    box.appendChild(h('div', { class: 'card' }, h('div', { class: 'list' }, res.items.map((a) => h('div', { class: 'row-item' },
+      h('a', { class: 'grow', href: '#/analytics/automations/' + encodeURIComponent(a.id) },
+        h('div', { class: 'title', text: a.name }),
+        h('div', { class: 'hint', text: triggerText(a) }),
+        h('div', { class: 'hint', text: t('sentCount', { n: num(a.sent) }) + (a.pending ? ' · ' + t('waitingCount', { n: num(a.pending) }) : '') })),
+      h('label', { class: 'switch only' }, h('input', { type: 'checkbox', role: 'switch', 'aria-label': t('enabled'), checked: a.enabled,
+        onchange: async (e) => {
+          try { await api('PATCH', '/v1/automations/' + encodeURIComponent(a.id), { enabled: e.target.checked }); snack(t('updated')); } catch (err) { e.target.checked = !e.target.checked; showError(err); }
+        } })))))));
+  };
+  load();
+  return h('div', { class: 'stack' }, analyticsTabs('automations'),
+    h('div', { class: 'an-head' }, appPicker(apps, appId, (v) => { appId = v; go('analytics/automations?app=' + encodeURIComponent(v)); })),
+    h('div', { class: 'hint', text: t('automationsHint') }), box);
+}
+
+async function automationEditor(id, apps, query) {
+  const isNew = id === 'new';
+  const a = isNew ? { app: pickApp(apps, query), name: '', enabled: true, trigger: { type: 'event', event: 'signup' }, delayMinutes: 0, unless: '', cooldownDays: 7,
+    notification: { display: 'toast', level: 'info', title: '', body: '', url: '', push: true } }
+    : await api('GET', '/v1/automations/' + encodeURIComponent(id));
+  setTop({ title: isNew ? t('newAutomation') : a.name, back: 'analytics/automations?app=' + encodeURIComponent(a.app), nav: 'analytics' });
+  const tr = { ...a.trigger };
+  const n = { display: 'toast', level: 'info', title: '', body: '', url: '', push: false, ...a.notification };
+  let unit = a.delayMinutes % 1440 === 0 && a.delayMinutes ? 1440 : a.delayMinutes % 60 === 0 && a.delayMinutes ? 60 : 1;
+  const errEl = h('div', { class: 'err-text', hidden: true });
+  const input = (obj, key, attrs = {}) => h('input', { class: 'input', value: obj[key] ?? '', ...attrs, oninput: (e) => { obj[key] = attrs.type === 'number' ? Number(e.target.value) : e.target.value; } });
+  const name = input(a, 'name', { maxlength: 80, dir: 'auto', required: true });
+  const trigBox = h('div');
+  const drawTrigger = () => {
+    clear(trigBox);
+    const typeSel = h('select', { class: 'select', onchange: (e) => { tr.type = e.target.value; drawTrigger(); } },
+      ['event', 'pageview', 'inactive'].map((k) => h('option', { value: k, text: t('trigType-' + k), selected: tr.type === k })));
+    trigBox.appendChild(h('div', { class: 'field' }, h('span', { class: 'label', text: t('when') }), typeSel));
+    if (tr.type === 'event') trigBox.appendChild(h('div', { class: 'field' }, h('label', { class: 'label', text: t('event') }), input(tr, 'event', { dir: 'ltr', placeholder: 'signup' })));
+    if (tr.type === 'pageview') trigBox.appendChild(h('div', { class: 'field' }, h('label', { class: 'label', text: t('page') }), input(tr, 'path', { dir: 'ltr', placeholder: '/pricing', class: 'input mono' }),
+      sw(t('includeSubpages'), tr.match === 'prefix', (v) => { tr.match = v ? 'prefix' : 'exact'; })));
+    if (tr.type === 'inactive') trigBox.appendChild(h('div', { class: 'field' }, h('label', { class: 'inline-field' }, t('notBackFor'), input(tr, 'days', { type: 'number', min: 1, max: 365, dir: 'ltr', style: 'max-width:90px' }), t('daysWord'))));
+  };
+  drawTrigger();
+  const delayVal = { v: a.delayMinutes / unit };
+  const delayIn = input(delayVal, 'v', { type: 'number', min: 0, dir: 'ltr', style: 'max-width:100px' });
+  const unitSel = h('select', { class: 'select', style: 'width:auto', onchange: (e) => { unit = Number(e.target.value); } },
+    [[1, t('minutes')], [60, t('hours')], [1440, t('daysWord')]].map(([v, l]) => h('option', { value: v, text: l, selected: unit === v })));
+  const displaySel = h('select', { class: 'select', onchange: (e) => { n.display = e.target.value; } }, ['inbox', 'toast', 'banner', 'modal'].map((d) => h('option', { value: d, text: t(d), selected: n.display === d })));
+  const levelSel = h('select', { class: 'select', onchange: (e) => { n.level = e.target.value; } }, ['info', 'success', 'warning', 'error'].map((l) => h('option', { value: l, text: t(l), selected: n.level === l })));
+  const body = h('textarea', { class: 'textarea', rows: 3, dir: 'auto', oninput: (e) => { n.body = e.target.value; } });
+  body.value = n.body || '';
+  const ttl = { days: n.ttl ? Math.round(n.ttl / 864) / 100 : 0 };
+  const save = async (e) => {
+    e.preventDefault();
+    errEl.hidden = true;
+    const payload = {
+      name: a.name, enabled: a.enabled, trigger: tr, delayMinutes: Math.round((Number(delayVal.v) || 0) * unit), unless: a.unless || '',
+      cooldownDays: Number(a.cooldownDays) || 0,
+      notification: { ...a.notification, display: n.display, level: n.level, title: n.title, body: n.body, url: (n.url || '').trim(), push: !!n.push,
+        ttl: Math.round((Number(ttl.days) || 0) * 86400) },
+    };
+    try {
+      const saved = isNew ? await api('POST', '/v1/automations', { app: a.app, ...payload }) : await api('PATCH', '/v1/automations/' + encodeURIComponent(id), payload);
+      snack(t('saved'));
+      go('analytics/automations/' + encodeURIComponent(saved.id));
+    } catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; window.scrollTo(0, document.body.scrollHeight); }
+  };
+  const del = async () => {
+    if (!(await confirmDialog({ title: t('deleteAutomation'), text: t('deleteAutomationText'), confirm: t('delete'), danger: true }))) return;
+    try { await api('DELETE', '/v1/automations/' + encodeURIComponent(id)); go('analytics/automations?app=' + encodeURIComponent(a.app)); } catch (err) { showError(err); }
+  };
+  return h('form', { class: 'stack', onsubmit: save },
+    h('div', { class: 'card' }, h('div', { class: 'card-body' },
+      h('div', { class: 'field' }, h('label', { class: 'label', text: t('automationName') }), name),
+      sw(t('enabled'), a.enabled, (v) => { a.enabled = v; }),
+      isNew ? null : h('div', { class: 'hint', style: 'margin-top:6px', text: t('sentCount', { n: num(a.sent) }) + (a.pending ? ' · ' + t('waitingCount', { n: num(a.pending) }) : '') }))),
+    h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('ring', 18), h('h2', { text: t('trigger') })), h('div', { class: 'card-body' },
+      trigBox,
+      h('div', { class: 'field' }, h('span', { class: 'label', text: t('waitBefore') }), h('div', { class: 'inline-field' }, delayIn, unitSel), h('div', { class: 'hint', text: t('waitHint') })),
+      h('div', { class: 'field' }, h('label', { class: 'label', text: t('unlessLabel') }), input(a, 'unless', { dir: 'ltr', placeholder: 'purchase' }), h('div', { class: 'hint', text: t('unlessHint') })),
+      h('div', { class: 'field' }, h('label', { class: 'inline-field' }, t('cooldownLabel'), input(a, 'cooldownDays', { type: 'number', min: 0, max: 365, dir: 'ltr', style: 'max-width:90px' }), t('daysWord')),
+        h('div', { class: 'hint', text: t('cooldownHint') })))),
+    h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('bell', 18), h('h2', { text: t('whatToSend') })), h('div', { class: 'card-body' },
+      h('div', { class: 'row' }, h('div', { class: 'field' }, h('span', { class: 'label', text: t('display') }), displaySel), h('div', { class: 'field' }, h('span', { class: 'label', text: t('level') }), levelSel)),
+      h('div', { class: 'field' }, h('label', { class: 'label', text: t('title') }), input(n, 'title', { maxlength: 200, dir: 'auto', required: true })),
+      h('div', { class: 'field' }, h('label', { class: 'label', text: t('body') }), body),
+      h('div', { class: 'field' }, h('label', { class: 'label', text: t('link') }), input(n, 'url', { dir: 'ltr', inputmode: 'url', placeholder: 'https://…' })),
+      h('div', { class: 'field' }, h('label', { class: 'inline-field' }, t('ttlLabel'), input(ttl, 'days', { type: 'number', min: 0, max: 365, step: 'any', dir: 'ltr', style: 'max-width:90px' }), t('ttlAfter')),
+        h('div', { class: 'hint', text: t('ttlHint') })),
+      sw(t('sendPush'), !!n.push, (v) => { n.push = v; }),
+      h('div', { class: 'hint', style: 'margin-top:8px', text: t('automationKnownHint') }))),
+    errEl,
+    h('div', { class: 'actions-row', style: 'justify-content:space-between' },
+      isNew ? h('span') : h('button', { type: 'button', class: 'btn danger sm', onclick: del }, icon('trash', 15), t('delete')),
+      h('button', { type: 'submit', class: 'btn primary' }, t('save'))));
 }
 
 // ---------------------------------------------------------------------------
@@ -845,7 +1119,7 @@ function fromNotification(n, duplicate) {
     startMode: duplicate || new Date(n.startsAt) <= new Date() ? (duplicate ? 'now' : 'keep') : 'later',
     startsAt: toLocalInput(n.startsAt), keepStartsAt: n.startsAt,
     endMode: n.endsAt && !duplicate ? 'custom' : 'never', endsAt: duplicate ? '' : toLocalInput(n.endsAt),
-    audience: n.target.users.length ? 'users' : 'all', users: n.target.users.join('\n'),
+    audience: n.target.segment ? 'segment' : n.target.users.length ? 'users' : 'all', users: n.target.users.join('\n'), segment: n.target.segment || '',
     platforms: [...n.target.platforms], locales: n.target.locales.join(', '), tags: n.target.tags.join(', '),
     minVersion: n.target.minVersion, maxVersion: n.target.maxVersion, draft: n.draft, look: lookFrom(n.appearance),
   };
@@ -855,7 +1129,7 @@ function blankForm(app) {
   return {
     app: app || '', display: 'inbox', level: 'info', title: '', body: '', format: 'text', translations: {},
     imageUrl: '', url: '', push: false, actions: [], data: '{}', priority: 0, dismissible: true, inbox: null,
-    appMode: 'one', apps: [], startMode: 'now', startsAt: '', endMode: 'never', endsAt: '', audience: 'all', users: '',
+    appMode: 'one', apps: [], startMode: 'now', startsAt: '', endMode: 'never', endsAt: '', audience: 'all', users: '', segment: '',
     platforms: [], locales: '', tags: '', minVersion: '', maxVersion: '', draft: false, look: blankLook(),
   };
 }
@@ -890,6 +1164,7 @@ function buildPayload(f, { forPreview } = {}) {
   else p.endsAt = null;
   p.target = {
     users: f.audience === 'users' ? splitList(f.users) : [],
+    segment: f.audience === 'segment' ? f.segment : '',
     platforms: f.platforms, locales: splitList(f.locales), tags: splitList(f.tags),
     minVersion: f.minVersion.trim(), maxVersion: f.maxVersion.trim(),
   };
@@ -897,6 +1172,8 @@ function buildPayload(f, { forPreview } = {}) {
   p.push = !!f.push;
   return p;
 }
+
+const segCache = {};
 
 async function viewCompose(parts, query) {
   const editId = parts[0] || '';
@@ -918,6 +1195,7 @@ async function viewCompose(parts, query) {
     f = blankForm(query.get('app') || (apps.length === 1 ? apps[0].id : store.get('nc-admin-last-app', '')));
     if (!apps.some((a) => a.id === f.app)) f.app = apps.length === 1 ? apps[0].id : '';
     if (query.get('user')) { f.audience = 'users'; f.users = query.get('user'); f.push = true; }
+    if (query.get('segment')) { f.audience = 'segment'; f.segment = query.get('segment'); }
   }
   setTop({ title: editId ? t('editNotification') : t('newNotification'), back: editId ? 'n/' + editId : 'notifications', nav: 'notifications' });
 
@@ -1097,8 +1375,26 @@ async function viewCompose(parts, query) {
           err('endsAt') ? h('div', { class: 'err-text', text: err('endsAt') }) : null))));
 
     // Audience.
-    const audSeg = h('div', { class: 'seg' }, [['all', t('everyone')], ['users', t('specificUsers')]].map(([k, label]) =>
+    const audOptions = [['all', t('everyone')], ['users', t('specificUsers')]];
+    if (f.appMode === 'one' && f.app) audOptions.push(['segment', t('segment')]);
+    if (f.audience === 'segment' && f.appMode !== 'one') f.audience = 'all';
+    const audSeg = h('div', { class: 'seg' }, audOptions.map(([k, label]) =>
       h('button', { type: 'button', class: f.audience === k ? 'on' : '', onclick: () => { f.audience = k; render(); } }, label)));
+    let segPick = null;
+    if (f.audience === 'segment') {
+      const list = segCache[f.app];
+      if (!list) {
+        segPick = h('div', { style: 'margin-top:12px' }, loading());
+        api('GET', `/v1/segments?app=${encodeURIComponent(f.app)}&count=1`).then((r) => { segCache[f.app] = r.items; render(); }).catch(showError);
+      } else if (!list.length) {
+        segPick = h('div', { class: 'hint', style: 'margin-top:12px' }, t('noSegments'), ' ', h('a', { href: '#/analytics/segments/new?app=' + encodeURIComponent(f.app), text: t('newSegment') }));
+      } else {
+        if (!list.some((g) => g.id === f.segment)) f.segment = list[0].id;
+        segPick = h('div', { style: 'margin-top:12px' }, field(t('segment'), markInvalid(h('select', { class: 'select', onchange: (e) => { f.segment = e.target.value; } },
+          list.map((g) => h('option', { value: g.id, text: `${g.name} (${t('usersCount', { n: num(g.users ?? 0) })})`, selected: g.id === f.segment }))), 'target.segment'),
+        { hint: t('segmentSendHint'), error: err('target.segment') }));
+      }
+    }
     const platformChips = h('div', { class: 'chips' }, [...new Set([...PLATFORMS, ...f.platforms])].map((p) => h('button', {
       type: 'button', class: 'chip ltr' + (f.platforms.includes(p) ? ' on' : ''),
       onclick: () => { f.platforms = f.platforms.includes(p) ? f.platforms.filter((x) => x !== p) : [...f.platforms, p]; render(); },
@@ -1109,6 +1405,7 @@ async function viewCompose(parts, query) {
       h('div', { class: 'card-head' }, h('h2', { text: t('audience') })),
       h('div', { class: 'card-body' },
         audSeg,
+        segPick,
         f.audience === 'users' ? h('div', { style: 'margin-top:12px' }, field(t('specificUsers'), markInvalid(bind(f, 'users', { rows: 3, dir: 'ltr', placeholder: '42, 1337, user@example.com', autocapitalize: 'off' }, 'textarea'), 'target.users'), { hint: t('usersHint'), error: err('target.users') })) : null,
         h('details', { class: 'more', open: hasFilters || targetErrors.length ? true : null },
           h('summary', null, icon('chevron', 16), t('filters')),

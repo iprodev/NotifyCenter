@@ -132,6 +132,10 @@ type NotificationInput struct {
 	// TTL is a shortcut for EndsAt, in seconds after StartsAt.
 	TTL   int  `json:"ttl,omitempty"`
 	Draft bool `json:"draft"`
+	// Automation marks a notification sent by an automation; KeepUsers
+	// keeps the users of a segment send on update. Set by the server.
+	Automation string `json:"-"`
+	KeepUsers  bool   `json:"-"`
 }
 
 // Normalize fills defaults, cleans values and validates the input. It must
@@ -319,6 +323,16 @@ func (in *NotificationInput) Normalize(now time.Time) error {
 
 func normalizeTarget(t *Target, ve *ValidationError) {
 	t.Users = cleanList(t.Users, nil)
+	t.Segment = strings.TrimSpace(t.Segment)
+	t.SegmentUsers = 0
+	if t.Segment != "" {
+		if len(t.Users) > 0 {
+			ve.add("target.segment", "send to users or to a segment, not both")
+		}
+		if !strings.HasPrefix(t.Segment, "seg_") || len(t.Segment) > 64 {
+			ve.add("target.segment", "must be a segment ID")
+		}
+	}
 	if len(t.Users) > MaxUsers {
 		ve.add("target.users", "at most %d users are allowed", MaxUsers)
 	}

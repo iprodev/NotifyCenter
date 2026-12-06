@@ -18,7 +18,8 @@ import (
 const notificationCols = `n.id, n.app_id, n.display, n.level, n.title, n.body, n.format, n.translations,
   n.image_url, n.actions, n.data, n.priority, n.dismissible, n.inbox, n.user_count, n.platforms,
   n.locales, n.tags, n.min_version, n.max_version, n.starts_at, n.ends_at, n.draft, n.archived_at,
-  n.created_at, n.updated_at, n.url, n.push, n.pushed_at, n.push_sent, n.push_failed, n.push_opened, n.appearance`
+  n.created_at, n.updated_at, n.url, n.push, n.pushed_at, n.push_sent, n.push_failed, n.push_opened, n.appearance,
+  n.segment, n.automation`
 
 // stored is a notification row plus the columns the model does not expose.
 type stored struct {
@@ -40,6 +41,7 @@ func scanNotification(row interface{ Scan(...any) error }, extra ...any) (stored
 		&n.ImageURL, &actions, &data, &n.Priority, &dismissible, &inbox, &n.userCount, &platforms,
 		&locales, &tags, &n.Target.MinVersion, &n.Target.MaxVersion, &starts, &ends, &draft, &archived,
 		&created, &updated, &n.URL, &push, &pushed, &n.pushSent, &n.pushFailed, &n.pushOpened, &appearance,
+		&n.Target.Segment, &n.Automation,
 	}
 	if err := row.Scan(append(dest, extra...)...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -121,13 +123,13 @@ func (s *Store) CreateNotification(ctx context.Context, in model.NotificationInp
 	_, err = tx.ExecContext(ctx, `
 INSERT INTO notifications(id, app_id, display, level, title, body, format, translations, image_url, actions, data,
   priority, dismissible, inbox, user_count, platforms, locales, tags, min_version, max_version, starts_at, ends_at,
-  draft, archived_at, idempotency_key, created_at, updated_at, url, push, appearance)
-VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
+  draft, archived_at, idempotency_key, created_at, updated_at, url, push, appearance, segment, automation)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, in.App, in.Display, in.Level, in.Title, in.Body, in.Format, mustJSON(in.Translations), in.ImageURL,
 		mustJSON(in.Actions), string(in.Data), in.Priority, boolInt(*in.Dismissible), boolInt(*in.Inbox),
 		len(in.Target.Users), mustJSON(in.Target.Platforms), mustJSON(in.Target.Locales), mustJSON(in.Target.Tags),
 		in.Target.MinVersion, in.Target.MaxVersion, ms(*in.StartsAt), nullMS(in.EndsAt), boolInt(in.Draft),
-		idem, ms(now), ms(now), in.URL, boolInt(in.Push), mustJSON(in.Appearance))
+		idem, ms(now), ms(now), in.URL, boolInt(in.Push), mustJSON(in.Appearance), in.Target.Segment, in.Automation)
 	if err != nil {
 		if isUnique(err) && idemKey != "" {
 			// A concurrent request with the same key won the race.
@@ -179,26 +181,29 @@ func (s *Store) UpdateNotification(ctx context.Context, id string, in model.Noti
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx, `
 UPDATE notifications SET display = ?, level = ?, title = ?, body = ?, format = ?, translations = ?, image_url = ?,
-  actions = ?, data = ?, priority = ?, dismissible = ?, inbox = ?, user_count = ?, platforms = ?, locales = ?,
+  actions = ?, data = ?, priority = ?, dismissible = ?, inbox = ?, user_count = CASE WHEN ? THEN user_count ELSE ? END,
+  platforms = ?, locales = ?,
   tags = ?, min_version = ?, max_version = ?, starts_at = ?, ends_at = ?, draft = ?, updated_at = ?, url = ?, push = ?,
-  appearance = ?
+  appearance = ?, segment = ?
 WHERE id = ?`,
 		in.Display, in.Level, in.Title, in.Body, in.Format, mustJSON(in.Translations), in.ImageURL,
 		mustJSON(in.Actions), string(in.Data), in.Priority, boolInt(*in.Dismissible), boolInt(*in.Inbox),
-		len(in.Target.Users), mustJSON(in.Target.Platforms), mustJSON(in.Target.Locales), mustJSON(in.Target.Tags),
+		boolInt(in.KeepUsers), len(in.Target.Users), mustJSON(in.Target.Platforms), mustJSON(in.Target.Locales), mustJSON(in.Target.Tags),
 		in.Target.MinVersion, in.Target.MaxVersion, ms(*in.StartsAt), nullMS(in.EndsAt), boolInt(in.Draft),
-		ms(now), in.URL, boolInt(in.Push), mustJSON(in.Appearance), id)
+		ms(now), in.URL, boolInt(in.Push), mustJSON(in.Appearance), in.Target.Segment, id)
 	if err != nil {
 		return model.Notification{}, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return model.Notification{}, ErrNotFound
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM notification_users WHERE notification_id = ?`, id); err != nil {
-		return model.Notification{}, err
-	}
-	if err := insertUsers(ctx, tx, id, in.Target.Users); err != nil {
-		return model.Notification{}, err
+	if !in.KeepUsers {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM notification_users WHERE notification_id = ?`, id); err != nil {
+			return model.Notification{}, err
+		}
+		if err := insertUsers(ctx, tx, id, in.Target.Users); err != nil {
+			return model.Notification{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return model.Notification{}, err
@@ -241,7 +246,10 @@ func (s *Store) GetNotification(ctx context.Context, id string) (model.Notificat
 	if err != nil {
 		return model.Notification{}, err
 	}
-	if n.userCount > 0 {
+	if n.Target.Segment != "" {
+		// Sent to a segment: possibly many users; give the count.
+		n.Target.SegmentUsers = n.userCount
+	} else if n.userCount > 0 {
 		rows, err := s.db.QueryContext(ctx, `SELECT user_id FROM notification_users WHERE notification_id = ? ORDER BY user_id`, id)
 		if err != nil {
 			return model.Notification{}, err

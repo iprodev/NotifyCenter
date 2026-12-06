@@ -416,6 +416,56 @@ ALTER TABLE apps ADD COLUMN analytics TEXT NOT NULL DEFAULT '{}';
 	`
 CREATE INDEX idx_user_states_clicks ON user_states(app_id, user_id, clicked_at) WHERE clicked_at IS NOT NULL;
 `,
+	// 5: segments and automations
+	`
+CREATE TABLE segments (
+  id         TEXT PRIMARY KEY,
+  app_id     TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  rules      TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX idx_segments_app ON segments(app_id, name);
+
+CREATE TABLE automations (
+  id            TEXT PRIMARY KEY,
+  app_id        TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  name          TEXT NOT NULL,
+  enabled       INTEGER NOT NULL DEFAULT 1,
+  trigger       TEXT NOT NULL,
+  delay_minutes INTEGER NOT NULL DEFAULT 0,
+  unless_event  TEXT NOT NULL DEFAULT '',
+  cooldown_days INTEGER NOT NULL DEFAULT 7,
+  template      TEXT NOT NULL,
+  sent          INTEGER NOT NULL DEFAULT 0,
+  last_sent_at  INTEGER,
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+);
+CREATE INDEX idx_automations_app ON automations(app_id, name);
+
+-- One waiting send per automation and user.
+CREATE TABLE automation_jobs (
+  automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+  user_id       TEXT NOT NULL,
+  trigger_at    INTEGER NOT NULL,
+  due_at        INTEGER NOT NULL,
+  PRIMARY KEY (automation_id, user_id)
+) WITHOUT ROWID;
+CREATE INDEX idx_automation_jobs_due ON automation_jobs(due_at);
+
+-- When each user last got each automation, for the cooldown.
+CREATE TABLE automation_sends (
+  automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+  user_id       TEXT NOT NULL,
+  sent_at       INTEGER NOT NULL,
+  PRIMARY KEY (automation_id, user_id)
+) WITHOUT ROWID;
+
+ALTER TABLE notifications ADD COLUMN segment TEXT NOT NULL DEFAULT '';
+ALTER TABLE notifications ADD COLUMN automation TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // ErrOldSchema means the database was made by a development build whose

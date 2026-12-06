@@ -31,6 +31,12 @@
    "name": "Analytics"
   },
   {
+   "name": "Segments"
+  },
+  {
+   "name": "Automations"
+  },
+  {
    "name": "Apps"
   },
   {
@@ -1823,6 +1829,563 @@
         }
        }
       }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Scope: manage."
+   }
+  },
+  "/v1/segments": {
+   "get": {
+    "summary": "List the segments of an app",
+    "tags": [
+     "Segments"
+    ],
+    "responses": {
+     "200": {
+      "description": "Segments",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Segment"
+           }
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "app",
+      "in": "query",
+      "required": false,
+      "description": "App ID, with the admin token",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "count",
+      "in": "query",
+      "required": false,
+      "description": "Set to count each segment's users now",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "description": "Scope: manage."
+   },
+   "post": {
+    "summary": "Save a segment",
+    "tags": [
+     "Segments"
+    ],
+    "responses": {
+     "201": {
+      "description": "Created, with its user count",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Segment"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SegmentInput"
+       }
+      }
+     }
+    },
+    "description": "Scope: manage."
+   }
+  },
+  "/v1/segments/preview": {
+   "post": {
+    "summary": "Count the users of unsaved rules",
+    "tags": [
+     "Segments"
+    ],
+    "responses": {
+     "200": {
+      "description": "Count and a sample",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "users": {
+           "type": "integer"
+          },
+          "sample": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SegmentInput"
+       }
+      }
+     }
+    },
+    "description": "Scope: manage."
+   }
+  },
+  "/v1/segments/{id}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "A segment with its user count",
+    "tags": [
+     "Segments"
+    ],
+    "responses": {
+     "200": {
+      "description": "Segment",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "segment": {
+           "$ref": "#/components/schemas/Segment"
+          },
+          "users": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "users",
+      "in": "query",
+      "required": false,
+      "description": "List up to this many of its users",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "description": "Scope: manage."
+   },
+   "patch": {
+    "summary": "Change a segment",
+    "tags": [
+     "Segments"
+    ],
+    "responses": {
+     "200": {
+      "description": "Segment",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Segment"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SegmentInput"
+       }
+      }
+     }
+    },
+    "description": "Scope: manage."
+   },
+   "delete": {
+    "summary": "Delete a segment",
+    "tags": [
+     "Segments"
+    ],
+    "responses": {
+     "204": {
+      "description": "Deleted"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Scope: manage."
+   }
+  },
+  "/v1/automations": {
+   "get": {
+    "summary": "List the automations of an app",
+    "tags": [
+     "Automations"
+    ],
+    "responses": {
+     "200": {
+      "description": "Automations",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Automation"
+           }
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "app",
+      "in": "query",
+      "required": false,
+      "description": "App ID, with the admin token",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "description": "Scope: manage."
+   },
+   "post": {
+    "summary": "Create an automation",
+    "tags": [
+     "Automations"
+    ],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Automation"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AutomationInput"
+       }
+      }
+     }
+    },
+    "description": "Scope: manage."
+   }
+  },
+  "/v1/automations/{id}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "An automation",
+    "tags": [
+     "Automations"
+    ],
+    "responses": {
+     "200": {
+      "description": "Automation",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Automation"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Scope: manage."
+   },
+   "patch": {
+    "summary": "Change an automation",
+    "tags": [
+     "Automations"
+    ],
+    "responses": {
+     "200": {
+      "description": "Automation",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Automation"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AutomationInput"
+       }
+      }
+     }
+    },
+    "description": "Scope: manage. Fields left out keep their value. Turning it off drops its waiting sends."
+   },
+   "delete": {
+    "summary": "Delete an automation",
+    "tags": [
+     "Automations"
+    ],
+    "responses": {
+     "204": {
+      "description": "Deleted"
      },
      "default": {
       "description": "Error",
@@ -3790,6 +4353,14 @@
      },
      "maxVersion": {
       "type": "string"
+     },
+     "segment": {
+      "type": "string",
+      "description": "Send to a saved segment instead of users"
+     },
+     "segmentUsers": {
+      "type": "integer",
+      "description": "Read only: how many users the segment had"
      }
     },
     "additionalProperties": false,
@@ -4141,6 +4712,253 @@
     },
     "additionalProperties": false
    },
+   "Condition": {
+    "type": "object",
+    "properties": {
+     "type": {
+      "type": "string",
+      "enum": [
+       "active",
+       "inactive",
+       "new",
+       "visited",
+       "notVisited",
+       "did",
+       "didNot"
+      ]
+     },
+     "days": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 400
+     },
+     "path": {
+      "type": "string",
+      "description": "For visited and notVisited"
+     },
+     "match": {
+      "type": "string",
+      "enum": [
+       "exact",
+       "prefix"
+      ]
+     },
+     "event": {
+      "type": "string",
+      "description": "For did and didNot"
+     },
+     "min": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "For did: at least this many times"
+     }
+    },
+    "required": [
+     "type",
+     "days"
+    ],
+    "additionalProperties": false
+   },
+   "SegmentRules": {
+    "type": "object",
+    "properties": {
+     "match": {
+      "type": "string",
+      "enum": [
+       "all",
+       "any"
+      ],
+      "default": "all"
+     },
+     "conditions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Condition"
+      },
+      "minItems": 1,
+      "maxItems": 10
+     }
+    },
+    "required": [
+     "conditions"
+    ],
+    "additionalProperties": false
+   },
+   "Segment": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "app": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "rules": {
+      "$ref": "#/components/schemas/SegmentRules"
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "users": {
+      "type": "integer",
+      "description": "When counted"
+     }
+    },
+    "additionalProperties": false
+   },
+   "SegmentInput": {
+    "type": "object",
+    "properties": {
+     "app": {
+      "type": "string",
+      "description": "With the admin token"
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 80
+     },
+     "rules": {
+      "$ref": "#/components/schemas/SegmentRules"
+     }
+    },
+    "additionalProperties": false
+   },
+   "Trigger": {
+    "type": "object",
+    "properties": {
+     "type": {
+      "type": "string",
+      "enum": [
+       "event",
+       "pageview",
+       "inactive"
+      ]
+     },
+     "event": {
+      "type": "string"
+     },
+     "path": {
+      "type": "string"
+     },
+     "match": {
+      "type": "string",
+      "enum": [
+       "exact",
+       "prefix"
+      ]
+     },
+     "days": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 365,
+      "description": "For inactive"
+     }
+    },
+    "required": [
+     "type"
+    ],
+    "additionalProperties": false
+   },
+   "Automation": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "app": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "enabled": {
+      "type": "boolean"
+     },
+     "trigger": {
+      "$ref": "#/components/schemas/Trigger"
+     },
+     "delayMinutes": {
+      "type": "integer"
+     },
+     "unless": {
+      "type": "string"
+     },
+     "cooldownDays": {
+      "type": "integer"
+     },
+     "notification": {
+      "$ref": "#/components/schemas/NotificationInput"
+     },
+     "sent": {
+      "type": "integer"
+     },
+     "pending": {
+      "type": "integer"
+     },
+     "lastSentAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "additionalProperties": false
+   },
+   "AutomationInput": {
+    "type": "object",
+    "properties": {
+     "app": {
+      "type": "string",
+      "description": "With the admin token"
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 80
+     },
+     "enabled": {
+      "type": "boolean"
+     },
+     "trigger": {
+      "$ref": "#/components/schemas/Trigger"
+     },
+     "delayMinutes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 43200
+     },
+     "unless": {
+      "type": "string",
+      "description": "Do not send if the user does this event meanwhile"
+     },
+     "cooldownDays": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 365,
+      "default": 7
+     },
+     "notification": {
+      "$ref": "#/components/schemas/NotificationInput"
+     }
+    },
+    "additionalProperties": false
+   },
    "AppAnalytics": {
     "type": "object",
     "properties": {
@@ -4348,6 +5166,10 @@
        "null"
       ],
       "format": "date-time"
+     },
+     "automation": {
+      "type": "string",
+      "description": "The automation that sent it"
      },
      "draft": {
       "type": "boolean"

@@ -119,6 +119,11 @@ type Target struct {
 	Tags       []string `json:"tags"`
 	MinVersion string   `json:"minVersion"`
 	MaxVersion string   `json:"maxVersion"`
+	// Segment sends to the users of a saved segment, worked out when the
+	// notification is created. It cannot be combined with Users.
+	Segment string `json:"segment,omitempty"`
+	// SegmentUsers is how many users the segment had then.
+	SegmentUsers int `json:"segmentUsers,omitempty"`
 }
 
 // Notification is a stored notification as the management API returns it.
@@ -141,15 +146,17 @@ type Notification struct {
 	Appearance   Appearance             `json:"appearance"`
 	Push         bool                   `json:"push"`
 	PushedAt     *time.Time             `json:"pushedAt"`
-	Target       Target                 `json:"target"`
-	StartsAt     time.Time              `json:"startsAt"`
-	EndsAt       *time.Time             `json:"endsAt"`
-	Draft        bool                   `json:"draft"`
-	ArchivedAt   *time.Time             `json:"archivedAt"`
-	CreatedAt    time.Time              `json:"createdAt"`
-	UpdatedAt    time.Time              `json:"updatedAt"`
-	Status       string                 `json:"status"`
-	Stats        *Stats                 `json:"stats,omitempty"`
+	// Automation is the automation that sent it, if any.
+	Automation string     `json:"automation,omitempty"`
+	Target     Target     `json:"target"`
+	StartsAt   time.Time  `json:"startsAt"`
+	EndsAt     *time.Time `json:"endsAt"`
+	Draft      bool       `json:"draft"`
+	ArchivedAt *time.Time `json:"archivedAt"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
+	Status     string     `json:"status"`
+	Stats      *Stats     `json:"stats,omitempty"`
 }
 
 // Stats counts unique users per interaction.

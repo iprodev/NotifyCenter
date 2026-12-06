@@ -223,6 +223,16 @@ func (s *Server) createNotification(w http.ResponseWriter, r *http.Request, in m
 	if err := in.Normalize(s.store.Now()); writeValidation(w, err) {
 		return
 	}
+	if in.Target.Segment != "" {
+		users, err := s.segmentAudience(r.Context(), in.App, in.Target.Segment)
+		if writeValidation(w, err) {
+			return
+		} else if err != nil {
+			s.internal(w, err)
+			return
+		}
+		in.Target.Users = users
+	}
 	idem := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	if len(idem) > 200 {
 		writeError(w, http.StatusBadRequest, "invalid_idempotency_key", "Idempotency-Key must be at most 200 characters.")
@@ -283,8 +293,23 @@ func (s *Server) handleUpdateNotification(w http.ResponseWriter, r *http.Request
 		writeValidation(w, &model.ValidationError{Fields: []model.FieldError{{Field: "app", Message: "cannot be changed"}}})
 		return
 	}
+	// A send to a segment keeps the users it was worked out for, unless
+	// the patch names another segment.
+	if in.Target.Segment != "" && in.Target.Segment == existing.Target.Segment && len(in.Target.Users) == 0 {
+		in.KeepUsers = true
+	}
 	if err := in.Normalize(s.store.Now()); writeValidation(w, err) {
 		return
+	}
+	if in.Target.Segment != "" && !in.KeepUsers {
+		users, err := s.segmentAudience(r.Context(), in.App, in.Target.Segment)
+		if writeValidation(w, err) {
+			return
+		} else if err != nil {
+			s.internal(w, err)
+			return
+		}
+		in.Target.Users = users
 	}
 	n, err := s.store.UpdateNotification(r.Context(), existing.ID, in)
 	if err != nil {
@@ -350,6 +375,10 @@ func (s *Server) handleBroadcast(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.App != "" {
 		writeValidation(w, &model.ValidationError{Fields: []model.FieldError{{Field: "app", Message: "use apps or allApps here"}}})
+		return
+	}
+	if in.Target.Segment != "" {
+		writeValidation(w, &model.ValidationError{Fields: []model.FieldError{{Field: "target.segment", Message: "a segment belongs to one app; send to it with POST /v1/notifications"}}})
 		return
 	}
 	apps, err := s.store.ListApps(r.Context())

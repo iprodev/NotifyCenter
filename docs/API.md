@@ -10,7 +10,7 @@ A running server also serves this reference at `/docs`, an OpenAPI 3.1 descripti
 - [Push for clients](#push-for-clients): Web Push, FCM, Telegram, opens
 - [Notifications](#notifications): create, send to several apps, list, get, update, archive, delete, preview, delivery report
 - [One user](#one-user): send to all of a user's devices, list and remove them
-- [Site statistics](#site-statistics): page views, visitors, sources, devices, events
+- [Site statistics](#site-statistics): page views, visitors, sources, devices, events, conversions, [segments](#segments) and [automations](#automations)
 - [Apps](#apps): settings, API keys
 - [Push administration](#push-administration)
 - [Overview](#overview)
@@ -243,14 +243,14 @@ A **Web Push** message is encrypted JSON (`aes128gcm`, RFC 8291) for the service
 | `dismissible` | bool | `true` | |
 | `inbox` | bool | `true` for inbox and toast, `false` for banner and modal | Also list the notification in the inbox |
 | `appearance` | object | `{}` | [Display settings](#display-settings) of a toast, banner or modal: `position`, `size`, `duration`, `delay`. Unset fields use the app's defaults |
-| `target` | object | everyone | `{ "users": [], "platforms": [], "locales": [], "tags": [], "minVersion": "", "maxVersion": "" }`. Empty fields don't restrict. Up to 10,000 users |
+| `target` | object | everyone | `{ "users": [], "segment": "", "platforms": [], "locales": [], "tags": [], "minVersion": "", "maxVersion": "" }`. Empty fields don't restrict. Up to 10,000 users, or one [segment](#segments) instead |
 | `startsAt` | time | now | Schedule for later |
 | `endsAt` | time or null | null | Must be after `startsAt` |
 | `ttl` | seconds | — | Input only: sets `endsAt = startsAt + ttl` |
 | `draft` | bool | `false` | Drafts are never delivered |
 | `push` | bool | `false` | Also send it as a push notification when it starts. See [Push for clients](#push-for-clients) |
 
-Read-only fields: `id`, `status` (`draft`, `scheduled`, `active`, `expired` or `archived`), `pushedAt`, `archivedAt`, `createdAt`, `updatedAt` and `stats` (`seen`, `read`, `clicked`, `dismissed`, counted in unique users, and `pushSent`, `pushFailed`, `pushOpened`, counted per device, chat or webhook).
+Read-only fields: `id`, `status` (`draft`, `scheduled`, `active`, `expired` or `archived`), `automation` (the [automation](#automations) that sent it, if one did), `pushedAt`, `archivedAt`, `createdAt`, `updatedAt` and `stats` (`seen`, `read`, `clicked`, `dismissed`, counted in unique users, and `pushSent`, `pushFailed`, `pushOpened`, counted per device, chat or webhook).
 
 Unknown fields are rejected, so a typo such as `"titel"` returns `400` instead of being ignored.
 
@@ -423,6 +423,72 @@ It works for signed-in users and for anonymous device IDs: the SDK sends the vis
 Events from your server, such as a confirmed payment: scope publish, `{ "user": "42", "name": "purchase", "props": { "plan": "pro" }, "value": 29 }` or `{ "user": "42", "events": [{ "name": "…" }, …] }` (up to 50; with the admin token add `"app"`). They count in the statistics of that user and as conversions, like events from the SDK. Returns `202 { "accepted": 1, "notification": "01M9…" }` with the notification they were credited to, or `""`.
 
 Statistics live in their own database, `analytics.db`, next to `notifycenter.db`. Raw page views and events are kept for `NC_ANALYTICS_DAYS` (90); the daily totals behind the reports stay for two years.
+
+### Segments
+
+A segment is a saved group of users described by what they did on the site: "signed up in the last 30 days and has not bought", "saw the pricing page this week but did not buy", "has not come back for 14 days". It is worked out from the statistics each time it is used, so it is always current. Only known users count: signed-in users, and anonymous devices when the site counts them with consent (`trackAnonymous`); a hashed visitor of one day cannot be found again.
+
+```json
+{ "app": "shop", "name": "Saw pricing, did not buy",
+  "rules": { "match": "all", "conditions": [
+    { "type": "visited", "path": "/pricing", "days": 7 },
+    { "type": "didNot", "event": "purchase", "days": 7 } ] } }
+```
+
+| Condition `type` | The user… | Fields |
+|---|---|---|
+| `active` | was seen in the last `days` days | `days` |
+| `inactive` | was seen before, but not in the last `days` days | `days` |
+| `new` | was first seen in the last `days` days | `days` |
+| `visited` | viewed `path` in the last `days` days | `path`, `match`: `exact` (default) or `prefix` for the page and the ones under it |
+| `notVisited` | did not view `path` in the last `days` days | same |
+| `did` | did `event` at least `min` times (1 by default) in the last `days` days | `event`, `min` |
+| `didNot` | did not do `event` in the last `days` days | `event` |
+
+`match` is `all` (every condition) or `any` (at least one). Up to 10 conditions; `days` is 1 to 400, but page views and events older than `NC_ANALYTICS_DAYS` are no longer there to be found, while `active`, `inactive` and `new` use the user's first and last visit and reach back two years.
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/v1/segments?app=shop` | `{ "items": [<segment>] }`. Add `&count=1` for each one's `users` now |
+| `POST` | `/v1/segments` | Create. Returns `201` with the segment |
+| `GET` | `/v1/segments/{id}?users=20` | `{ "segment": { …, "users": 312 }, "users": ["42", …] }`, with up to `users` (at most 1000) of its user IDs |
+| `PATCH` | `/v1/segments/{id}` | Change `name` or `rules` |
+| `DELETE` | `/v1/segments/{id}` | `204`. Notifications already sent to it keep their users |
+| `POST` | `/v1/segments/preview` | Rules that are not saved yet: `{ "app", "rules" }` → `{ "users": 312, "sample": ["42", …] }` |
+
+All with scope manage. To send to a segment, put its ID in `target.segment` of a new notification (`POST /v1/notifications`) instead of `target.users`; the other target fields still narrow it down. The users are worked out at that moment and fixed for that notification, up to 200,000 of them; a segment with none, or with more, is refused with `422`. Changing the notification later keeps them. The notification then shows `segment` and `segmentUsers` (how many) in its target, and is not resent when users join the segment later: for that, use an automation.
+
+### Automations
+
+An automation sends a notification to one user after something they did, or did not do:
+
+```json
+{ "app": "shop", "name": "Help choosing a plan",
+  "trigger": { "type": "pageview", "path": "/pricing" },
+  "delayMinutes": 60, "unless": "purchase", "cooldownDays": 7,
+  "notification": { "display": "toast", "title": "Need help choosing a plan?", "url": "/contact", "ttl": 86400 } }
+```
+
+| Field | |
+|---|---|
+| `trigger` | `{ "type": "event", "event": "signup" }`: the user does this event (from the SDK or `POST /v1/track`). `{ "type": "pageview", "path": "/pricing", "match": "exact" }`: the user views this page (`prefix` for the pages under it too). `{ "type": "inactive", "days": 14 }`: the user has not come back for this many days (1–365), checked every ten minutes; it is sent once per absence |
+| `delayMinutes` | Wait this long first, up to 30 days. `0` sends at once |
+| `unless` | An event name. If the user does it after the trigger and before the send, nothing is sent: "unless they bought" |
+| `cooldownDays` | A user gets this automation at most once in this many days (7 by default, up to 365). `0` sends every time |
+| `enabled` | `true` by default. Turning it off also drops the sends that are waiting |
+| `notification` | What is sent: a [notification](#the-notification-object) without `app`, `target`, `startsAt`, `endsAt` or `draft`. `ttl` ends each one that long after it is sent. With `"push": true` it also goes to the user's devices |
+
+Read-only: `sent` (users it reached), `pending` (sends waiting for their time), `lastSentAt`, `createdAt`, `updatedAt`.
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/v1/automations?app=shop` | `{ "items": [<automation>] }` |
+| `POST` | `/v1/automations` | Create. Returns `201` |
+| `GET` | `/v1/automations/{id}` | |
+| `PATCH` | `/v1/automations/{id}` | Fields you send change; `notification` fields merge one by one |
+| `DELETE` | `/v1/automations/{id}` | `204` |
+
+All with scope manage. Like segments, triggers only see known users. Each send is an ordinary notification for those users, with `automation` set to the automation's ID, so it has stats, a delivery report and [conversions](#conversions) like any other. Users whose sends fall due together get one notification between them.
 
 ## Apps
 

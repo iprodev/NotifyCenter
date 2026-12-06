@@ -145,6 +145,11 @@ type Target struct {
 	Tags       []string `json:"tags,omitempty"`
 	MinVersion string   `json:"minVersion,omitempty"`
 	MaxVersion string   `json:"maxVersion,omitempty"`
+	// Segment sends to the users of a saved segment (its ID), worked out
+	// when the notification is created. Not with Users.
+	Segment string `json:"segment,omitempty"`
+	// SegmentUsers is how many users the segment had then. Read only.
+	SegmentUsers int `json:"segmentUsers,omitempty"`
 }
 
 // Stats counts unique users per interaction, and push messages per device
@@ -191,8 +196,10 @@ type Notification struct {
 	TTL   int  `json:"ttl,omitempty"`
 	Draft bool `json:"draft,omitempty"`
 
-	ID         string     `json:"id,omitempty"`
-	Status     string     `json:"status,omitempty"`
+	ID     string `json:"id,omitempty"`
+	Status string `json:"status,omitempty"`
+	// Automation is the automation that sent it, if one did.
+	Automation string     `json:"automation,omitempty"`
 	PushedAt   *time.Time `json:"pushedAt,omitempty"`
 	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
 	CreatedAt  *time.Time `json:"createdAt,omitempty"`
@@ -202,7 +209,8 @@ type Notification struct {
 
 // input strips the fields the server sets.
 func (n Notification) input() Notification {
-	n.ID, n.Status, n.PushedAt, n.ArchivedAt, n.CreatedAt, n.UpdatedAt, n.Stats = "", "", nil, nil, nil, nil, nil
+	n.ID, n.Status, n.Automation, n.PushedAt, n.ArchivedAt, n.CreatedAt, n.UpdatedAt, n.Stats = "", "", "", nil, nil, nil, nil, nil
+	n.Target.SegmentUsers = 0
 	return n
 }
 
