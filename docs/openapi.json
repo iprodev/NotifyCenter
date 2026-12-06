@@ -1665,6 +1665,187 @@
     "description": "Scope: manage."
    }
   },
+  "/v1/track": {
+   "post": {
+    "summary": "Record events of a user from your server",
+    "tags": [
+     "Analytics"
+    ],
+    "responses": {
+     "202": {
+      "description": "Taken",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "accepted": {
+           "type": "integer"
+          },
+          "notification": {
+           "type": "string",
+           "description": "The notification they were credited to"
+          },
+          "reason": {
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "app": {
+          "type": "string",
+          "description": "With the admin token"
+         },
+         "user": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "props": {
+          "type": "object"
+         },
+         "value": {
+          "type": "number"
+         },
+         "events": {
+          "type": "array",
+          "items": {
+           "$ref": "#/components/schemas/CollectEvent"
+          }
+         }
+        },
+        "required": [
+         "user"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "description": "Scope: publish. Send name (with props and value) or up to 50 events."
+   }
+  },
+  "/v1/notifications/{id}/conversions": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "Events credited to a notification",
+    "tags": [
+     "Analytics"
+    ],
+    "responses": {
+     "200": {
+      "description": "Conversions",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "notification": {
+           "type": "string"
+          },
+          "enabled": {
+           "type": "boolean"
+          },
+          "attributionHours": {
+           "type": "integer"
+          },
+          "clicked": {
+           "type": "integer"
+          },
+          "conversions": {
+           "type": "integer"
+          },
+          "amount": {
+           "type": "number"
+          },
+          "rate": {
+           "type": "number"
+          },
+          "events": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "count": {
+              "type": "integer"
+             },
+             "amount": {
+              "type": "number"
+             }
+            },
+            "additionalProperties": false
+           }
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Scope: manage."
+   }
+  },
   "/v1/analytics": {
    "get": {
     "summary": "Site statistics of an app",
@@ -3923,7 +4104,7 @@
      },
      "lists": {
       "type": "object",
-      "description": "page, entry, source, medium, campaign, device, browser, os, country and event",
+      "description": "page, entry, source, medium, campaign, device, browser, os, country, event and conversion (by notification ID)",
       "additionalProperties": {
        "type": "array",
        "items": {
@@ -3949,6 +4130,13 @@
        }
       },
       "additionalProperties": false
+     },
+     "titles": {
+      "type": "object",
+      "description": "Titles of the notifications in lists.conversion",
+      "additionalProperties": {
+       "type": "string"
+      }
      }
     },
     "additionalProperties": false

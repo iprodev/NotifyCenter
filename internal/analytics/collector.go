@@ -256,6 +256,12 @@ type dimAgg struct {
 	amount         float64
 }
 type userKey struct{ app, user string }
+type convKey struct{ app, notification, name string }
+type convAgg struct {
+	count  int
+	amount float64
+	last   time.Time
+}
 type userAgg struct {
 	first, last                 time.Time
 	sessions, pageviews, events int
@@ -275,6 +281,7 @@ func (c *Collector) Flush(ctx context.Context) error {
 	days := map[dayKey]*dayAgg{}
 	dims := map[dimKey]*dimAgg{}
 	users := map[userKey]*userAgg{}
+	convs := map[convKey]*convAgg{}
 	visitors := map[dayKey][]string{}
 	addDim := func(app, dim, day, value string, hits, sessions int, amount float64) {
 		k := dimKey{app, dim, day, value}
@@ -329,6 +336,18 @@ func (c *Collector) Flush(ctx context.Context) error {
 				amount = *h.value
 			}
 			addDim(h.app, "event", day, h.name, 1, 0, amount)
+			if h.notification != "" {
+				addDim(h.app, "conversion", day, h.notification, 1, 0, amount)
+				ck := convKey{h.app, h.notification, h.name}
+				cv := convs[ck]
+				if cv == nil {
+					cv = &convAgg{}
+					convs[ck] = cv
+				}
+				cv.count++
+				cv.amount += amount
+				cv.last = h.at
+			}
 		}
 		if h.user != "" {
 			uk := userKey{h.app, h.user}
@@ -354,7 +373,7 @@ func (c *Collector) Flush(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err := c.write(ctx, tx, batch, days, dims, users, visitors); err != nil {
+	if err := c.write(ctx, tx, batch, days, dims, users, convs, visitors); err != nil {
 		c.requeue(batch)
 		return err
 	}
@@ -378,7 +397,7 @@ func (c *Collector) requeue(batch []hit) {
 }
 
 func (c *Collector) write(ctx context.Context, tx *sql.Tx, batch []hit, days map[dayKey]*dayAgg, dims map[dimKey]*dimAgg,
-	users map[userKey]*userAgg, visitors map[dayKey][]string) error {
+	users map[userKey]*userAgg, convs map[convKey]*convAgg, visitors map[dayKey][]string) error {
 	ins, err := tx.PrepareContext(ctx, `INSERT INTO hits(app_id, ts, kind, name, visitor, user_id, session, path, source, medium, campaign,
   device, browser, os, country, props, value, notification) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
@@ -447,6 +466,14 @@ ON CONFLICT(app_id, user_id) DO UPDATE SET last_seen = MAX(last_seen, excluded.l
 	defer userStmt.Close()
 	for k, u := range users {
 		if _, err := userStmt.ExecContext(ctx, k.app, k.user, ms(u.first), ms(u.last), u.sessions, u.pageviews, u.events, u.platform); err != nil {
+			return err
+		}
+	}
+	for k, cv := range convs {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO conversions(app_id, notification, name, count, amount, last_at) VALUES(?, ?, ?, ?, ?, ?)
+ON CONFLICT(notification, name) DO UPDATE SET count = count + excluded.count, amount = amount + excluded.amount,
+  last_at = MAX(last_at, excluded.last_at)`, k.app, k.notification, k.name, cv.count, cv.amount, ms(cv.last)); err != nil {
 			return err
 		}
 	}

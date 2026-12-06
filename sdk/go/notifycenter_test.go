@@ -232,3 +232,24 @@ func TestServer(t *testing.T) {
 		t.Fatalf("deliveries: %+v %v", rep, err)
 	}
 }
+
+func TestTrackBody(t *testing.T) {
+	var got map[string]any
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.RequestURI()
+		json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(202)
+		io.WriteString(w, `{"accepted":1,"notification":"n1"}`)
+	}))
+	defer srv.Close()
+	nc := New(srv.URL, "sk_x")
+	out, err := nc.Track(context.Background(), "", "42", Event{Name: "purchase", Value: Float(29), Props: map[string]any{"plan": "pro"}})
+	if err != nil || out.Accepted != 1 || out.Notification != "n1" {
+		t.Fatalf("%+v %v", out, err)
+	}
+	ev := got["events"].([]any)[0].(map[string]any)
+	if path != "/v1/track" || got["user"] != "42" || got["app"] != nil || ev["name"] != "purchase" || ev["value"] != float64(29) {
+		t.Fatalf("%s %v", path, got)
+	}
+}

@@ -25,6 +25,7 @@ You write a notification once in the admin panel, or send it from your backend, 
 - **Delivery reports.** For each notification: how many devices and chats it was pushed to, per channel, how many got it, how many failed and why, and how many opened it.
 - **Webhooks.** Post notifications to Discord, Slack, or your own service as signed JSON.
 - **Site statistics.** Turn them on for an app and the same script counts page views, visitors, visits, bounce rate, top and entry pages, sources and UTM campaigns, devices, browsers, systems, countries and your own events with values, without cookies. Signed-in users are counted by ID; everyone else by a hash that changes daily. It lives in its own database and stays fast with millions of page views.
+- **Conversions.** Events of users who clicked a notification are credited to it, so a notification's page shows what it brought in: "120 purchases, 3,480 in revenue, 39% of clicks". Send events from the page (`nc.event`), the Flutter app (`trackEvent`) or your server (`POST /v1/track`, `Track` in Go, `track` in PHP).
 - **Links.** A notification can carry a `url` that opens when it is clicked, in the widget, in the browser push and as a Telegram button.
 - **Several apps at once.** Publish the same notification to a list of apps or to all of them.
 - **Per-user state and stats.** Seen, read, clicked and dismissed are tracked for each user, and the panel shows totals and a 14-day chart. The dashboard and delivery reports read counters kept as things happen, so they stay instant with millions of rows.

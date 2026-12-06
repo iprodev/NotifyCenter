@@ -214,3 +214,17 @@ FROM apps a WHERE 1`+ufilter, uargs...).Scan(&o.Users)
 func itoa(n int) string {
 	return string(rune('0' + n))
 }
+
+// LastClick returns the notification of app that user clicked last, at or
+// after since, or "" when there is none.
+func (s *Store) LastClick(ctx context.Context, app, user string, since time.Time) (string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, `
+SELECT notification_id FROM user_states INDEXED BY idx_user_states_clicks
+WHERE app_id = ? AND user_id = ? AND clicked_at IS NOT NULL AND clicked_at >= ?
+ORDER BY clicked_at DESC LIMIT 1`, app, user, ms(since)).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}

@@ -45,6 +45,7 @@ class FakeServer {
   final List<http.Request> requests = [];
   String etag = 'W/"1"';
   int inboxStatus = 200;
+  bool analytics = false;
 
   late final MockClient client = MockClient((req) async {
     requests.add(req);
@@ -55,7 +56,9 @@ class FakeServer {
           return _json({'error': {'code': 'invalid_key', 'message': 'This public key does not belong to any app.'}}, inboxStatus);
         }
         if (req.headers['If-None-Match'] == etag) return http.Response('', 304);
-        return _json({'items': items, 'unread': 0, 'pollAfter': 30}, 200, {'etag': etag});
+        return _json({'items': items, 'unread': 0, 'pollAfter': 30, if (analytics) 'analytics': true}, 200, {'etag': etag});
+      case '/v1/collect':
+        return _json({'accepted': 1}, 202);
       case '/v1/inbox/events':
         return _json({'applied': 1}, 200);
       case '/v1/inbox/read-all':

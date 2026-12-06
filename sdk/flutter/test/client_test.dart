@@ -310,4 +310,41 @@ void main() {
   test('platform names', () {
     expect(['android', 'ios', 'macos', 'windows', 'linux', 'fuchsia', 'web'], contains(NotifyCenterClient.defaultPlatform()));
   });
+
+  test('statistics are sent only when the app has them on', () async {
+    final server = FakeServer()..analytics = true;
+    final client = NotifyCenterClient(
+      server: Uri.parse('https://nc.test'),
+      publicKey: 'pk_test',
+      user: '42',
+      userHash: 'abc',
+      realtime: false,
+      httpClient: server.client,
+    );
+    client.trackScreen('home'); // queued until the inbox says statistics are on
+    await client.refresh();
+    expect(client.statsEnabled, isTrue);
+    client.trackEvent('purchase', props: {'plan': 'pro'}, value: 29.5);
+    await client.flushStats();
+    final sent = server.requestsTo('/v1/collect');
+    expect(sent, hasLength(1));
+    final body = jsonDecode(sent.single.body) as Map<String, dynamic>;
+    expect(body['user'], '42');
+    expect(body['userHash'], 'abc');
+    expect(body.containsKey('anonymous'), isFalse);
+    final events = (body['events'] as List).cast<Map<String, dynamic>>();
+    expect(events[0], {'type': 'pageview', 'path': '/home'});
+    expect(events[1], {'type': 'event', 'name': 'purchase', 'props': {'plan': 'pro'}, 'value': 29.5});
+    client.dispose();
+
+    // Off for the app: nothing is sent.
+    final quiet = FakeServer();
+    final off = NotifyCenterClient(server: Uri.parse('https://nc.test'), publicKey: 'pk_test', user: '42', realtime: false, httpClient: quiet.client);
+    await off.refresh();
+    off.trackEvent('purchase');
+    await off.flushStats();
+    expect(off.statsEnabled, isFalse);
+    expect(quiet.requestsTo('/v1/collect'), isEmpty);
+    off.dispose();
+  });
 }

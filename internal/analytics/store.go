@@ -102,6 +102,18 @@ CREATE TABLE salts (
   day  TEXT PRIMARY KEY,
   salt BLOB NOT NULL
 ) WITHOUT ROWID;
+`, `
+-- Events credited to the notification the user clicked before them.
+CREATE TABLE conversions (
+  app_id       TEXT NOT NULL,
+  notification TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  count        INTEGER NOT NULL DEFAULT 0,
+  amount       REAL NOT NULL DEFAULT 0,
+  last_at      INTEGER NOT NULL,
+  PRIMARY KEY (notification, name)
+) WITHOUT ROWID;
+CREATE INDEX conversions_app ON conversions(app_id);
 `}
 
 // Open opens or creates the analytics database at path.

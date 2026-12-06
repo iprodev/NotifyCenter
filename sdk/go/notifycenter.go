@@ -376,6 +376,66 @@ func (c *Client) DeleteDevices(ctx context.Context, user, app string) (int, erro
 	return out.Removed, nil
 }
 
+// Event is something a user did, for site statistics: a purchase, a
+// signup. Value is an amount such as revenue.
+type Event struct {
+	Name  string         `json:"name"`
+	Props map[string]any `json:"props,omitempty"`
+	Value *float64       `json:"value,omitempty"`
+}
+
+// Float returns a pointer to v, for Event.Value.
+func Float(v float64) *float64 { return &v }
+
+// Tracked is the answer to Track.
+type Tracked struct {
+	// Accepted is 0 when statistics are off for the app.
+	Accepted int `json:"accepted"`
+	// Notification is the notification the events were credited to: the
+	// one the user clicked last, within the app's attribution window.
+	Notification string `json:"notification"`
+}
+
+// Track records events of a user from your server, such as a confirmed
+// purchase. They show in the app's statistics and count as conversions of
+// the notification the user clicked last. app is needed only with the
+// admin token.
+func (c *Client) Track(ctx context.Context, app, user string, events ...Event) (*Tracked, error) {
+	body := map[string]any{"user": user, "events": events}
+	if app != "" {
+		body["app"] = app
+	}
+	var out Tracked
+	if err := c.do(ctx, http.MethodPost, "/v1/track", body, &out, "", false); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Conversions counts what a notification brought in.
+type Conversions struct {
+	Enabled          bool    `json:"enabled"`
+	AttributionHours int     `json:"attributionHours"`
+	Clicked          int     `json:"clicked"`
+	Conversions      int     `json:"conversions"`
+	Amount           float64 `json:"amount"`
+	Rate             float64 `json:"rate"`
+	Events           []struct {
+		Name   string  `json:"name"`
+		Count  int     `json:"count"`
+		Amount float64 `json:"amount"`
+	} `json:"events"`
+}
+
+// Conversions returns the events credited to a notification.
+func (c *Client) Conversions(ctx context.Context, id string) (*Conversions, error) {
+	var out Conversions
+	if err := c.do(ctx, http.MethodGet, "/v1/notifications/"+url.PathEscape(id)+"/conversions", nil, &out, "", true); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // DeliveryCounts summarises push deliveries.
 type DeliveryCounts struct {
 	Total     int `json:"total"`

@@ -1,3 +1,11 @@
+## Unreleased
+
+- Site statistics: `trackScreen(name)` and `trackEvent(name, props:, value:)`.
+  They are sent only when the app has statistics on (`statsEnabled`), and
+  never with `analytics: false`. `trackAnonymous: true` counts a signed-out
+  user by their anonymous ID; set it only with their consent. Events count
+  as conversions of the notification the user tapped last.
+
 ## 1.4.0
 
 - Display settings: `NotifyItem.appearance` (`NotifyAppearance` with
