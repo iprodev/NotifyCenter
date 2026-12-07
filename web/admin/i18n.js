@@ -272,6 +272,20 @@ const en = {
   'act-member.create': 'Added a person', 'act-member.update': 'Changed a person', 'act-member.delete': 'Removed a person', 'act-member.2fa_reset': 'Reset a two-step sign-in',
   'act-user.devices.delete': 'Removed a user\'s devices', 'act-user.analytics.delete': 'Deleted a user\'s statistics', 'act-user.props': 'Set a user\'s properties',
   'act-user.email': 'Set a user\'s email', 'act-user.email.delete': 'Removed a user\'s email',
+  overview: 'Overview', funnels: 'Funnels', retention: 'Retention', newFunnel: 'New funnel', noFunnels: 'No funnels yet.',
+  funnelsIntro: 'A funnel shows how many visitors take a few steps in order, and where they drop out: home page, pricing, signup, purchase.',
+  funnelName: 'Name', funnelNamePlaceholder: 'Signup', funnelSteps: 'Steps', funnelStepsHint: 'Two to six steps, in the order visitors should take them.',
+  stepKind: 'Kind of step', stepPage: 'Views a page', stepEvent: 'Does an event', addStep: 'Add a step',
+  funnelResult: 'Result', funnelFill: 'Fill in every step to see the numbers.', funnelDrop: '{n} dropped out here ({p})',
+  funnelHint: 'Visitors are counted once. Someone who is not signed in is only followed within one day.',
+  funnelTruncated: 'There were too many visitors to follow them all.', keptOnly: 'Page views and events are kept for {n} days, so a longer period shows less.',
+  deleteFunnel: 'Delete the funnel', deleteFunnelText: 'Only the funnel is deleted, not the statistics.',
+  retentionEmpty: 'No known users yet.', retentionIntro: 'When your site tells who is signed in, this shows how many of the users who came first in a week came back in the weeks after.',
+  retentionHint: 'Each row is the users first seen in that week; the columns show how many of them were back in each later week. Only known users count.',
+  cohortWeek: 'Week of', usersCol: 'Users', weekFirst: 'Week 0', weekN: 'Week {n}', weeksN: '{n} weeks',
+  exportCsv: 'Download as CSV', exportText: 'A file for Excel or Google Sheets, for the period you are looking at.', download: 'Download',
+  expDays: 'Day by day', expNotifications: 'Notifications with their numbers',
+  'act-funnel.create': 'Made a funnel', 'act-funnel.update': 'Changed a funnel', 'act-funnel.delete': 'Deleted a funnel',
 };
 
 const fa = {
@@ -527,6 +541,20 @@ const fa = {
   'act-member.create': 'عضو اضافه کرد', 'act-member.update': 'عضوی را تغییر داد', 'act-member.delete': 'عضوی را حذف کرد', 'act-member.2fa_reset': 'ورود دومرحله‌ای کسی را بازنشانی کرد',
   'act-user.devices.delete': 'دستگاه‌های کاربری را حذف کرد', 'act-user.analytics.delete': 'آمار کاربری را حذف کرد', 'act-user.props': 'ویژگی‌های کاربری را تنظیم کرد',
   'act-user.email': 'ایمیل کاربری را تنظیم کرد', 'act-user.email.delete': 'ایمیل کاربری را حذف کرد',
+  overview: 'نمای کلی', funnels: 'قیف‌ها', retention: 'بازگشت کاربران', newFunnel: 'قیف جدید', noFunnels: 'هنوز قیفی نساخته‌اید.',
+  funnelsIntro: 'قیف نشان می‌دهد چند بازدیدکننده چند مرحله را به ترتیب طی می‌کنند و کجا می‌ریزند: صفحه‌ی اصلی، قیمت‌ها، ثبت‌نام، خرید.',
+  funnelName: 'نام', funnelNamePlaceholder: 'ثبت‌نام', funnelSteps: 'مرحله‌ها', funnelStepsHint: 'دو تا شش مرحله، به ترتیبی که بازدیدکننده باید طی کند.',
+  stepKind: 'نوع مرحله', stepPage: 'صفحه‌ای را می‌بیند', stepEvent: 'رویدادی انجام می‌دهد', addStep: 'افزودن مرحله',
+  funnelResult: 'نتیجه', funnelFill: 'برای دیدن اعداد، همه‌ی مرحله‌ها را پر کنید.', funnelDrop: '{n} نفر اینجا ریزش کردند ({p})',
+  funnelHint: 'هر بازدیدکننده یک بار شمرده می‌شود. کسی که وارد حساب نشده فقط در همان یک روز دنبال می‌شود.',
+  funnelTruncated: 'بازدیدکننده‌ها بیشتر از آن بودند که همه دنبال شوند.', keptOnly: 'بازدیدها و رویدادها {n} روز نگه داشته می‌شوند، پس بازه‌ی بلندتر کمتر نشان می‌دهد.',
+  deleteFunnel: 'حذف قیف', deleteFunnelText: 'فقط قیف حذف می‌شود، نه آمار.',
+  retentionEmpty: 'هنوز کاربر شناخته‌شده‌ای نیست.', retentionIntro: 'وقتی سایت شما بگوید چه کسی وارد شده، اینجا می‌بینید از کاربرانی که در یک هفته برای اولین بار آمده‌اند، چند نفر در هفته‌های بعد برگشته‌اند.',
+  retentionHint: 'هر ردیف کاربرانی است که اولین بار در آن هفته دیده شده‌اند؛ ستون‌ها نشان می‌دهند چند درصدشان در هر هفته‌ی بعد برگشته‌اند. فقط کاربران شناخته‌شده حساب می‌شوند.',
+  cohortWeek: 'هفته‌ی', usersCol: 'کاربران', weekFirst: 'هفته‌ی ۰', weekN: 'هفته‌ی {n}', weeksN: '{n} هفته',
+  exportCsv: 'دانلود CSV', exportText: 'فایلی برای Excel یا Google Sheets، برای همین بازه‌ای که می‌بینید.', download: 'دانلود',
+  expDays: 'روز به روز', expNotifications: 'اعلان‌ها با اعدادشان',
+  'act-funnel.create': 'قیف ساخت', 'act-funnel.update': 'قیفی را تغییر داد', 'act-funnel.delete': 'قیفی را حذف کرد',
 };
 
 const dicts = { en, fa };

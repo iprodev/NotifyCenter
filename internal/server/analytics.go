@@ -316,34 +316,8 @@ func (s *Server) handleAnalytics(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.store.GetApp(r.Context(), app); s.appError(w, err) {
 		return
 	}
-	now := s.analytics.Now().UTC()
-	to, from := now, now
-	if d := q.Get("days"); d != "" {
-		n, err := strconv.Atoi(d)
-		if err != nil || n < 1 || n > 400 {
-			writeError(w, http.StatusBadRequest, "invalid_days", "days must be 1 to 400.")
-			return
-		}
-		from = now.AddDate(0, 0, -(n - 1))
-	}
-	if v := q.Get("from"); v != "" {
-		t, err := time.Parse("2006-01-02", v)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_from", "from must be a date like 2026-12-01.")
-			return
-		}
-		from = t
-	}
-	if v := q.Get("to"); v != "" {
-		t, err := time.Parse("2006-01-02", v)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_to", "to must be a date like 2026-12-31.")
-			return
-		}
-		to = t
-	}
-	if to.Before(from) || to.Sub(from) > 400*24*time.Hour {
-		writeError(w, http.StatusBadRequest, "invalid_period", "The period must run forward and be at most 400 days.")
+	from, to, ok := s.period(w, r, 1)
+	if !ok {
 		return
 	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
@@ -362,6 +336,43 @@ func (s *Server) handleAnalytics(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, rep)
+}
+
+// period reads the days a report covers from ?days= (so many days ending
+// today), or ?from= and ?to=. Without them it is the last def days.
+func (s *Server) period(w http.ResponseWriter, r *http.Request, def int) (from, to time.Time, ok bool) {
+	q := r.URL.Query()
+	now := s.analytics.Now().UTC()
+	to, from = now, now.AddDate(0, 0, -(def-1))
+	if d := q.Get("days"); d != "" {
+		n, err := strconv.Atoi(d)
+		if err != nil || n < 1 || n > 400 {
+			writeError(w, http.StatusBadRequest, "invalid_days", "days must be 1 to 400.")
+			return from, to, false
+		}
+		from = now.AddDate(0, 0, -(n - 1))
+	}
+	if v := q.Get("from"); v != "" {
+		t, err := time.Parse("2006-01-02", v)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_from", "from must be a date like 2026-12-01.")
+			return from, to, false
+		}
+		from = t
+	}
+	if v := q.Get("to"); v != "" {
+		t, err := time.Parse("2006-01-02", v)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_to", "to must be a date like 2026-12-31.")
+			return from, to, false
+		}
+		to = t
+	}
+	if to.Before(from) || to.Sub(from) > 400*24*time.Hour {
+		writeError(w, http.StatusBadRequest, "invalid_period", "The period must run forward and be at most 400 days.")
+		return from, to, false
+	}
+	return from, to, true
 }
 
 // handleDeleteUserAnalytics removes a user's page views, events and

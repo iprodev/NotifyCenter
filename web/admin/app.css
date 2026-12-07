@@ -455,6 +455,24 @@ html[data-role='viewer'] a[href^='#/compose'], html[data-role='viewer'] a[href$=
 .stat .s.up { color: var(--success); font-weight: 650; }
 .stat .s.down { color: var(--error); font-weight: 650; }
 .toplist { display: flex; flex-direction: column; gap: 2px; }
+.an-tabs { margin: 0; padding: 0 0 2px; }
+.an-tabs .chip { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.fn { display: flex; flex-direction: column; gap: 12px; }
+.fn-top { display: flex; align-items: center; gap: 8px; }
+.fn-top .ab-letter { width: 22px; height: 22px; border-radius: 7px; font-size: 12px; }
+.fn-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.fn-top b { font-variant-numeric: tabular-nums; }
+.fn-pct { min-width: 52px; text-align: end; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.fn-bar { height: 10px; border-radius: 6px; background: var(--surface-2); margin-top: 6px; overflow: hidden; }
+.fn-bar i { display: block; height: 100%; border-radius: 6px; background: var(--accent); }
+.fn-drop { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.rt-wrap { overflow-x: auto; padding: 6px; }
+.rt { border-collapse: separate; border-spacing: 3px; font-size: 13px; width: 100%; }
+.rt th { font-weight: 600; color: var(--muted); font-size: 12px; padding: 6px 8px; white-space: nowrap; text-align: center; }
+.rt th.rt-week { text-align: start; color: inherit; }
+.rt td { padding: 8px 6px; text-align: center; border-radius: 7px; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 46px; }
+.rt td.rt-users { font-weight: 650; }
+.rt td.rt-cell { background: var(--surface-2); }
 .tl-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--faint); font-weight: 600; padding: 0 8px 4px; }
 .tl-row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 8px; border-radius: 8px; font-size: 13.5px; overflow: hidden; }
 .tl-bar { position: absolute; inset-block: 0; inset-inline-start: 0; background: color-mix(in srgb, var(--accent) 11%, transparent); border-radius: 8px; }
