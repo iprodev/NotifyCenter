@@ -11,7 +11,7 @@
 
 ### Automations with follow-ups
 - An automation can send a **series**: up to five follow-ups, each some time after the notification before it, to the users who got that one. The "unless" event stops the rest, so a welcome series ends when the user buys.
-- Panel: a Follow-ups card in the automation editor. API: `steps` on an automation.
+- Panel: the automation editor is now as complete as the notification editor. The first notification and every follow-up have their own languages, buttons and image, display type and settings, push and urgency, lifetime and a live preview. API: `steps` on an automation.
 
 ### Personalization
 - **User properties**: tell the server a user's name, plan or anything else, from your backend (`PUT /v1/users/{user}/properties`) or from the site or app (`nc.identify({...})`, `client.identify({...})` in Flutter).
