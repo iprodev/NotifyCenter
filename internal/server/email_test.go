@@ -438,3 +438,212 @@ func TestEmailFromEnvironment(t *testing.T) {
 		t.Error("a bad NC_SMTP_FROM was accepted")
 	}
 }
+
+// fromOf returns the sender of a message a test mail server got.
+func fromOf(t *testing.T, m smtptest.Message) *mail.Address {
+	t.Helper()
+	from, err := mail.ParseAddress(readMessage(t, m).header.Get("From"))
+	if err != nil {
+		t.Fatalf("sender: %v", err)
+	}
+	return from
+}
+
+// Each app sends through its own mail server, from its own address; an
+// app without one uses the server's.
+func TestMailServerPerApp(t *testing.T) {
+	e := newEnv(t)
+	shop, blog := e.app("shop"), e.app("blog")
+	def := e.useMail(t) // the server's: notify@example.com
+	own, err := smtptest.Start(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer own.Close()
+	own.User, own.Pass = "shop-mailer", "shop-secret"
+	e.setEmail(t, shop, "42", map[string]any{"email": "sara@example.com"})
+	e.setEmail(t, blog, "42", map[string]any{"email": "sara@example.com"})
+
+	status := func(app string) map[string]any {
+		return e.admin("GET", "/v1/apps/"+app+"/push", nil).json(t)["email"].(map[string]any)
+	}
+	if st := status("shop"); st["configured"] != true || st["source"] != "server" || st["from"] != "notify@example.com" {
+		t.Fatalf("before: %v", st)
+	}
+	if a := e.admin("GET", "/v1/apps/shop", nil).json(t)["smtp"].(map[string]any); a["configured"] != false {
+		t.Fatalf("an app without a mail server: %v", a)
+	}
+
+	// What is wrong is refused, and nothing is saved.
+	for _, bad := range []map[string]any{
+		{"host": "", "from": "hello@shop.example"},
+		{"host": "smtp example", "from": "hello@shop.example"},
+		{"host": own.Host, "port": own.Port, "from": "nobody"},
+		{"host": own.Host, "port": own.Port, "from": "hello@shop.example", "username": "shop-mailer", "password": "wrong"},
+		{"host": own.Host, "port": 1, "from": "hello@shop.example"},
+	} {
+		if r := e.admin("PUT", "/v1/apps/shop/push/smtp", bad); r.code != http.StatusUnprocessableEntity {
+			t.Errorf("%v: %d %s", bad, r.code, r.body)
+		}
+	}
+	if r := e.admin("PUT", "/v1/apps/nope/push/smtp", map[string]any{"host": own.Host, "port": own.Port, "from": "a@b.example"}); r.code != http.StatusNotFound {
+		t.Errorf("an app that does not exist: %d", r.code)
+	}
+	if st := status("shop"); st["source"] != "server" {
+		t.Fatalf("after refused settings: %v", st)
+	}
+
+	r := e.admin("PUT", "/v1/apps/shop/push/smtp", map[string]any{
+		"host": own.Host, "port": own.Port, "username": "shop-mailer", "password": "shop-secret", "from": "Hello@Shop.example", "fromName": "The Shop",
+	})
+	sm, _ := r.json(t)["smtp"].(map[string]any)
+	if r.code != http.StatusOK || sm["configured"] != true || sm["host"] != own.Host || sm["from"] != "Hello@shop.example" || sm["fromName"] != "The Shop" ||
+		sm["username"] != "shop-mailer" || sm["hasPassword"] != true {
+		t.Fatalf("saved: %d %s", r.code, r.body)
+	}
+	for _, body := range [][]byte{r.body, e.admin("GET", "/v1/apps/shop", nil).body, e.admin("GET", "/v1/apps", nil).body, e.admin("GET", "/v1/apps/shop/push", nil).body} {
+		if strings.Contains(string(body), "shop-secret") {
+			t.Fatal("the password is shown")
+		}
+	}
+	if st := status("shop"); st["source"] != "app" || st["from"] != "Hello@shop.example" || st["fromName"] != "The Shop" {
+		t.Fatalf("status of the app with its own: %v", st)
+	}
+	if st := status("blog"); st["source"] != "server" || st["from"] != "notify@example.com" {
+		t.Fatalf("status of the other app: %v", st)
+	}
+	// The server's own settings did not change.
+	if st := e.admin("GET", "/v1/push/settings", nil).json(t)["email"].(map[string]any); st["from"] != "notify@example.com" || st["host"] != def.Host {
+		t.Fatalf("the server's mail server: %v", st)
+	}
+
+	// The same user in both apps gets each app's email through its server.
+	e.publish(shop, map[string]any{"title": "From the shop", "push": true, "target": map[string]any{"users": []string{"42"}}})
+	e.publish(blog, map[string]any{"title": "From the blog", "push": true, "target": map[string]any{"users": []string{"42"}}})
+	e.pushNow()
+	mine, shared := own.Messages(), def.Messages()
+	if len(mine) != 1 || len(shared) != 1 {
+		t.Fatalf("%d through the app's server, %d through the server's", len(mine), len(shared))
+	}
+	if m := readMessage(t, mine[0]); m.subject != "From the shop" || mine[0].User != "shop-mailer" || mine[0].From != "Hello@shop.example" {
+		t.Errorf("the shop's email: %q by %q from %q", m.subject, mine[0].User, mine[0].From)
+	}
+	if from := fromOf(t, mine[0]); from.Name != "The Shop" || from.Address != "Hello@shop.example" {
+		t.Errorf("the shop's sender: %v", from)
+	}
+	if !strings.Contains(readMessage(t, mine[0]).header.Get("List-Unsubscribe"), "https://notify.example.com/v1/email/unsubscribe/") {
+		t.Error("the shop's email has no unsubscribe link")
+	}
+	if m := readMessage(t, shared[0]); m.subject != "From the blog" {
+		t.Errorf("the blog's email: %q", m.subject)
+	}
+	if from := fromOf(t, shared[0]); from.Name != "BLOG" || from.Address != "notify@example.com" {
+		t.Errorf("the blog's sender: %v", from)
+	}
+
+	// A test goes the way the app's emails go.
+	if r := e.admin("POST", "/v1/apps/shop/push/smtp/test", map[string]any{"to": "nobody"}); r.code != http.StatusUnprocessableEntity {
+		t.Errorf("bad test address: %d", r.code)
+	}
+	if r := e.admin("POST", "/v1/apps/shop/push/smtp/test", map[string]any{"to": "me@example.com"}); r.code != http.StatusOK || r.json(t)["result"] != "delivered" {
+		t.Fatalf("test: %d %s", r.code, r.body)
+	}
+	if r := e.admin("POST", "/v1/apps/blog/push/smtp/test", map[string]any{"to": "me@example.com"}); r.code != http.StatusOK || r.json(t)["result"] != "delivered" {
+		t.Fatalf("test of the app without its own: %d %s", r.code, r.body)
+	}
+	if len(own.Messages()) != 2 || len(def.Messages()) != 2 || own.Messages()[1].To != "me@example.com" {
+		t.Fatalf("tests: %d and %d", len(own.Messages()), len(def.Messages()))
+	}
+	// Your own address for an app goes through the app's server too.
+	if r := e.admin("POST", "/v1/apps/shop/push/email", map[string]any{"email": "boss@example.com"}); r.code != http.StatusCreated {
+		t.Fatalf("owner address: %d %s", r.code, r.body)
+	}
+	if got := own.Messages(); len(got) != 3 || got[2].To != "boss@example.com" {
+		t.Fatalf("the first message to the owner: %d", len(got))
+	}
+
+	// Changing something without the password keeps it.
+	r = e.admin("PUT", "/v1/apps/shop/push/smtp", map[string]any{"host": own.Host, "port": own.Port, "username": "shop-mailer", "from": "orders@shop.example"})
+	if sm := r.json(t)["smtp"].(map[string]any); r.code != http.StatusOK || sm["from"] != "orders@shop.example" || sm["hasPassword"] != true || sm["fromName"] != nil {
+		t.Fatalf("update: %d %s", r.code, r.body)
+	}
+	e.publish(shop, map[string]any{"title": "Again", "push": true, "target": map[string]any{"users": []string{"42"}}})
+	e.pushNow()
+	if got := own.Messages(); len(got) != 5 || fromOf(t, got[4]).Address != "orders@shop.example" || fromOf(t, got[4]).Name != "SHOP" {
+		t.Fatalf("after the update: %d messages", len(got))
+	}
+
+	// Only the owner and admins set mail servers, and it is in the activity log.
+	owner := e.ownerSession(t)
+	_, editor := e.member(t, owner, "edi", "editor")
+	for _, c := range [][2]string{{"PUT", "/v1/apps/shop/push/smtp"}, {"DELETE", "/v1/apps/shop/push/smtp"}, {"POST", "/v1/apps/shop/push/smtp/test"}} {
+		if r := e.as(editor, c[0], c[1], map[string]any{"to": "me@example.com"}); r.code != http.StatusForbidden {
+			t.Errorf("an editor: %s %s gave %d", c[0], c[1], r.code)
+		}
+	}
+	if r := e.do("PUT", "/v1/apps/shop/push/smtp", map[string]any{"host": own.Host, "from": "a@b.example"}, "Authorization", "Bearer "+shop.sk); r.code == http.StatusOK {
+		t.Error("the app's secret key set its mail server")
+	}
+	var logged []string
+	for _, it := range e.admin("GET", "/v1/audit?limit=50", nil).json(t)["items"].([]any) {
+		en := it.(map[string]any)
+		if strings.HasPrefix(en["action"].(string), "push.smtp.") {
+			logged = append(logged, en["action"].(string)+" "+en["app"].(string)+" "+en["target"].(string))
+		}
+	}
+	if !equal(logged, []string{"push.smtp.set shop orders@shop.example", "push.smtp.set shop Hello@shop.example"}) {
+		t.Errorf("activity: %v", logged)
+	}
+
+	// Without its own, the app is back on the server's.
+	r = e.admin("DELETE", "/v1/apps/shop/push/smtp", nil)
+	if r.code != http.StatusOK || r.json(t)["smtp"].(map[string]any)["configured"] != false || status("shop")["source"] != "server" {
+		t.Fatalf("removed: %d %s", r.code, r.body)
+	}
+	e.publish(shop, map[string]any{"title": "On the server's again", "push": true, "target": map[string]any{"users": []string{"42"}}})
+	e.pushNow()
+	// Two more: the user's address and the owner's.
+	if got := def.Messages(); len(own.Messages()) != 5 || len(got) != 4 || readMessage(t, got[2]).subject != "On the server's again" || readMessage(t, got[3]).subject != "On the server's again" {
+		t.Fatalf("after removing: %d and %d", len(own.Messages()), len(got))
+	}
+	if r := e.admin("DELETE", "/v1/apps/nope/push/smtp", nil); r.code != http.StatusNotFound {
+		t.Errorf("removing from an app that does not exist: %d", r.code)
+	}
+}
+
+// An app's own mail server is enough: the server needs none.
+func TestMailServerOfAnAppAlone(t *testing.T) {
+	e := newEnv(t)
+	shop, blog := e.app("shop"), e.app("blog")
+	e.admin("PATCH", "/v1/push/settings", map[string]any{"publicUrl": "https://notify.example.com"})
+	own, err := smtptest.Start(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer own.Close()
+	t.Cleanup(e.srv.push.mail.Close)
+	if r := e.admin("POST", "/v1/apps/shop/push/smtp/test", map[string]any{"to": "me@example.com"}); r.code != http.StatusConflict || r.json(t)["error"].(map[string]any)["code"] != "email_not_configured" {
+		t.Fatalf("test without any mail server: %d %s", r.code, r.body)
+	}
+	if r := e.admin("PUT", "/v1/apps/shop/push/smtp", map[string]any{"host": own.Host, "port": own.Port, "from": "hello@shop.example"}); r.code != http.StatusOK {
+		t.Fatalf("set: %d %s", r.code, r.body)
+	}
+	if st := e.admin("GET", "/v1/push/settings", nil).json(t)["email"].(map[string]any); st["configured"] != false {
+		t.Fatalf("the server got a mail server too: %v", st)
+	}
+	e.setEmail(t, shop, "42", map[string]any{"email": "sara@example.com"})
+	e.setEmail(t, blog, "42", map[string]any{"email": "sara@example.com"})
+	e.publish(shop, map[string]any{"title": "Shop", "push": true})
+	other := e.publish(blog, map[string]any{"title": "Blog", "push": true})["id"].(string)
+	e.pushNow()
+	if got := own.Messages(); len(got) != 1 || readMessage(t, got[0]).subject != "Shop" {
+		t.Fatalf("%d emails", len(got))
+	}
+	item := e.admin("GET", "/v1/notifications/"+other+"/deliveries", nil).json(t)["items"].([]any)[0].(map[string]any)
+	if item["status"] != "failed" || !strings.Contains(item["error"].(string), "no mail server") {
+		t.Fatalf("the app without a mail server: %v", item)
+	}
+	if st := e.admin("GET", "/v1/apps/blog/push", nil).json(t)["email"].(map[string]any); st["configured"] != false || st["source"] != "" {
+		t.Fatalf("its status: %v", st)
+	}
+}

@@ -2676,6 +2676,8 @@ async function settingsHome() {
     out.appendChild(setGroup(t('thisApp', { app: full.name }), [
       setRow('connect', 'code', t('connectTitle'), t('connectSub')),
       setRow('push', 'ring', t('pushTitle'), pushSub),
+      setRow('email', 'mail', t('emailServer'), full.smtp?.configured ? full.smtp.from
+        : push?.email?.configured ? t('emailUsesServerShort', { from: push.email.from }) : t('notSetShort')),
       setRow('display', 'eye', t('displayAndStats'), [t(full.analytics?.enabled ? 'statsOnShort' : 'statsOffShort'), lookSummary(full.appearance)].filter(Boolean).join(' · ')),
       setRow('advanced', 'shield', t('advanced'), t('advancedSub'), full.requireSignedUsers ? null : warnBadge(t('signingOffShort'))),
     ]));
@@ -2697,7 +2699,7 @@ async function settingsHome() {
       setRow('activity', 'clock', t('activityLog'), t('activityLogSub')),
       setRow('server', 'globe', t('addressAndWebPush'), ps?.publicUrl?.value || t('notSetShort')),
       setRow('telegram', 'send', t('telegramBot'), ps?.telegram?.bot ? '@' + ps.telegram.bot : t('botNotSet')),
-      setRow('email', 'mail', t('emailServer'), ps?.email?.configured ? ps.email.from : t('notSetShort')),
+      setRow('mail', 'mail', t('emailDefault'), ps?.email?.configured ? ps.email.from : t('notSetShort')),
       setRow('backups', 'archive', t('backups'), !bk || !bk.status.at ? t('backupNeverShort') : t('backupLast', { t: relTime(bk.status.at) }),
         bk && bk.status.at && !bk.status.ok ? warnBadge(t('backupFailedShort')) : bk && bk.settings.enabled ? okBadge(t('backupAutoShort')) : null),
       setRow('about', 'info', t('about'), version),
@@ -2908,7 +2910,7 @@ function settingsPush(app) {
     h('div', { style: 'margin-top:10px;display:flex;justify-content:flex-end' }, h('button', { type: 'submit', class: 'btn sm' }, icon('plus', 14), t('addWebhook'))));
 
     // Email.
-    const em = settings.email || { configured: false };
+    const em = info.email || { configured: false };
     const emailMode = (app.delivery || {}).email || 'fallback';
     const modeErr = h('div', { class: 'err-text', hidden: true });
     const modeSel = h('select', { class: 'select', onchange: async (e) => {
@@ -2924,7 +2926,9 @@ function settingsPush(app) {
     const emailSnippet = `curl -X PUT ${location.origin}/v1/users/USER_ID/email \\\n  -H "Authorization: Bearer sk_…" \\\n  -d '{"email": "user@example.com", "locale": "${lang()}"}'`;
     const noAddress = em.configured && !(settings.publicUrl && settings.publicUrl.value);
     const emailBody = h('div', null,
-      em.configured ? null : h('div', { class: 'hint', style: 'margin-bottom:10px' }, t('emailNoServer'), ' ', h('a', { href: '#/settings/email', text: t('emailServer') })),
+      h('div', { class: 'hint', style: 'margin-bottom:10px' },
+        !em.configured ? t('emailNoServer') : em.source === 'app' ? t('emailSentFrom', { from: em.from }) : t('emailUsesServer', { from: em.from }),
+        ' ', h('a', { href: '#/settings/email', text: t('emailServer') })),
       noAddress ? h('div', { class: 'err-text', style: 'margin-bottom:10px' }, t('emailNeedsAddress'), ' ', h('a', { href: '#/settings/server', text: t('addressAndWebPush') })) : null,
       h('div', { class: 'field' }, h('label', { class: 'label', text: t('emailWho') }), modeSel, h('div', { class: 'hint', text: t('emailWhoHint') })),
       modeErr,
@@ -3179,78 +3183,145 @@ function settingsTelegram() {
   return h('div', { class: 'set-page' }, pushSettingsCards().telegram);
 }
 
+/**
+ * The form of a mail server (an SMTP account), for an app or for the
+ * server. save(settings) and remove() return a promise; errors of save
+ * are shown in the form.
+ */
+function mailServerForm({ em, ro, title, badge, notes, save, remove }) {
+  const input = (attrs) => h('input', { class: 'input mono', dir: 'ltr', autocapitalize: 'off', spellcheck: 'false', disabled: ro, ...attrs });
+  const host = input({ value: em.host || '', placeholder: 'smtp.example.com', required: true });
+  const port = input({ type: 'number', min: 1, max: 65535, inputmode: 'numeric', value: em.port || '', placeholder: '587', style: 'max-width:120px' });
+  const security = h('select', { class: 'select', disabled: ro }, [['', t('smtpAuto')], ['tls', 'TLS'], ['starttls', 'STARTTLS'], ['none', t('smtpNone')]]
+    .map(([v, l]) => h('option', { value: v, text: l, selected: v === (em.security || '') })));
+  const user = input({ value: em.username || '', autocomplete: 'off' });
+  const pass = input({ type: 'password', autocomplete: 'new-password', placeholder: em.hasPassword ? t('smtpPasswordKept') : '' });
+  const from = input({ type: 'email', value: em.from || '', placeholder: 'notify@example.com', required: true });
+  const fromName = h('input', { class: 'input', dir: 'auto', maxlength: 80, value: em.fromName || '', placeholder: t('smtpFromNamePlaceholder'), disabled: ro });
+  const errEl = h('div', { class: 'err-text', hidden: true, style: 'overflow-wrap:anywhere' });
+  const onsubmit = async (e) => {
+    e.preventDefault();
+    errEl.hidden = true;
+    const btn = e.currentTarget.querySelector('[type=submit]');
+    btn.disabled = true;
+    const email = { host: host.value.trim(), port: Number(port.value) || 0, security: security.value, username: user.value.trim(), from: from.value.trim(), fromName: fromName.value.trim() };
+    if (pass.value || !user.value.trim()) email.password = pass.value;
+    try { await save(email); } catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; btn.disabled = false; }
+  };
+  return h('form', { class: 'card', onsubmit },
+    h('div', { class: 'card-head' }, icon('mail', 18), h('h2', { text: title }), badge || null),
+    h('div', { class: 'card-body' },
+      notes,
+      h('div', { class: 'row stack-sm' },
+        h('div', { class: 'field', style: 'flex:3' }, h('label', { class: 'label', text: t('smtpHost') }), host),
+        h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpPort') }), port)),
+      h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpSecurity') }), security),
+      h('div', { class: 'row stack-sm' },
+        h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpUser') }), user),
+        h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpPassword') }), pass)),
+      h('div', { class: 'row stack-sm' },
+        h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpFrom') }), from),
+        h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpFromName') }), fromName)),
+      errEl,
+      ro ? null : h('div', { style: 'margin-top:14px;display:flex;gap:8px;justify-content:flex-end' },
+        em.configured && remove ? h('button', { type: 'button', class: 'btn danger', onclick: remove }, t('remove')) : null,
+        h('button', { type: 'submit', class: 'btn primary' }, t('save')))));
+}
+
+/** A card that sends a test email with a POST to path. */
+function mailTestCard(path) {
+  const to = h('input', { class: 'input mono', dir: 'ltr', type: 'email', placeholder: 'you@example.com', autocomplete: 'email', autocapitalize: 'off', required: true });
+  const out = h('div', { style: 'margin-top:8px' });
+  const onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = e.currentTarget.querySelector('[type=submit]');
+    btn.disabled = true;
+    clear(out);
+    try {
+      const r = await api('POST', path, { to: to.value.trim() });
+      const ok = r.result === 'delivered';
+      out.appendChild(h('div', { class: ok ? 'hint' : 'err-text', style: 'display:flex;gap:6px;align-items:center' },
+        icon(ok ? 'check' : 'error', 15), ok ? t('emailTestSent', { to: to.value.trim() }) : t('testFailed', { e: r.error || r.result })));
+    } catch (err) { showError(err); }
+    btn.disabled = false;
+  };
+  return h('form', { class: 'card', onsubmit },
+    h('div', { class: 'card-head' }, icon('send', 18), h('h2', { text: t('emailTest') })),
+    h('div', { class: 'card-body' },
+      h('div', { class: 'row stack-sm' }, to, h('button', { type: 'submit', class: 'btn sm' }, icon('send', 14), t('sendTest'))),
+      out));
+}
+
+const needsAddressNote = () => h('div', { class: 'err-text', style: 'margin-bottom:12px' }, t('emailNeedsAddress'), ' ',
+  h('a', { href: '#/settings/server', text: t('addressAndWebPush') }));
+
+/** The mail server of one app: its own account and sender, or else the server's. */
+function settingsAppEmail(app) {
+  subTop(t('emailServer'), true);
+  const box = h('div', { class: 'set-page' }, loading());
+  const path = `/v1/apps/${encodeURIComponent(app.id)}/push/smtp`;
+  const load = async () => {
+    try {
+      const [info, st] = await Promise.all([api('GET', `/v1/apps/${encodeURIComponent(app.id)}/push`), api('GET', '/v1/push/settings')]);
+      draw(info, st);
+    } catch (err) { clear(box).appendChild(errorBox(err, load)); }
+  };
+  const draw = (info, st) => {
+    const own = info.smtp || { configured: false };
+    const eff = info.email || { configured: false };
+    const noAddress = eff.configured && !(st.publicUrl && st.publicUrl.value);
+    const viaServer = eff.source === 'server';
+    clear(box);
+    append(box, [
+      mailServerForm({
+        em: own, title: t('emailOfApp', { app: app.name }), badge: own.configured ? okBadge(t('connectedShort')) : null,
+        notes: [
+          h('div', { class: 'hint', style: 'margin-bottom:12px', text: t('emailAppHint') }),
+          own.configured ? null : h('div', { class: 'hint', style: 'margin-bottom:12px;display:flex;gap:6px;align-items:flex-start' }, icon('info', 15),
+            h('span', null, viaServer ? t('emailUsesServer', { from: eff.from }) : t('emailAppNone'), ' ', h('a', { href: '#/settings/mail', text: t('emailDefault') }))),
+          noAddress ? needsAddressNote() : null,
+        ],
+        save: async (email) => {
+          await api('PUT', path, email);
+          state.apps = null;
+          snack(t('emailSaved'));
+          await load();
+        },
+        remove: async () => {
+          if (!(await confirmDialog({ title: t('emailRemove'), text: t('emailAppRemoveConfirm'), confirm: t('remove'), danger: true }))) return;
+          try { await api('DELETE', path); state.apps = null; snack(t('updated')); } catch (err) { showError(err); }
+          load();
+        },
+      }),
+      eff.configured ? mailTestCard(path + '/test') : null,
+    ]);
+  };
+  load();
+  return box;
+}
+
+/** The server's mail server: what apps without one of their own send through. */
 async function settingsEmail() {
-  subTop(t('emailServer'));
+  subTop(t('emailDefault'));
   const box = h('div', { class: 'set-page' }, loading());
   const draw = (st) => {
     const em = st.email;
-    const ro = em.managed;
-    const input = (attrs) => h('input', { class: 'input mono', dir: 'ltr', autocapitalize: 'off', spellcheck: 'false', disabled: ro, ...attrs });
-    const host = input({ value: em.host || '', placeholder: 'smtp.example.com', required: true });
-    const port = input({ type: 'number', min: 1, max: 65535, inputmode: 'numeric', value: em.port || '', placeholder: '587', style: 'max-width:120px' });
-    const security = h('select', { class: 'select', disabled: ro }, [['', t('smtpAuto')], ['tls', 'TLS'], ['starttls', 'STARTTLS'], ['none', t('smtpNone')]]
-      .map(([v, l]) => h('option', { value: v, text: l, selected: v === (em.security || '') })));
-    const user = input({ value: em.username || '', autocomplete: 'off' });
-    const pass = input({ type: 'password', autocomplete: 'new-password', placeholder: em.hasPassword ? t('smtpPasswordKept') : '' });
-    const from = input({ type: 'email', value: em.from || '', placeholder: 'notify@example.com', required: true });
-    const fromName = h('input', { class: 'input', dir: 'auto', maxlength: 80, value: em.fromName || '', placeholder: t('smtpFromNamePlaceholder'), disabled: ro });
-    const errEl = h('div', { class: 'err-text', hidden: true });
-    const save = async (e) => {
-      e.preventDefault();
-      errEl.hidden = true;
-      const btn = e.currentTarget.querySelector('[type=submit]');
-      btn.disabled = true;
-      const email = { host: host.value.trim(), port: Number(port.value) || 0, security: security.value, username: user.value.trim(), from: from.value.trim(), fromName: fromName.value.trim() };
-      if (pass.value || !user.value.trim()) email.password = pass.value;
-      try { draw(await api('PATCH', '/v1/push/settings', { email })); snack(t('emailSaved')); }
-      catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; btn.disabled = false; }
-    };
-    const remove = async () => {
-      if (!(await confirmDialog({ title: t('emailRemove'), text: t('emailRemoveConfirm'), confirm: t('remove'), danger: true }))) return;
-      try { draw(await api('PATCH', '/v1/push/settings', { email: { host: '' } })); snack(t('updated')); } catch (err) { showError(err); }
-    };
-    const to = h('input', { class: 'input mono', dir: 'ltr', type: 'email', placeholder: 'you@example.com', autocomplete: 'email', autocapitalize: 'off', required: true });
-    const testOut = h('div', { style: 'margin-top:8px' });
-    const sendTest = async (e) => {
-      e.preventDefault();
-      const btn = e.currentTarget.querySelector('[type=submit]');
-      btn.disabled = true;
-      clear(testOut);
-      try {
-        const r = await api('POST', '/v1/push/settings/email/test', { to: to.value.trim() });
-        const ok = r.result === 'delivered';
-        testOut.appendChild(h('div', { class: ok ? 'hint' : 'err-text', style: 'display:flex;gap:6px;align-items:center' },
-          icon(ok ? 'check' : 'error', 15), ok ? t('emailTestSent', { to: to.value.trim() }) : t('testFailed', { e: r.error || r.result })));
-      } catch (err) { showError(err); }
-      btn.disabled = false;
-    };
     clear(box);
     append(box, [
-      h('form', { class: 'card', onsubmit: save },
-        h('div', { class: 'card-head' }, icon('mail', 18), h('h2', { text: t('emailServer') }), em.configured ? okBadge(t('connectedShort')) : null),
-        h('div', { class: 'card-body' },
-          h('div', { class: 'hint', style: 'margin-bottom:12px', text: ro ? t('managedBy', { v: 'NC_SMTP_HOST' }) : t('emailServerHint') }),
-          em.configured && !(st.publicUrl && st.publicUrl.value) ? h('div', { class: 'err-text', style: 'margin-bottom:12px' }, t('emailNeedsAddress'), ' ',
-            h('a', { href: '#/settings/server', text: t('addressAndWebPush') })) : null,
-          h('div', { class: 'row stack-sm' },
-            h('div', { class: 'field', style: 'flex:3' }, h('label', { class: 'label', text: t('smtpHost') }), host),
-            h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpPort') }), port)),
-          h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpSecurity') }), security),
-          h('div', { class: 'row stack-sm' },
-            h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpUser') }), user),
-            h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpPassword') }), pass)),
-          h('div', { class: 'row stack-sm' },
-            h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpFrom') }), from),
-            h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpFromName') }), fromName)),
-          errEl,
-          ro ? null : h('div', { style: 'margin-top:14px;display:flex;gap:8px;justify-content:flex-end' },
-            em.configured ? h('button', { type: 'button', class: 'btn danger', onclick: remove }, t('remove')) : null,
-            h('button', { type: 'submit', class: 'btn primary' }, t('save'))))),
-      em.configured ? h('form', { class: 'card', onsubmit: sendTest },
-        h('div', { class: 'card-head' }, icon('send', 18), h('h2', { text: t('emailTest') })),
-        h('div', { class: 'card-body' },
-          h('div', { class: 'row stack-sm' }, to, h('button', { type: 'submit', class: 'btn sm' }, icon('send', 14), t('sendTest'))),
-          testOut)) : null,
+      mailServerForm({
+        em, ro: em.managed, title: t('emailDefault'), badge: em.configured ? okBadge(t('connectedShort')) : null,
+        notes: [
+          h('div', { class: 'hint', style: 'margin-bottom:12px', text: t('emailDefaultHint') }),
+          em.managed ? h('div', { class: 'hint', style: 'margin-bottom:12px', text: t('managedBy', { v: 'NC_SMTP_HOST' }) }) : null,
+          em.configured && !(st.publicUrl && st.publicUrl.value) ? needsAddressNote() : null,
+        ],
+        save: async (email) => { draw(await api('PATCH', '/v1/push/settings', { email })); snack(t('emailSaved')); },
+        remove: async () => {
+          if (!(await confirmDialog({ title: t('emailRemove'), text: t('emailRemoveConfirm'), confirm: t('remove'), danger: true }))) return;
+          try { draw(await api('PATCH', '/v1/push/settings', { email: { host: '' } })); snack(t('updated')); } catch (err) { showError(err); }
+        },
+      }),
+      em.configured ? mailTestCard('/v1/push/settings/email/test') : null,
     ]);
   };
   const load = async () => {
@@ -3666,9 +3737,9 @@ async function settingsAbout() {
 
 async function viewSettings(parts = []) {
   const page = parts[0] || '';
-  const appPages = { connect: settingsConnect, push: settingsPush, display: settingsDisplay, advanced: settingsAdvanced };
+  const appPages = { connect: settingsConnect, push: settingsPush, email: settingsAppEmail, display: settingsDisplay, advanced: settingsAdvanced };
   const ownPages = { general: settingsGeneral, security: settingsSecurity, password: settingsSecurity, about: settingsAbout };
-  const serverPages = { server: settingsServer, telegram: settingsTelegram, email: settingsEmail, team: settingsTeam, activity: settingsActivity, backups: settingsBackups };
+  const serverPages = { server: settingsServer, telegram: settingsTelegram, mail: settingsEmail, team: settingsTeam, activity: settingsActivity, backups: settingsBackups };
   if (ownPages[page]) return ownPages[page]();
   // The rest is for the owner and admins.
   if ((appPages[page] || serverPages[page]) && !isAdmin()) { go('settings'); return null; }

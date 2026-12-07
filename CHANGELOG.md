@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Email
+- **A mail server per app.** Each app has its own SMTP account, sender address and sender name, under the app's settings → Email (SMTP), so the emails of every app come from its own domain. The page also sends a test the way the app's emails go out.
+- The mail server that was set for the whole server is now the **default**: apps without one of their own keep sending through it, so nothing changes after upgrading. It moved to Settings → Default mail server.
+- API: `PUT` and `DELETE /v1/apps/{id}/push/smtp`, `POST /v1/apps/{id}/push/smtp/test`, `smtp` on an app (never the password), and `email` in `GET /v1/apps/{id}/push` with whose mail server the app uses. Setting and removing one are in the activity log.
+
 ## 1.8.0 — 2026-12-07
 
 A team with roles and two-step sign-in, an activity log, funnels and retention, automatic backups, clients for Node.js, Python and React, and the panel in Kurdish. Upgrading migrates the database by itself; nothing changes for existing API calls.

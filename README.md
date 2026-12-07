@@ -24,7 +24,7 @@ You write a notification once in the admin panel, or send it from your backend, 
 - **One user, every device.** Browsers, app installs and Telegram chats are registered with the user's ID. `POST /v1/users/42/notifications` reaches user 42's inbox and all of their devices at once, with no channel per user to manage.
 - **Delivery reports.** For each notification: how many devices and chats it was pushed to, per channel, how many got it, how many failed and why, and how many opened it.
 - **Webhooks.** Post notifications to Discord, Slack, or your own service as signed JSON.
-- **Email.** Connect a mail server (SMTP) and pushed notifications also go out as email, to the users no device or chat reaches, or to everyone. Your backend gives the addresses; every email has an unsubscribe link, and opens are counted like for push.
+- **Email.** Give each app its mail server (SMTP) and sender, or one default for all, and pushed notifications also go out as email, to the users no device or chat reaches, or to everyone. Your backend gives the addresses; every email has an unsubscribe link, and opens are counted like for push.
 - **Site statistics.** Turn them on for an app and the same script counts page views, visitors, visits, bounce rate, top and entry pages, sources and UTM campaigns, devices, browsers, systems, countries and your own events with values, without cookies. Signed-in users are counted by ID; everyone else by a hash that changes daily. It lives in its own database and stays fast with millions of page views.
 - **Funnels, retention and export.** See how many visitors go from the home page to pricing to signup to purchase and where they drop out, how many new users come back week after week, and download any of it as CSV for a spreadsheet.
 - **Conversions.** Events of users who clicked a notification are credited to it, so a notification's page shows what it brought in: "120 purchases, 3,480 in revenue, 39% of clicks". Send events from the page (`nc.event`), the Flutter app (`trackEvent`) or your server (`POST /v1/track`, `Track` in Go, `track` in PHP).
@@ -253,7 +253,7 @@ Every setting is a flag (`notifycenter serve -h`) or an environment variable:
 | `NC_MAX_STREAMS` | `5000` | Maximum open live streams (20 per IP) |
 | `NC_TLS_CERT`, `NC_TLS_KEY` | — | Serve HTTPS directly |
 | `NC_TELEGRAM_BOT_TOKEN` | — | Telegram bot for push. Can also be set in the panel |
-| `NC_SMTP_HOST`, `NC_SMTP_PORT`, `NC_SMTP_SECURITY` | —, `587`, — | Mail server for notifications by email. Security is `tls`, `starttls` or `none`; empty uses TLS on port 465 and STARTTLS elsewhere. Can also be set in the panel |
+| `NC_SMTP_HOST`, `NC_SMTP_PORT`, `NC_SMTP_SECURITY` | —, `587`, — | Default mail server for notifications by email, for apps without one of their own (set per app in the panel). Security is `tls`, `starttls` or `none`; empty uses TLS on port 465 and STARTTLS elsewhere. Can also be set in the panel |
 | `NC_SMTP_USERNAME`, `NC_SMTP_PASSWORD` (or `NC_SMTP_PASSWORD_FILE`) | — | Its sign-in |
 | `NC_SMTP_FROM`, `NC_SMTP_FROM_NAME` | — | The address emails are sent from (required with `NC_SMTP_HOST`), and the sender name; the app's name when empty |
 | `NC_WEBPUSH_CONTACT` | the project page | `mailto:` or `https://` contact that Web Push services see |

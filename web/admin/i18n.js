@@ -233,9 +233,8 @@ const en = {
   emailAddressesHint: 'Addresses come from your server, not from the site or app, so nobody can make it write to a stranger. Every email has an unsubscribe link, and an address that unsubscribed is not added again.',
   addOwnerEmail: 'Add your email address', ownerEmailAdded: 'Address added', ownerEmailHint: 'A first message is sent to check it.', add: 'Add',
   smtpAuto: 'Automatic', smtpNone: 'None (not encrypted)', smtpPasswordKept: 'unchanged', smtpFromNamePlaceholder: 'The name of the app',
-  emailSaved: 'Mail server connected', emailRemove: 'Remove the mail server', emailRemoveConfirm: 'No emails go out until you set one again. The addresses stay.',
+  emailSaved: 'Mail server connected', emailRemove: 'Remove the mail server', emailRemoveConfirm: 'Apps without a mail server of their own send no email until you set one again. The addresses stay.',
   emailTestSent: 'Sent to {to}. Check the inbox.', emailTest: 'Try it',
-  emailServerHint: 'The SMTP account that notifications are emailed through. Your mail provider gives you these values. The connection is tried before it is saved.',
   smtpHost: 'Server', smtpPort: 'Port', smtpSecurity: 'Encryption', smtpUser: 'User name', smtpPassword: 'Password', smtpFrom: 'From address', smtpFromName: 'Sender name',
   needsAddressShort: 'Needs the address', emailNeedsAddress: 'Users get no email yet: the server does not know its public address, which the unsubscribe link needs. Set it under',
   firstMessage: 'First notification', removeFollowUp: 'Remove', lifetime: 'How long it stays', endsAfterDays: 'ends after {n} days',
@@ -305,6 +304,14 @@ const en = {
   backupRestoreHint: 'To put a backup back, stop the server and run this on it with the backup file. The data that was there is kept beside it.',
   backupFolder: 'Backups are in', sizeGB: '{n} GB', sizeMB: '{n} MB', sizeKB: '{n} KB',
   'act-backup.settings': 'Changed the backup settings', 'act-backup.run': 'Made a backup', 'act-backup.delete': 'Deleted a backup', 'act-backup.download': 'Downloaded a backup',
+  emailDefault: 'Default mail server', emailOfApp: 'Mail server of {app}',
+  emailDefaultHint: 'Apps that have no mail server of their own send their emails through this one. Each app sets its own under its settings, in Email (SMTP).',
+  emailAppHint: 'The SMTP account this app sends its notifications through as email, from its own address and name. Your mail provider gives these details. The connection is tried before it is saved.',
+  emailUsesServer: 'This app has no mail server of its own, so its emails go through the server’s default, from {from}.',
+  emailUsesServerShort: 'Server default · {from}', emailAppNone: 'Without a mail server this app sends no email.',
+  emailSentFrom: 'Emails of this app go out from {from}.',
+  emailAppRemoveConfirm: 'This app’s emails will go through the server’s default mail server, or stop when there is none. Addresses stay.',
+  'act-push.smtp.set': 'Set an app’s mail server', 'act-push.smtp.delete': 'Removed an app’s mail server',
 };
 
 const fa = {
@@ -521,9 +528,8 @@ const fa = {
   emailAddressesHint: 'آدرس‌ها را سرور شما می‌دهد، نه سایت یا اپ؛ پس کسی نمی‌تواند کاری کند که به غریبه‌ها ایمیل برود. هر ایمیل پیوند لغو اشتراک دارد و آدرسی که لغو کرده دوباره اضافه نمی‌شود.',
   addOwnerEmail: 'افزودن ایمیل خودتان', ownerEmailAdded: 'آدرس اضافه شد', ownerEmailHint: 'یک پیام اول برای امتحان فرستاده می‌شود.', add: 'افزودن',
   smtpAuto: 'خودکار', smtpNone: 'بدون رمزنگاری', smtpPasswordKept: 'بدون تغییر', smtpFromNamePlaceholder: 'نام اپ',
-  emailSaved: 'سرور ایمیل وصل شد', emailRemove: 'حذف سرور ایمیل', emailRemoveConfirm: 'تا وقتی دوباره تنظیم نشود ایمیلی فرستاده نمی‌شود. آدرس‌ها می‌مانند.',
+  emailSaved: 'سرور ایمیل وصل شد', emailRemove: 'حذف سرور ایمیل', emailRemoveConfirm: 'اپ‌هایی که سرور ایمیل خودشان را ندارند، تا وقتی دوباره تنظیم نشود ایمیلی نمی‌فرستند. آدرس‌ها می‌مانند.',
   emailTestSent: 'به {to} فرستاده شد. صندوق ایمیل را ببینید.', emailTest: 'امتحان',
-  emailServerHint: 'حساب SMTP که اعلان‌ها با آن ایمیل می‌شوند. این مقدارها را سرویس ایمیل شما می‌دهد. پیش از ذخیره، اتصال امتحان می‌شود.',
   smtpHost: 'سرور', smtpPort: 'پورت', smtpSecurity: 'رمزنگاری', smtpUser: 'نام کاربری', smtpPassword: 'رمز عبور', smtpFrom: 'آدرس فرستنده', smtpFromName: 'نام فرستنده',
   needsAddressShort: 'آدرس سرور لازم است', emailNeedsAddress: 'هنوز برای کاربران ایمیلی نمی‌رود: سرور آدرس عمومی خودش را نمی‌داند و پیوند لغو اشتراک به آن نیاز دارد. آن را اینجا تنظیم کنید:',
   firstMessage: 'اعلان اول', removeFollowUp: 'حذف', lifetime: 'مدت ماندگاری', endsAfterDays: 'پایان بعد از {n} روز',
@@ -593,6 +599,14 @@ const fa = {
   backupRestoreHint: 'برای برگرداندن یک پشتیبان، سرور را متوقف کنید و این دستور را روی آن با فایل پشتیبان اجرا کنید. داده‌های فعلی کنارش نگه داشته می‌شود.',
   backupFolder: 'پوشه‌ی پشتیبان‌ها:', sizeGB: '{n} گیگابایت', sizeMB: '{n} مگابایت', sizeKB: '{n} کیلوبایت',
   'act-backup.settings': 'تنظیمات پشتیبان‌گیری را تغییر داد', 'act-backup.run': 'پشتیبان گرفت', 'act-backup.delete': 'پشتیبانی را حذف کرد', 'act-backup.download': 'پشتیبانی را دانلود کرد',
+  emailDefault: 'سرور ایمیل پیش‌فرض', emailOfApp: 'سرور ایمیل {app}',
+  emailDefaultHint: 'اپ‌هایی که سرور ایمیل خودشان را ندارند، ایمیل‌هایشان را با این می‌فرستند. هر اپ سرور خودش را در تنظیمات همان اپ، بخش ایمیل (SMTP)، می‌گیرد.',
+  emailAppHint: 'حساب SMTP که این اپ اعلان‌هایش را با آن ایمیل می‌کند، با نشانی و نام فرستنده‌ی خودش. این مشخصات را ارائه‌دهنده‌ی ایمیل‌تان می‌دهد. پیش از ذخیره، اتصال امتحان می‌شود.',
+  emailUsesServer: 'این اپ سرور ایمیل جدا ندارد و ایمیل‌هایش با سرور پیش‌فرض، از {from}، فرستاده می‌شود.',
+  emailUsesServerShort: 'پیش‌فرض سرور · {from}', emailAppNone: 'این اپ بدون سرور ایمیل، ایمیلی نمی‌فرستد.',
+  emailSentFrom: 'ایمیل‌های این اپ از {from} فرستاده می‌شود.',
+  emailAppRemoveConfirm: 'ایمیل‌های این اپ با سرور ایمیل پیش‌فرض فرستاده می‌شود، یا اگر پیش‌فرضی نباشد متوقف می‌شود. نشانی‌ها می‌مانند.',
+  'act-push.smtp.set': 'سرور ایمیل یک اپ را تنظیم کرد', 'act-push.smtp.delete': 'سرور ایمیل یک اپ را حذف کرد',
 };
 
 // Central Kurdish (Sorani).
@@ -795,9 +809,8 @@ const ckb = {
   addOwnerEmail: 'زیادکردنی ئیمەیڵی خۆت', ownerEmailAdded: 'ناونیشان زیاد کرا', ownerEmailHint: 'یەکەم نامە بۆ تاقیکردنەوەی دەنێردرێت.',
   add: 'زیادکردن', smtpAuto: 'خۆکار', smtpNone: 'هیچ (شفرنەکراو)', smtpPasswordKept: 'نەگۆڕاو', smtpFromNamePlaceholder: 'ناوی ئەپ',
   emailSaved: 'سێرڤەری ئیمەیڵ بەسترا', emailRemove: 'لابردنی سێرڤەری ئیمەیڵ',
-  emailRemoveConfirm: 'تا دووبارە دانەنرێتەوە هیچ ئیمەیڵێک نانێردرێت. ناونیشانەکان دەمێننەوە.',
+  emailRemoveConfirm: 'ئەو ئەپانەی سێرڤەری ئیمەیڵی خۆیان نییە، تا دووبارە دانەنرێتەوە هیچ ئیمەیڵێک نانێرن. ناونیشانەکان دەمێننەوە.',
   emailTestSent: 'نێردرا بۆ {to}. سەیری سندووقی ئیمەیڵەکە بکە.', emailTest: 'تاقی بکەوە',
-  emailServerHint: 'ئەو هەژمارە SMTPـیەی ئاگادارکردنەوەکانی پێ دەنێردرێن بە ئیمەیڵ. دابینکەری ئیمەیڵەکەت ئەم زانیارییانەت دەداتێ. پێش پاشەکەوتکردن پەیوەندییەکە تاقی دەکرێتەوە.',
   smtpHost: 'سێرڤەر', smtpPort: 'پۆرت', smtpSecurity: 'شفرکردن', smtpUser: 'ناوی بەکارهێنەر', smtpPassword: 'وشەی نهێنی',
   smtpFrom: 'ناونیشانی نێرەر', smtpFromName: 'ناوی نێرەر', needsAddressShort: 'ناونیشانی سێرڤەر پێویستە',
   emailNeedsAddress: 'هێشتا ئیمەیڵ بۆ بەکارهێنەران ناچێت: سێرڤەر ناونیشانی گشتیی خۆی نازانێت کە بەستەری هەڵوەشاندنەوەی بەشداری پێویستی پێیەتی. لێرە دایبنێ:',
@@ -879,6 +892,14 @@ const ckb = {
   backupFolder: 'فۆڵدەری پاڵپشتەکان:', sizeGB: '{n} گێگابایت', sizeMB: '{n} مێگابایت', sizeKB: '{n} کیلۆبایت',
   'act-backup.settings': 'ڕێکخستنەکانی پاڵپشتگرتنی گۆڕی', 'act-backup.run': 'پاڵپشتی گرت', 'act-backup.delete': 'پاڵپشتێکی سڕییەوە',
   'act-backup.download': 'پاڵپشتێکی داگرت',
+  emailDefault: 'سێرڤەری ئیمەیڵی بنەڕەت', emailOfApp: 'سێرڤەری ئیمەیڵی {app}',
+  emailDefaultHint: 'ئەو ئەپانەی سێرڤەری ئیمەیڵی خۆیان نییە، ئیمەیڵەکانیان بەمە دەنێرن. هەر ئەپێک هی خۆی لە ڕێکخستنەکانی خۆیدا، لە بەشی ئیمەیڵ (SMTP)، دادەنێت.',
+  emailAppHint: 'ئەو هەژمارە SMTPـیەی ئەم ئەپە ئاگادارکردنەوەکانی پێ دەکاتە ئیمەیڵ، بە ناونیشان و ناوی نێرەری خۆی. دابینکەری ئیمەیڵەکەت ئەم زانیارییانەت دەداتێ. پێش پاشەکەوتکردن پەیوەندییەکە تاقی دەکرێتەوە.',
+  emailUsesServer: 'ئەم ئەپە سێرڤەری ئیمەیڵی خۆی نییە، بۆیە ئیمەیڵەکانی بە سێرڤەری بنەڕەت، لە {from}ـەوە، دەنێردرێن.',
+  emailUsesServerShort: 'بنەڕەتی سێرڤەر · {from}', emailAppNone: 'ئەم ئەپە بەبێ سێرڤەری ئیمەیڵ هیچ ئیمەیڵێک نانێرێت.',
+  emailSentFrom: 'ئیمەیڵەکانی ئەم ئەپە لە {from}ـەوە دەنێردرێن.',
+  emailAppRemoveConfirm: 'ئیمەیڵەکانی ئەم ئەپە بە سێرڤەری ئیمەیڵی بنەڕەت دەنێردرێن، یان ئەگەر بنەڕەت نەبێت دەوەستن. ناونیشانەکان دەمێننەوە.',
+  'act-push.smtp.set': 'سێرڤەری ئیمەیڵی ئەپێکی دانا', 'act-push.smtp.delete': 'سێرڤەری ئیمەیڵی ئەپێکی لابرد',
 };
 
 const dicts = { en, fa, ckb };

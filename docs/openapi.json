@@ -4408,7 +4408,7 @@
   },
   "/v1/push/settings/email/test": {
    "post": {
-    "summary": "Send a test email through the mail server",
+    "summary": "Send a test email through the server's mail server",
     "tags": [
      "Push administration"
     ],
@@ -4501,6 +4501,12 @@
           "fcm": {
            "$ref": "#/components/schemas/AppFCM"
           },
+          "smtp": {
+           "$ref": "#/components/schemas/AppSMTP"
+          },
+          "email": {
+           "$ref": "#/components/schemas/AppEmailStatus"
+          },
           "counts": {
            "$ref": "#/components/schemas/PushCounts"
           },
@@ -4535,6 +4541,180 @@
       "session": []
      }
     ]
+   }
+  },
+  "/v1/apps/{id}/push/smtp": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "summary": "Give the app a mail server of its own",
+    "tags": [
+     "Push administration"
+    ],
+    "responses": {
+     "200": {
+      "description": "App",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/App"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EmailSettingsInput"
+       }
+      }
+     }
+    },
+    "description": "The app's emails go out through it, from its address. It is tried before it is saved. Leave the password out to keep the saved one."
+   },
+   "delete": {
+    "summary": "Remove the app's mail server",
+    "tags": [
+     "Push administration"
+    ],
+    "responses": {
+     "200": {
+      "description": "App",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/App"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Its emails go through the server's mail server again, when that has one."
+   }
+  },
+  "/v1/apps/{id}/push/smtp/test": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "summary": "Send a test email the way the app's emails go out",
+    "tags": [
+     "Push administration"
+    ],
+    "responses": {
+     "200": {
+      "description": "Result",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "result": {
+           "type": "string",
+           "description": "delivered, or what went wrong"
+          },
+          "error": {
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "to": {
+          "type": "string",
+          "format": "email"
+         }
+        },
+        "required": [
+         "to"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    }
    }
   },
   "/v1/apps/{id}/push/fcm": {
@@ -7675,6 +7855,9 @@
      "fcm": {
       "$ref": "#/components/schemas/AppFCM"
      },
+     "smtp": {
+      "$ref": "#/components/schemas/AppSMTP"
+     },
      "appearance": {
       "$ref": "#/components/schemas/AppAppearance"
      },
@@ -8281,6 +8464,67 @@
      },
      "hasPassword": {
       "type": "boolean"
+     },
+     "from": {
+      "type": "string"
+     },
+     "fromName": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false
+   },
+   "AppSMTP": {
+    "type": "object",
+    "properties": {
+     "configured": {
+      "type": "boolean"
+     },
+     "host": {
+      "type": "string"
+     },
+     "port": {
+      "type": "integer"
+     },
+     "security": {
+      "type": "string",
+      "enum": [
+       "",
+       "tls",
+       "starttls",
+       "none"
+      ]
+     },
+     "username": {
+      "type": "string"
+     },
+     "hasPassword": {
+      "type": "boolean"
+     },
+     "from": {
+      "type": "string"
+     },
+     "fromName": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false,
+    "description": "The app's own mail server. Without one its emails go through the server's."
+   },
+   "AppEmailStatus": {
+    "type": "object",
+    "properties": {
+     "configured": {
+      "type": "boolean"
+     },
+     "source": {
+      "type": "string",
+      "enum": [
+       "app",
+       "server",
+       ""
+      ],
+      "description": "Whose mail server the app's emails go through; empty with none"
      },
      "from": {
       "type": "string"

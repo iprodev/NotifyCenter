@@ -11,7 +11,7 @@ import (
 	"github.com/iprodev/notifycenter/internal/model"
 )
 
-const appCols = `id, name, public_key, secret_hint, allowed_origins, signing_secret, require_signature, fcm_credentials, created_at, updated_at, appearance, analytics, delivery`
+const appCols = `id, name, public_key, secret_hint, allowed_origins, signing_secret, require_signature, fcm_credentials, created_at, updated_at, appearance, analytics, delivery, smtp`
 
 func newPublicKey() string     { return ids.Token("pk_", 24) }
 func newSecretKey() string     { return ids.Token("sk_", 40) }
@@ -21,10 +21,10 @@ func hint(secret string) string { return secret[len(secret)-4:] }
 
 func scanApp(row interface{ Scan(...any) error }) (model.App, error) {
 	var a model.App
-	var origins, fcm, appearance, analytics, delivery string
+	var origins, fcm, appearance, analytics, delivery, smtp string
 	var requireSig int
 	var created, updated int64
-	if err := row.Scan(&a.ID, &a.Name, &a.PublicKey, &a.SecretHint, &origins, &a.SigningSecret, &requireSig, &fcm, &created, &updated, &appearance, &analytics, &delivery); err != nil {
+	if err := row.Scan(&a.ID, &a.Name, &a.PublicKey, &a.SecretHint, &origins, &a.SigningSecret, &requireSig, &fcm, &created, &updated, &appearance, &analytics, &delivery, &smtp); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return a, ErrNotFound
 		}
@@ -53,6 +53,18 @@ func scanApp(row interface{ Scan(...any) error }) (model.App, error) {
 		}
 		_ = json.Unmarshal([]byte(fcm), &info)
 		a.FCM = model.AppFCM{Configured: true, ProjectID: info.ProjectID, ClientEmail: info.ClientEmail}
+	}
+	if smtp != "" {
+		var c struct {
+			Host, Security, Username, Password, From, FromName string
+			Port                                               int
+		}
+		if json.Unmarshal([]byte(smtp), &c) == nil && c.Host != "" {
+			a.SMTP = model.AppSMTP{
+				Configured: true, Host: c.Host, Port: c.Port, Security: c.Security, Username: c.Username,
+				HasPassword: c.Password != "", From: c.From, FromName: c.FromName,
+			}
+		}
 	}
 	return a, nil
 }
@@ -286,6 +298,30 @@ func (s *Store) SetFCMCredentials(ctx context.Context, id, credentials string) (
 		return model.App{}, ErrNotFound
 	}
 	return s.GetApp(ctx, id)
+}
+
+// SetAppSMTP stores the mail server settings of an app as JSON, or removes
+// them when settings is empty.
+func (s *Store) SetAppSMTP(ctx context.Context, id, settings string) (model.App, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE apps SET smtp = ?, updated_at = ? WHERE id = ?`, settings, ms(s.Now()), id)
+	if err != nil {
+		return model.App{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return model.App{}, ErrNotFound
+	}
+	return s.GetApp(ctx, id)
+}
+
+// AppSMTP returns the stored mail server settings of an app, password
+// included, or "" when it has none.
+func (s *Store) AppSMTP(ctx context.Context, id string) (string, error) {
+	var c string
+	err := s.db.QueryRowContext(ctx, `SELECT smtp FROM apps WHERE id = ?`, id).Scan(&c)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return c, err
 }
 
 // FCMCredentials returns the stored service account JSON of an app, or "".
