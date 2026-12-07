@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Kurdish
+- The admin panel is in **Kurdish (Sorani)** too: every page, right to left, with the panel's own font. A browser set to Kurdish starts in it; otherwise choose it on the sign-in page or under Settings → Language and theme.
+- Numbers use Arabic-Indic digits, and dates the month names of the Kurdistan Region (کانوونی دووەم … کانوونی یەکەم) with the Gregorian calendar. Browsers have no formatting data for Sorani, so the panel does this itself; country names in the statistics stay in English for the same reason.
+- The dashboard's read and click percentages use the language's digits in Persian as well.
+
 ### SDKs
 - **Node.js** ([sdk/node](sdk/node)): a client for the management API in one file without dependencies, with TypeScript types. Runs on Node.js 18+, Deno, Bun and Cloudflare Workers.
 - **Python** ([sdk/python](sdk/python)): the same in one file on the standard library, for Python 3.9+.

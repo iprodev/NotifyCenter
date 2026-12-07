@@ -67,7 +67,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
-:lang(fa) body, body:lang(fa) { font-family: 'Vazirmatn', var(--font); }
+:lang(fa) body, body:lang(fa), :lang(ckb) body, body:lang(ckb) { font-family: 'Vazirmatn', var(--font); }
 h1, h2, h3, h4, p { margin: 0; }
 a { color: var(--accent); }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -544,6 +544,8 @@ a.warnbox .grow { flex: 1; }
 @media (max-width: 899px) {
   .savebar .grow { display: none; }
   .savebar .btn.primary { order: -1; flex: 1; }
+  /* Kurdish labels are longer: the preview button is its icon on a phone. */
+  :lang(ckb) .savebar .preview-btn { font-size: 0; gap: 0; padding-inline: 13px; }
 }
 .dialog .card { box-shadow: none; }
 .set-page > * + * { margin-top: 0 !important; }

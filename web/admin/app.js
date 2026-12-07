@@ -1,5 +1,5 @@
 // NotifyCenter admin panel. Plain ES modules, no build step.
-import { t, setLang, lang, LANGS, num, dateTime, relTime } from './i18n.js';
+import { t, setLang, lang, LANGS, num, dateTime, relTime, dayLabel, regionName, listSep } from './i18n.js';
 
 // ---------------------------------------------------------------------------
 // DOM helpers
@@ -438,10 +438,6 @@ function flag(code) {
   return /^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...[...code].map((c) => 0x1F1A5 + c.charCodeAt(0))) : '🌐';
 }
 
-function regionName(code) {
-  try { return new Intl.DisplayNames([lang() === 'fa' ? 'fa' : 'en'], { type: 'region' }).of(code); } catch { return code; }
-}
-
 function change(now, before) {
   if (!before) return null;
   const p = Math.round(((now - before) / before) * 100);
@@ -721,7 +717,7 @@ async function viewRetention() {
           h('h3', { text: t('retentionEmpty') }), h('p', { text: t('retentionIntro') })));
         return;
       }
-      const day = (d) => new Intl.DateTimeFormat(lang() === 'fa' ? 'fa-IR' : 'en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(d + 'T00:00:00Z'));
+      const day = (d) => dayLabel(d, true);
       const cell = (n, base, i) => {
         if (n == null) return h('td', { class: 'rt-none' });
         const p = base ? n / base : 0;
@@ -1335,7 +1331,7 @@ async function viewDashboard() {
   const stat = (label, value, ic, sub) => h('div', { class: 'card stat' },
     h('div', { class: 'k' }, icon(ic, 15), label), h('div', { class: 'v', text: num(value) }), sub ? h('div', { class: 's', text: sub }) : null);
   const p = overview.period;
-  const pct = (a, b) => b ? Math.round((a / b) * 100) + '%' : '—';
+  const pct = (a, b) => b ? num(Math.round((a / b) * 100)) + '%' : '—';
 
   return h('div', { class: 'stack' },
     h('div', { class: 'stats' },
@@ -1410,7 +1406,7 @@ function chart(days, { a = 'seen', b = 'clicked', tip } = {}) {
     title.textContent = tip ? tip(d) : `${d.day}: ${t('seen')} ${d.seen}, ${t('clicked')} ${d.clicked}`;
     g.appendChild(title);
     if (i % (days.length <= 7 ? 1 : Math.max(2, every)) === 0) {
-      const label = new Intl.DateTimeFormat(lang() === 'fa' ? 'fa-IR' : 'en-GB', { day: 'numeric', timeZone: 'UTC' }).format(new Date(d.day + 'T00:00:00Z'));
+      const label = dayLabel(d.day);
       add('text', { x: x + bw / 2, y: H - 6, 'text-anchor': 'middle', class: 'axis' }, label);
     }
   });
@@ -2950,7 +2946,7 @@ function settingsPush(app) {
         !em.configured ? offBadge(t('notConnectedShort')) : noAddress ? warnBadge(t('needsAddressShort'))
           : emailMode === 'off' ? offBadge(t('offShort')) : c.email ? okBadge(t('activeShort')) : offBadge(t('noneYet')),
         emailBody),
-      foldRow('hooks', open, 'link', t('webhooks'), hooks.length ? hooks.map((x) => x.label || KIND_NAME.webhook).join(lang() === 'fa' ? '، ' : ', ') : t('webhooksShort'),
+      foldRow('hooks', open, 'link', t('webhooks'), hooks.length ? hooks.map((x) => x.label || KIND_NAME.webhook).join(listSep()) : t('webhooksShort'),
         hooks.length ? okBadge(num(hooks.length)) : offBadge(t('noneYet')),
         h('div', null,
           h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('webhooksHint') }),
