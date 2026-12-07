@@ -33,6 +33,7 @@ const (
 	MaxSegmentUsers    = 200000 // users one notification to a segment can reach
 	MaxAutomationDelay = 30 * 24 * 60
 	MaxCooldownDays    = 365
+	MaxAutomationSteps = 5 // follow-ups after the first notification
 )
 
 // Condition is one rule of a segment. Only known users count: signed-in
@@ -203,11 +204,21 @@ type Automation struct {
 	CooldownDays int `json:"cooldownDays"`
 	// Notification is what is sent. Its target is the user.
 	Notification NotificationInput `json:"notification"`
-	Sent         int               `json:"sent"`
-	Pending      int               `json:"pending"`
-	LastSentAt   *time.Time        `json:"lastSentAt"`
-	CreatedAt    time.Time         `json:"createdAt"`
-	UpdatedAt    time.Time         `json:"updatedAt"`
+	// Steps are follow-ups: each is sent some time after the one before
+	// it, to the users who got that one, unless they did Unless meanwhile.
+	Steps      []AutomationStep `json:"steps"`
+	Sent       int              `json:"sent"`
+	Pending    int              `json:"pending"`
+	LastSentAt *time.Time       `json:"lastSentAt"`
+	CreatedAt  time.Time        `json:"createdAt"`
+	UpdatedAt  time.Time        `json:"updatedAt"`
+}
+
+// AutomationStep is a follow-up of an automation.
+type AutomationStep struct {
+	// DelayMinutes after the notification before it was sent.
+	DelayMinutes int               `json:"delayMinutes"`
+	Notification NotificationInput `json:"notification"`
 }
 
 // AutomationInput is the body of an automation create or update request.
@@ -220,9 +231,10 @@ type AutomationInput struct {
 	Unless       string            `json:"unless"`
 	CooldownDays *int              `json:"cooldownDays"`
 	Notification NotificationInput `json:"notification"`
+	Steps        []AutomationStep  `json:"steps"`
 }
 
-// Normalize validates the input and its notification.
+// Normalize validates the input and its notifications.
 func (in *AutomationInput) Normalize(now time.Time) error {
 	ve := &ValidationError{}
 	in.Name = strings.TrimSpace(in.Name)
@@ -278,11 +290,31 @@ func (in *AutomationInput) Normalize(now time.Time) error {
 	if *in.CooldownDays < 0 || *in.CooldownDays > MaxCooldownDays {
 		ve.add("cooldownDays", "must be 0 to %d", MaxCooldownDays)
 	}
-	n := &in.Notification
-	n.App = in.App
+	normalizeTemplate(&in.Notification, in.App, now, "notification", ve)
+	if len(in.Steps) > MaxAutomationSteps {
+		ve.add("steps", "at most %d follow-ups are allowed", MaxAutomationSteps)
+	}
+	if in.Steps == nil {
+		in.Steps = []AutomationStep{}
+	}
+	for i := range in.Steps {
+		st := &in.Steps[i]
+		field := "steps[" + itoa(i) + "]"
+		if st.DelayMinutes < 1 || st.DelayMinutes > MaxAutomationDelay {
+			ve.add(field+".delayMinutes", "must be 1 to %d", MaxAutomationDelay)
+		}
+		normalizeTemplate(&st.Notification, in.App, now, field+".notification", ve)
+	}
+	return ve.orNil()
+}
+
+// normalizeTemplate validates the notification an automation sends. Its
+// app, target and schedule are set when it is sent; ttl is kept, so each
+// send ends that long after it is made.
+func normalizeTemplate(n *NotificationInput, app string, now time.Time, field string, ve *ValidationError) {
+	n.App = app
 	n.Target = Target{}
 	n.StartsAt, n.EndsAt, n.Draft = nil, nil, false
-	// ttl is kept: each send ends that long after it is made.
 	ttl := n.TTL
 	defer func() { n.TTL, n.EndsAt = ttl, nil }()
 	if err := n.Normalize(now); err != nil {
@@ -292,11 +324,10 @@ func (in *AutomationInput) Normalize(now time.Time) error {
 				if f.Field == "app" {
 					continue
 				}
-				ve.add("notification."+f.Field, "%s", f.Message)
+				ve.add(field+"."+f.Field, "%s", f.Message)
 			}
 		}
 	}
-	return ve.orNil()
 }
 
 func asValidation(err error, out **ValidationError) bool {

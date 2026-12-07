@@ -223,6 +223,9 @@ const en = {
   'cond-prop': 'Have the property', propKey: 'Property', propOp: 'Comparison', propValue: 'Value',
   'op-is': 'is', 'op-isNot': 'is not', 'op-contains': 'contains', 'op-gt': 'is more than', 'op-lt': 'is less than', 'op-exists': 'is set', 'op-notExists': 'is not set',
   placeholderHint: 'Write {{name|there}} to use what you know about the user: their name, or "there" without one.',
+  // automation follow-ups
+  followUps: 'Follow-ups', followUpsHint: 'More notifications for the users who got the one before, each some time later. They stop when the user does the "unless" event, and look and last like the first one.',
+  followUpN: 'Follow-up {n}', addFollowUp: 'Add a follow-up', afterPrevious: 'after the one before', stepsN: '{n} steps',
 };
 
 const fa = {
@@ -429,6 +432,9 @@ const fa = {
   'cond-prop': 'ویژگی کاربر', propKey: 'ویژگی', propOp: 'مقایسه', propValue: 'مقدار',
   'op-is': 'برابر است با', 'op-isNot': 'برابر نیست با', 'op-contains': 'شامل است', 'op-gt': 'بیشتر است از', 'op-lt': 'کمتر است از', 'op-exists': 'تعیین شده', 'op-notExists': 'تعیین نشده',
   placeholderHint: 'با نوشتن {{name|دوست عزیز}} از ویژگی‌های کاربر استفاده کنید: نام او، یا اگر نامی نبود «دوست عزیز».',
+  // automation follow-ups
+  followUps: 'اعلان‌های بعدی', followUpsHint: 'اعلان‌های بیشتر برای کاربرانی که قبلی را گرفته‌اند، هر کدام با فاصله‌ای بعد از قبلی. اگر کاربر رویداد «مگر اینکه» را انجام دهد دنباله متوقف می‌شود. نوع نمایش و مدت ماندنشان مثل اعلان اول است.',
+  followUpN: 'اعلان بعدی {n}', addFollowUp: 'افزودن اعلان بعدی', afterPrevious: 'بعد از قبلی', stepsN: '{n} مرحله',
 };
 
 const dicts = { en, fa };

@@ -477,6 +477,11 @@ ALTER TABLE user_states ADD COLUMN variant INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE apps ADD COLUMN delivery TEXT NOT NULL DEFAULT '{}';
 CREATE INDEX idx_push_deliveries_user ON push_deliveries(app_id, user_id, delivered_at) WHERE status = 'delivered' AND user_id <> '';
 `,
+	// 8: automations with follow-ups. A waiting send knows which step it is.
+	`
+ALTER TABLE automations ADD COLUMN steps TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE automation_jobs ADD COLUMN step INTEGER NOT NULL DEFAULT 0;
+`,
 }
 
 // ErrOldSchema means the database was made by a development build whose

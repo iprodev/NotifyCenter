@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -160,42 +161,52 @@ func (s *Server) queueLapsed(ctx context.Context) {
 }
 
 // sendDueAutomations sends one batch of due jobs: one notification per
-// automation, to the users that still qualify.
+// automation and step, to the users that still qualify. Users who got it
+// move on to the automation's next step, if it has one.
 func (s *Server) sendDueAutomations(ctx context.Context) (int, error) {
 	jobs, err := s.store.DueAutomationJobs(ctx, 500)
 	if err != nil || len(jobs) == 0 {
 		return 0, err
 	}
-	byAuto := map[string][]store.AutomationJob{}
-	var order []string
+	type key struct {
+		id   string
+		step int
+	}
+	groups := map[key][]store.AutomationJob{}
+	var order []key
 	for _, j := range jobs {
-		if _, ok := byAuto[j.Automation]; !ok {
-			order = append(order, j.Automation)
+		k := key{j.Automation, j.Step}
+		if _, ok := groups[k]; !ok {
+			order = append(order, k)
 		}
-		byAuto[j.Automation] = append(byAuto[j.Automation], j)
+		groups[k] = append(groups[k], j)
 	}
 	now := s.store.Now()
-	for _, id := range order {
-		group := byAuto[id]
+	for _, k := range order {
+		group := groups[k]
 		handled := make([]string, len(group))
 		for i, j := range group {
 			handled[i] = j.User
 		}
-		a, err := s.store.GetAutomation(ctx, id)
+		a, err := s.store.GetAutomation(ctx, k.id)
 		if errors.Is(err, store.ErrNotFound) {
 			continue
 		} else if err != nil {
 			return 0, err
 		}
-		if !a.Enabled {
-			if err := s.store.FinishAutomationJobs(ctx, id, handled, nil); err != nil {
+		// Turned off, or the step was removed since: nothing is sent.
+		if !a.Enabled || k.step > len(a.Steps) {
+			if err := s.store.FinishAutomationJobs(ctx, k.id, handled, nil, 0, time.Time{}); err != nil {
 				return 0, err
 			}
 			continue
 		}
-		last, err := s.store.LastAutomationSends(ctx, id, handled)
-		if err != nil {
-			return 0, err
+		last := map[string]time.Time{}
+		if k.step == 0 {
+			// The cooldown is between starts of the automation.
+			if last, err = s.store.LastAutomationSends(ctx, k.id, handled); err != nil {
+				return 0, err
+			}
 		}
 		var send []string
 		for _, j := range group {
@@ -214,8 +225,9 @@ func (s *Server) sendDueAutomations(ctx context.Context) (int, error) {
 			send = append(send, j.User)
 		}
 		// The app's daily cap: users who already got that many automatic
-		// notifications in the last 24 hours are skipped.
-		if len(send) > 0 {
+		// notifications in the last 24 hours are skipped. Follow-ups of
+		// an automation that already counts for the user go through.
+		if len(send) > 0 && k.step == 0 {
 			app, err := s.store.GetApp(ctx, a.App)
 			if err != nil && !errors.Is(err, store.ErrNotFound) {
 				return 0, err
@@ -230,10 +242,13 @@ func (s *Server) sendDueAutomations(ctx context.Context) (int, error) {
 		}
 		if len(send) > 0 {
 			in := a.Notification
+			if k.step > 0 {
+				in = a.Steps[k.step-1].Notification
+			}
 			in.App, in.Target, in.Automation = a.App, model.Target{Users: send}, a.ID
 			in.StartsAt, in.EndsAt, in.Draft = nil, nil, false
 			if err := in.Normalize(now); err != nil {
-				s.log.Warn("automation notification is not valid", "automation", id, "error", err)
+				s.log.Warn("automation notification is not valid", "automation", k.id, "step", k.step, "error", err)
 				send = nil
 			} else {
 				n, _, err := s.store.CreateNotification(ctx, in, "")
@@ -241,10 +256,14 @@ func (s *Server) sendDueAutomations(ctx context.Context) (int, error) {
 					return 0, err
 				}
 				s.changed(n)
-				s.log.Info("automation sent", "automation", id, "users", len(send), "notification", n.ID)
+				s.log.Info("automation sent", "automation", k.id, "step", k.step, "users", len(send), "notification", n.ID)
 			}
 		}
-		if err := s.store.FinishAutomationJobs(ctx, id, handled, send); err != nil {
+		next, due := 0, time.Time{}
+		if k.step < len(a.Steps) {
+			next, due = k.step+1, now.Add(time.Duration(a.Steps[k.step].DelayMinutes)*time.Minute)
+		}
+		if err := s.store.FinishAutomationJobs(ctx, k.id, handled, send, next, due); err != nil {
 			return 0, err
 		}
 	}
@@ -326,7 +345,14 @@ func (s *Server) handleUpdateAutomation(w http.ResponseWriter, r *http.Request) 
 	}
 	enabled, cooldown := a.Enabled, a.CooldownDays
 	in := model.AutomationInput{App: a.App, Name: a.Name, Enabled: &enabled, Trigger: a.Trigger, DelayMinutes: a.DelayMinutes,
-		Unless: a.Unless, CooldownDays: &cooldown, Notification: a.Notification}
+		Unless: a.Unless, CooldownDays: &cooldown, Notification: a.Notification, Steps: a.Steps}
+	// Follow-ups are replaced as a whole when sent.
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(body, &present); err == nil {
+		if _, ok := present["steps"]; ok {
+			in.Steps = nil
+		}
+	}
 	if err := decodeStrict(body, &in); err != nil {
 		badJSON(w, err)
 		return
