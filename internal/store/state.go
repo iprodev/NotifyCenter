@@ -85,33 +85,36 @@ ON CONFLICT(notification_id, user_id) DO UPDATE SET
 	return applied, tx.Commit()
 }
 
-// CreateSession starts an admin session and returns its token.
-func (s *Store) CreateSession(ctx context.Context, ttl time.Duration, userAgent string) (string, time.Time, error) {
+// CreateSession starts a panel session and returns its token. member is
+// the ID of the member who signed in; empty for the owner.
+func (s *Store) CreateSession(ctx context.Context, ttl time.Duration, userAgent, member string) (string, time.Time, error) {
 	token := ids.Token("", 48)
 	now := s.Now()
 	expires := now.Add(ttl)
 	if len(userAgent) > 300 {
 		userAgent = userAgent[:300]
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions(token_hash, created_at, expires_at, user_agent) VALUES(?, ?, ?, ?)`,
-		ids.Hash(token), ms(now), ms(expires), userAgent)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions(token_hash, created_at, expires_at, user_agent, member_id) VALUES(?, ?, ?, ?, ?)`,
+		ids.Hash(token), ms(now), ms(expires), userAgent, member)
 	return token, expires, err
 }
 
-// SessionValid reports whether token belongs to a live session.
-func (s *Store) SessionValid(ctx context.Context, token string) (bool, error) {
+// SessionMember reports whether token belongs to a live session, and whose
+// it is: the member's ID, or empty for the owner.
+func (s *Store) SessionMember(ctx context.Context, token string) (bool, string, error) {
 	if token == "" {
-		return false, nil
+		return false, "", nil
 	}
 	var expires int64
-	err := s.db.QueryRowContext(ctx, `SELECT expires_at FROM sessions WHERE token_hash = ?`, ids.Hash(token)).Scan(&expires)
+	var member string
+	err := s.db.QueryRowContext(ctx, `SELECT expires_at, member_id FROM sessions WHERE token_hash = ?`, ids.Hash(token)).Scan(&expires, &member)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return false, "", nil
 	}
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
-	return expires > ms(s.Now()), nil
+	return expires > ms(s.Now()), member, nil
 }
 
 // DeleteSession ends one session.
@@ -120,9 +123,16 @@ func (s *Store) DeleteSession(ctx context.Context, token string) error {
 	return err
 }
 
-// DeleteSessions ends every session, for example after a password change.
+// DeleteSessions ends every session of the owner, for example after a
+// password change.
 func (s *Store) DeleteSessions(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions`)
+	return s.DeleteMemberSessions(ctx, "")
+}
+
+// DeleteMemberSessions ends every session of one member; the owner's when
+// member is empty.
+func (s *Store) DeleteMemberSessions(ctx context.Context, member string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE member_id = ?`, member)
 	return err
 }
 

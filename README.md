@@ -32,6 +32,7 @@ You write a notification once in the admin panel, or send it from your backend, 
 - **Segments and automations.** Save groups of users by what they did ("saw the pricing page this week but did not buy", "has not come back for 14 days") and send a notification to them. Or let an automation send it by itself: an hour after someone views the pricing page unless they buy, right after a signup, or when a user has been away for two weeks.
 - **Links.** A notification can carry a `url` that opens when it is clicked, in the widget, in the browser push and as a Telegram button.
 - **Several apps at once.** Publish the same notification to a list of apps or to all of them.
+- **A team, safely.** Add people with a role: admins do everything, editors send and manage notifications, viewers only look. Anyone can turn on two-step sign-in with an authenticator app, and an activity log shows who changed what.
 - **Per-user state and stats.** Seen, read, clicked and dismissed are tracked for each user, and the panel shows totals and a 14-day chart. The dashboard and delivery reports read counters kept as things happen, so they stay instant with millions of rows.
 - **Safe content.** Bodies are plain text or a small, escaped Markdown subset, rendered on the server. Links are filtered and dangerous URL schemes are rejected.
 - **Mobile-first admin panel** in English and Persian, with light and dark themes. Pick an app once at the top; four tabs (Dashboard, Notifications, Analytics, Settings) show that app, and a new notification needs only a title, text and audience, with the rest folded away. It installs to your home screen, can receive the pushes itself, and has no CDN dependencies.
@@ -88,7 +89,7 @@ Download the archive for your system from [Releases](https://github.com/iprodev/
 ./notifycenter            # serves on :8080, data in ./data
 ```
 
-On first start without `NC_ADMIN_PASSWORD`, a random admin password is printed once in the log. You can change it in **Settings** or with `notifycenter passwd`.
+On first start without `NC_ADMIN_PASSWORD`, a random admin password is printed once in the log. You can change it in **Settings** or with `notifycenter passwd`. If you turn on two-step sign-in and lose both your phone and the recovery codes, `notifycenter 2fa-off` on the server turns it off again.
 
 ### No domain? No problem
 
@@ -231,6 +232,7 @@ Every setting is a flag (`notifycenter serve -h`) or an environment variable:
 | `NC_PERSONAL_DAYS` | `180` | Delete notifications for specific users this long after they start, so inboxes do not grow forever. One whose end is still ahead is kept; `0` keeps them all |
 | `NC_DELIVERY_DAYS` | `30` | Keep the per-device delivery log this long; the totals stay in the stats; `0` keeps it |
 | `NC_ANALYTICS_DAYS` | `90` | Keep raw page views and events this long; daily totals stay for two years; `0` keeps them |
+| `NC_AUDIT_DAYS` | `365` | Keep the panel's activity log this long; `0` keeps it |
 | `NC_POLL_INTERVAL` | `60s` | How often clients without a live stream poll |
 | `NC_SESSION_TTL` | `168h` | Admin session lifetime |
 | `NC_MAX_STREAMS` | `5000` | Maximum open live streams (20 per IP) |
@@ -251,6 +253,7 @@ Back up by copying `notifycenter.db` and `analytics.db` (stop the service first,
 - Secret keys, API keys and session tokens are stored only as SHA-256 hashes. The admin password uses PBKDF2-SHA256 with 600,000 iterations.
 - Sign-in locks an IP out for 15 minutes after 5 failures, and every API has per-IP rate limits. IPv6 clients are counted per /64. Proxy headers are only believed from the proxies in `NC_TRUST_PROXY`, and `X-Forwarded-For` is read from the right, so a client cannot pick its own address.
 - The admin session cookie is `HttpOnly` and `SameSite=Strict`. Changes made with it also need an `X-Requested-With` header, which blocks cross-site requests. The panel is served with a strict Content Security Policy and cannot be framed.
+- Panel members have roles (admin, editor, viewer), and any account can add **two-step sign-in** (TOTP, with one-time recovery codes; a code works once). What panel users and the admin token change is written to an **activity log** with who, what and from which address.
 - An app's **allowed websites** setting limits which origins can use its public key in browsers.
 - The live stream only says *that* something changed, never *what*. Content is fetched with the app key.
 - With signed users (the default for new apps), a public key alone cannot read another user's inbox or subscribe them to push.

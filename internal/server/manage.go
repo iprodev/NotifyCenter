@@ -19,16 +19,30 @@ import (
 
 // principal is who is calling the management API.
 type principal struct {
-	admin   bool     // admin token or admin session
+	admin   bool     // may do everything: the admin token, the owner, a member with the admin role
 	app     string   // set when calling with an app's secret key or a scoped key
 	scopes  []string // nil for the app's own secret key, which may do everything
 	keyID   string   // set for scoped keys
 	session bool     // signed in through the admin panel
+	role    string   // owner, admin, editor or viewer, for sessions
+	member  string   // the member's ID; empty for the owner and for keys
+	name    string   // who this is, for the activity log
 }
 
 // allows reports whether p may use scope.
 func (p principal) allows(scope string) bool {
 	return p.admin || p.scopes == nil || slices.Contains(p.scopes, scope)
+}
+
+// actor is how p is recorded in the activity log.
+func (p principal) actor() string {
+	switch {
+	case p.member != "":
+		return p.member
+	case p.session:
+		return model.RoleOwner
+	}
+	return "token"
 }
 
 type principalKey struct{}
@@ -47,7 +61,7 @@ func (s *Server) authenticate(r *http.Request) (principal, bool, error) {
 		}
 		token = strings.TrimSpace(token)
 		if s.cfg.AdminToken != "" && ids.Equal(token, s.cfg.AdminToken) {
-			return principal{admin: true}, true, nil
+			return principal{admin: true, name: "admin token"}, true, nil
 		}
 		if strings.HasPrefix(token, "sk_") {
 			app, err := s.store.AppBySecret(r.Context(), token)
@@ -76,11 +90,21 @@ func (s *Server) authenticate(r *http.Request) (principal, bool, error) {
 	if err != nil {
 		return principal{}, false, nil
 	}
-	valid, err := s.store.SessionValid(r.Context(), c.Value)
+	valid, member, err := s.store.SessionMember(r.Context(), c.Value)
 	if err != nil || !valid {
 		return principal{}, false, err
 	}
-	return principal{admin: true, session: true}, true, nil
+	if member == "" {
+		return principal{admin: true, session: true, role: model.RoleOwner, name: ownerUsername}, true, nil
+	}
+	m, err := s.store.GetMember(r.Context(), member)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && m.Disabled) {
+		return principal{}, false, nil
+	}
+	if err != nil {
+		return principal{}, false, err
+	}
+	return principal{admin: m.Role == model.RoleAdmin, session: true, role: m.Role, member: m.ID, name: m.Username}, true, nil
 }
 
 // touchKey records key use at most once a minute per key.
@@ -103,7 +127,17 @@ func (s *Server) touchKey(id string) {
 	}()
 }
 
-func (s *Server) guardManage(adminOnly bool, scope string, next http.HandlerFunc) http.Handler {
+// Who may use a route.
+type access int
+
+const (
+	accessKeys  access = iota // app keys with the scope, the admin token, and panel users: viewers only to look
+	accessLook                // like accessKeys, but changes nothing, so viewers may use it whatever its method
+	accessPanel               // the admin token and anyone signed in to the panel, not app keys
+	accessAdmin               // the admin token, the owner and members with the admin role
+)
+
+func (s *Server) guardManage(level access, scope string, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ok, wait := s.manageLimit.allow(limitKey(s.px.clientIP(r))); !ok {
 			retryAfter(w, wait)
@@ -122,30 +156,62 @@ func (s *Server) guardManage(adminOnly bool, scope string, next http.HandlerFunc
 		}
 		// A custom header cannot be sent cross-site without a CORS
 		// preflight, which this API never grants, so it stops CSRF.
-		if p.session && r.Method != http.MethodGet && r.Method != http.MethodHead &&
-			r.Header.Get("X-Requested-With") != "NotifyCenter" {
+		reads := r.Method == http.MethodGet || r.Method == http.MethodHead
+		if p.session && !reads && r.Header.Get("X-Requested-With") != "NotifyCenter" {
 			writeError(w, http.StatusForbidden, "csrf", "Missing the X-Requested-With: NotifyCenter header.")
 			return
 		}
-		if adminOnly && !p.admin {
-			writeError(w, http.StatusForbidden, "forbidden", "App keys can only manage notifications. Use the admin panel or admin token.")
+		panel := p.session || p.admin
+		switch {
+		case level == accessAdmin && !p.admin, level == accessPanel && !panel:
+			msg := "App keys can only manage notifications. Use the admin panel or admin token."
+			if p.session {
+				msg = "Only an admin can do this."
+			}
+			writeError(w, http.StatusForbidden, "forbidden", msg)
+			return
+		case p.role == model.RoleViewer && !reads && level != accessLook:
+			writeError(w, http.StatusForbidden, "read_only", "Your account can look but not change things. Ask an admin for the editor role.")
 			return
 		}
 		if scope != "" && !p.allows(scope) {
 			writeError(w, http.StatusForbidden, "forbidden", "This key does not have the "+scope+" scope.")
 			return
 		}
-		next(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+		ctx := context.WithValue(r.Context(), principalKey{}, p)
+		if reads || !panel || level == accessLook {
+			next(w, r.WithContext(ctx))
+			return
+		}
+		// What panel users and the admin token change goes into the activity log.
+		note := &auditNote{}
+		r = r.WithContext(context.WithValue(ctx, auditKey{}, note))
+		next(w, r)
+		if sw, ok := w.(*statusWriter); ok && sw.status < 400 {
+			s.audit(r, p, note)
+		}
 	})
 }
 
 // manage allows the admin, the app's secret key and scoped keys with scope.
 func (s *Server) manage(scope string, next http.HandlerFunc) http.Handler {
-	return s.guardManage(false, scope, next)
+	return s.guardManage(accessKeys, scope, next)
 }
 
-// admin allows only the admin token and admin sessions.
-func (s *Server) admin(next http.HandlerFunc) http.Handler { return s.guardManage(true, "", next) }
+// look is manage for requests that change nothing though they are not GETs.
+func (s *Server) look(scope string, next http.HandlerFunc) http.Handler {
+	return s.guardManage(accessLook, scope, next)
+}
+
+// panel allows the admin token and anyone signed in to the panel.
+func (s *Server) panel(next http.HandlerFunc) http.Handler {
+	return s.guardManage(accessPanel, "", next)
+}
+
+// admin allows the admin token, the owner and members with the admin role.
+func (s *Server) admin(next http.HandlerFunc) http.Handler {
+	return s.guardManage(accessAdmin, "", next)
+}
 
 // loadOwned loads a notification the caller may access.
 func (s *Server) loadOwned(w http.ResponseWriter, r *http.Request) (model.Notification, bool) {
@@ -159,6 +225,7 @@ func (s *Server) loadOwned(w http.ResponseWriter, r *http.Request) (model.Notifi
 		s.internal(w, err)
 		return n, false
 	}
+	s.note(r, n.App, n.Title)
 	return n, true
 }
 
@@ -251,6 +318,10 @@ func (s *Server) createNotification(w http.ResponseWriter, r *http.Request, in m
 		return
 	}
 	s.changed(n)
+	s.note(r, n.App, n.Title)
+	if nt := noteOf(r); nt != nil {
+		nt.target = n.ID
+	}
 	w.Header().Set("Location", "/v1/notifications/"+n.ID)
 	writeJSON(w, http.StatusCreated, n)
 }
@@ -455,6 +526,7 @@ func (s *Server) handleBroadcast(w http.ResponseWriter, r *http.Request) {
 		}
 		created = append(created, n)
 	}
+	s.noteTarget(r, strings.Join(targets, ", "), check.Title)
 	writeJSON(w, http.StatusCreated, map[string]any{"notifications": created})
 }
 

@@ -14,7 +14,7 @@ A running server also serves this reference at `/docs`, an OpenAPI 3.1 descripti
 - [Apps](#apps): settings, API keys
 - [Push administration](#push-administration)
 - [Overview](#overview)
-- [Admin session](#admin-session)
+- [Admin session](#admin-session): sign-in, two-step sign-in, panel users with roles, activity log
 
 ## Authentication
 
@@ -24,7 +24,7 @@ A running server also serves this reference at `/docs`, an OpenAPI 3.1 descripti
 | Your backend | `Authorization: Bearer sk_…`, the app's secret key | Notifications of that app |
 | Your services | `Authorization: Bearer sk_…`, a scoped API key | `publish` (create, preview) and/or `manage` (list, get, update, archive, delete) for that app |
 | Scripts | `Authorization: Bearer <NC_ADMIN_TOKEN>` | Everything |
-| Admin panel | `nc_session` cookie + `X-Requested-With: NotifyCenter` on changes | Everything |
+| Admin panel | `nc_session` cookie + `X-Requested-With: NotifyCenter` on changes | By the role of who signed in: see [Admin session and panel users](#admin-session) |
 
 The client API sends CORS headers. If an app has **allowed origins**, browsers on other origins get `403 origin_not_allowed`. Requests without an `Origin` header, which is how native apps call it, are not affected.
 
@@ -624,10 +624,41 @@ JSON requests carry `X-NotifyCenter-Event`, `X-NotifyCenter-Delivery`, `X-Notify
 
 | Method | Path | |
 |---|---|---|
-| `POST` | `/v1/auth/login` | `{ "password" }` with `X-Requested-With: NotifyCenter`. Sets the `nc_session` cookie. 5 failures lock the IP out for 15 minutes |
+| `POST` | `/v1/auth/login` | `{ "username", "password", "code" }` with `X-Requested-With: NotifyCenter`. Sets the `nc_session` cookie. `username` is a member's; leave it out (or send `admin`) for the owner. `code` is asked for with `401 two_factor_required` when the account has the two-step sign-in on; a wrong one is `401 wrong_code`. 5 failures lock the IP out for 15 minutes |
 | `POST` | `/v1/auth/logout` | |
-| `GET` | `/v1/auth/session` | `{ "authenticated", "version", "passwordManaged" }` |
-| `POST` | `/v1/auth/password` | `{ "current", "new" }`. Signs out every other session |
+| `GET` | `/v1/auth/session` | `{ "authenticated", "version", "passwordManaged", "user": { "id", "username", "name", "role", "twoFactor" } }` |
+| `POST` | `/v1/auth/password` | `{ "current", "new" }` changes your own password and signs out your other sessions |
+| `POST` | `/v1/auth/2fa/setup` | Starts the two-step sign-in for your account: `{ "secret", "uri", "qr" }` (the key, the `otpauth://` link and its QR code as SVG). Nothing changes until a code is confirmed |
+| `POST` | `/v1/auth/2fa/enable` | `{ "code" }` from the authenticator app turns it on. `{ "twoFactor": true, "recoveryCodes": [8 codes] }`, shown once; each signs in once in place of a code |
+| `POST` | `/v1/auth/2fa/disable` | `{ "password" }` turns it off |
+
+### Panel users
+
+The **owner** is the account every server has: it signs in with the admin password. The owner and admins can add **members**, who sign in with a user name and a password of their own:
+
+| Role | Can |
+|---|---|
+| `admin` | Everything the owner can: apps, keys, push and server settings, members, the activity log |
+| `editor` | Send and manage notifications (also to several apps), segments and automations; see statistics and delivery reports |
+| `viewer` | Look at all of that, change nothing (`403 read_only` on changes; previews work) |
+
+Editors and viewers get `403 forbidden` on settings, and never see an app's signing secret.
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/v1/members` | `{ "items": [{ "id", "username", "name", "role", "twoFactor", "disabled", "createdAt", "updatedAt", "lastLoginAt" }], "owner": { … } }` |
+| `POST` | `/v1/members` | `{ "username", "name", "role", "password" }`. User names are 2 to 32 lowercase letters, digits, dots, dashes or underscores; passwords at least 8 characters |
+| `PATCH` | `/v1/members/{id}` | `{ "name", "role", "password", "disabled" }`, any of them. A new password, or turning the account off, signs the member out. Nobody changes their own role or turns themselves off |
+| `DELETE` | `/v1/members/{id}` | Removes the member and signs them out |
+| `POST` | `/v1/members/{id}/2fa/reset` | Turns the member's two-step sign-in off, for one who lost their phone and recovery codes |
+
+These need the admin token, the owner or an admin. An owner who lost both the phone and the recovery codes runs `notifycenter 2fa-off` on the server (`notifycenter 2fa-off <user name>` does the same for a member).
+
+### Activity log
+
+`GET /v1/audit?actor=&app=&limit=50&cursor=` (admin token, owner or admin) lists what was changed, newest first: `{ "items": [{ "id", "at", "actor", "name", "action", "app", "target", "detail", "ip" }], "nextCursor", "keptDays" }`. `actor` is `owner`, `token` (the admin token) or a member's ID; `action` is a name like `notification.create`, `app.update`, `member.create` or `auth.login`; `detail` is a few words such as the notification's title.
+
+Sign-ins and every change made by a panel user or with the admin token are logged. What app keys do (your backend publishing notifications) is not, and neither are reads, previews and tests. Entries are kept for `NC_AUDIT_DAYS` (365).
 
 ## Documentation
 

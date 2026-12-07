@@ -2,6 +2,7 @@
 //
 //	notifycenter [serve] [flags]   run the server (default)
 //	notifycenter passwd [password] set a new admin password
+//	notifycenter 2fa-off [user]    turn off the two-step sign-in of the owner or a member
 //	notifycenter healthcheck       exit 0 when the local server is healthy
 //	notifycenter version           print the version
 package main
@@ -43,6 +44,8 @@ func main() {
 		err = serve(args)
 	case "passwd", "password":
 		err = passwd(args)
+	case "2fa-off":
+		err = twoFactorOff(args)
 	case "healthcheck":
 		err = healthcheck(args)
 	case "version", "--version":
@@ -69,6 +72,8 @@ func usage() {
 Usage:
   notifycenter [serve] [flags]     run the server (default)
   notifycenter passwd [password]   set the admin password (random when omitted)
+  notifycenter 2fa-off [user]      turn off the two-step sign-in of the owner, or of a member,
+                                   for someone who lost their phone and recovery codes
   notifycenter healthcheck         check the local server, for container health checks
   notifycenter version             print the version
 
@@ -202,6 +207,33 @@ func passwd(args []string) error {
 		fmt.Println("Admin password updated.")
 	}
 	fmt.Println("All admin sessions were signed out. If NC_ADMIN_PASSWORD is set, it replaces this password at the next start.")
+	return nil
+}
+
+// twoFactorOff turns the two-step sign-in off, for the owner or for the
+// member whose user name is given.
+func twoFactorOff(args []string) error {
+	fs := flag.NewFlagSet("2fa-off", flag.ContinueOnError)
+	dataDir := fs.String("data", envOr("NC_DATA_DIR", "./data"), "directory for the database (NC_DATA_DIR)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg := config.Config{DataDir: *dataDir}
+	st, err := store.Open(cfg.DBPath())
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	user := fs.Arg(0)
+	if err := server.ResetTwoFactor(context.Background(), st, user); errors.Is(err, store.ErrNotFound) {
+		return fmt.Errorf("no member has the user name %q", user)
+	} else if err != nil {
+		return err
+	}
+	if user == "" {
+		user = "the owner"
+	}
+	fmt.Println("The two-step sign-in is off for " + user + ". They sign in with the password alone and can set it up again in the panel.")
 	return nil
 }
 

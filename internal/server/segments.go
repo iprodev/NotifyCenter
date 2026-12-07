@@ -63,6 +63,7 @@ func (s *Server) loadSegment(w http.ResponseWriter, r *http.Request) (model.Segm
 		s.internal(w, err)
 		return g, false
 	}
+	s.note(r, g.App, g.Name)
 	return g, true
 }
 
@@ -128,6 +129,7 @@ func (s *Server) handleCreateSegment(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
+	s.note(r, g.App, g.Name)
 	writeJSON(w, http.StatusCreated, g)
 }
 
