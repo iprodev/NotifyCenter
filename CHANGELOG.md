@@ -1,12 +1,29 @@
 # Changelog
 
-## Unreleased
+## 1.7.0 — 2026-12-07
 
-### Fixed
-- **Push could not be turned on in Chrome and Firefox**: these browsers send an `expirationTime` with a push subscription, and the server refused it with `unknown field "expirationTime"`. It is accepted now, in the panel ("Get pushes here") and for the users of your sites. Safari was not affected.
+A/B tests, quiet hours and a daily cap, personalization, automations with follow-ups, and email as a new channel. Upgrading migrates the database by itself; nothing changes for existing API calls.
 
-### Panel
-- **Segments and automations moved to the Dashboard**, next to the recent notifications, each with its first few entries and a button for a new one. They are tools for sending, not reports, so they no longer sit under Statistics. Old links still work.
+### A/B tests
+- A notification can have up to three **variants** (B, C, D) next to its own content (A): another title, text, link or image. Users are split evenly and each always gets the same version, in the inbox and in pushes.
+- The notification's page shows how each version did: users who saw it, click rate and conversions, and which one leads once every version was seen by 30 users. **Use for everyone** ends the test with one version.
+- In the editor, variants are under **More settings → A/B test**, and the preview switches between A, B, C and D.
+- API: `variants` on a notification, `GET /v1/notifications/{id}/variants`, `POST /v1/notifications/{id}/variants/{variant}/pick`, and `?variant=` on the preview.
+
+### Quiet hours and a daily cap
+- **Quiet hours** per app, in its time zone: pushes that fall due at night wait and go out in the morning.
+- **A daily cap** per user: at most N pushed notifications, and at most N automatic notifications, in 24 hours.
+- A notification marked **urgent** ignores both. The inbox is never affected.
+- Panel: Settings → Push → Limits, and an Urgent switch next to "Send push" in the editor. API: `delivery` on the app and `urgent` on a notification.
+
+### Personalization
+- **User properties**: tell the server a user's name, plan or anything else, from your backend (`PUT /v1/users/{user}/properties`) or from the site or app (`nc.identify({...})`, `client.identify({...})` in Flutter).
+- **Placeholders**: `{{name|there}}` in a notification's title, text, link or buttons is filled per user, in the inbox and in pushes.
+- **Segments by property**: a new condition, such as "plan is pro" or "age is more than 30". The user lookup under Settings → Push shows a user's properties.
+
+### Automations with follow-ups
+- An automation can send a **series**: up to five follow-ups, each some time after the notification before it, to the users who got that one. The "unless" event stops the rest, so a welcome series ends when the user buys.
+- Panel: the automation editor is now as complete as the notification editor. The first notification and every follow-up have their own languages, buttons and image, display type and settings, push and urgency, lifetime and a live preview. API: `steps` on an automation.
 
 ### Email
 - A new channel: notifications sent as push can also go out as **email**, through your own mail server (SMTP). HTML with the title, text, image and buttons, and a plain-text copy; right-to-left for Persian, Kurdish and Arabic.
@@ -15,26 +32,11 @@
 - Links count opens, and the delivery report has an Email row. Your own addresses can get every push of an app.
 - Panel: Settings → Email (SMTP) with a test button, and an Email row under Settings → Push. Server: `NC_SMTP_HOST` and friends. API: `email` in the push settings, `delivery.email` on the app, `/v1/users/{user}/email`, `POST /v1/apps/{id}/push/email`.
 
-### Automations with follow-ups
-- An automation can send a **series**: up to five follow-ups, each some time after the notification before it, to the users who got that one. The "unless" event stops the rest, so a welcome series ends when the user buys.
-- Panel: the automation editor is now as complete as the notification editor. The first notification and every follow-up have their own languages, buttons and image, display type and settings, push and urgency, lifetime and a live preview. API: `steps` on an automation.
+### Panel
+- **Segments and automations moved to the Dashboard**, next to the recent notifications, each with its first few entries and a button for a new one. They are tools for sending, not reports, so they no longer sit under Statistics. Old links still work.
 
-### Personalization
-- **User properties**: tell the server a user's name, plan or anything else, from your backend (`PUT /v1/users/{user}/properties`) or from the site or app (`nc.identify({...})`, `client.identify({...})` in Flutter).
-- **Placeholders**: `{{name|there}}` in a notification's title, text, link or buttons is filled per user, in the inbox and in pushes.
-- **Segments by property**: a new condition, such as "plan is pro" or "age is more than 30". The user lookup under Settings → Push shows a user's properties.
-
-### Quiet hours and a daily cap
-- **Quiet hours** per app, in its time zone: pushes that fall due at night wait and go out in the morning.
-- **A daily cap** per user: at most N pushed notifications, and at most N automatic notifications, in 24 hours.
-- A notification marked **urgent** ignores both. The inbox is never affected.
-- Panel: Settings → Push → Limits, and an Urgent switch next to "Send push" in the editor. API: `delivery` on the app and `urgent` on a notification.
-
-### A/B tests
-- A notification can have up to three **variants** (B, C, D) next to its own content (A): another title, text, link or image. Users are split evenly and each always gets the same version, in the inbox and in pushes.
-- The notification's page shows how each version did: users who saw it, click rate and conversions, and which one leads once every version was seen by 30 users. **Use for everyone** ends the test with one version.
-- In the editor, variants are under **More settings → A/B test**, and the preview switches between A, B, C and D.
-- API: `variants` on a notification, `GET /v1/notifications/{id}/variants`, `POST /v1/notifications/{id}/variants/{variant}/pick`, and `?variant=` on the preview.
+### Fixed
+- **Push could not be turned on in Chrome and Firefox**: these browsers send an `expirationTime` with a push subscription, and the server refused it with `unknown field "expirationTime"`. It is accepted now, in the panel ("Get pushes here") and for the users of your sites. Safari was not affected.
 
 ## 1.6.0 — 2026-12-06
 

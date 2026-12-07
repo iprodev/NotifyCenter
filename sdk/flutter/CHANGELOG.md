@@ -1,4 +1,4 @@
-## Unreleased
+## 1.7.0
 
 - `identify({...})` tells the server about the user (name, plan and so on), for `{{placeholders}}` in notifications and for segments.
 
