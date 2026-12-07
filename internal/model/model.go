@@ -144,8 +144,10 @@ type Notification struct {
 	Dismissible  bool                   `json:"dismissible"`
 	Inbox        bool                   `json:"inbox"`
 	Appearance   Appearance             `json:"appearance"`
-	Push         bool                   `json:"push"`
-	PushedAt     *time.Time             `json:"pushedAt"`
+	// Variants are the other contents of an A/B test; empty without one.
+	Variants []Variant  `json:"variants"`
+	Push     bool       `json:"push"`
+	PushedAt *time.Time `json:"pushedAt"`
 	// Automation is the automation that sent it, if any.
 	Automation string     `json:"automation,omitempty"`
 	Target     Target     `json:"target"`
@@ -211,6 +213,7 @@ func (n *Notification) ToInput() NotificationInput {
 		Data:         n.Data,
 		Priority:     n.Priority,
 		Appearance:   n.Appearance,
+		Variants:     n.Variants,
 		Dismissible:  &dismissible,
 		Inbox:        &inbox,
 		Push:         n.Push,

@@ -114,6 +114,19 @@ CREATE TABLE conversions (
   PRIMARY KEY (notification, name)
 ) WITHOUT ROWID;
 CREATE INDEX conversions_app ON conversions(app_id);
+`, `
+-- The same, per content of an A/B test (variant 0 is the notification's own).
+CREATE TABLE variant_conversions (
+  app_id       TEXT NOT NULL,
+  notification TEXT NOT NULL,
+  variant      INTEGER NOT NULL,
+  name         TEXT NOT NULL,
+  count        INTEGER NOT NULL DEFAULT 0,
+  amount       REAL NOT NULL DEFAULT 0,
+  last_at      INTEGER NOT NULL,
+  PRIMARY KEY (notification, variant, name)
+) WITHOUT ROWID;
+CREATE INDEX variant_conversions_app ON variant_conversions(app_id);
 `}
 
 // Open opens or creates the analytics database at path.

@@ -72,6 +72,26 @@ func (s *Store) Conversions(ctx context.Context, notification string) ([]Convers
 	return out, rows.Err()
 }
 
+// VariantConversions returns the events credited to each content of an A/B
+// test, by variant (0 is the notification's own content).
+func (s *Store) VariantConversions(ctx context.Context, notification string) (map[int][]Conversion, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT variant, name, count, amount FROM variant_conversions WHERE notification = ? ORDER BY count DESC, name`, notification)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int][]Conversion{}
+	for rows.Next() {
+		var v int
+		var c Conversion
+		if err := rows.Scan(&v, &c.Name, &c.Count, &c.Amount); err != nil {
+			return nil, err
+		}
+		out[v] = append(out[v], c)
+	}
+	return out, rows.Err()
+}
+
 // UserCounts counts known (signed-in) users.
 type UserCounts struct {
 	Active int `json:"active"` // seen in the period
@@ -213,6 +233,9 @@ func (s *Store) Purge(ctx context.Context, cutoff time.Time) (PurgeResult, error
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE last_seen < ?`, ms(s.Now().AddDate(-2, 0, 0))); err != nil {
 		return out, err
 	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM variant_conversions WHERE last_at < ?`, ms(s.Now().AddDate(-2, 0, 0))); err != nil {
+		return out, err
+	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM conversions WHERE last_at < ?`, ms(s.Now().AddDate(-2, 0, 0))); err != nil {
 		return out, err
 	}
@@ -227,7 +250,7 @@ func (s *Store) DeleteApp(ctx context.Context, app string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, t := range []string{"hits", "daily", "daily_dim", "users", "conversions"} {
+	for _, t := range []string{"hits", "daily", "daily_dim", "users", "conversions", "variant_conversions"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+t+` WHERE app_id = ?`, app); err != nil {
 			return err
 		}

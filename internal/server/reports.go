@@ -56,6 +56,9 @@ func (s *Server) handlePushOpen(w http.ResponseWriter, r *http.Request) {
 		openPage(w, http.StatusNotFound, "This notification no longer exists.", "")
 		return
 	}
+	if !d.Owner {
+		n = n.WithVariant(n.VariantOf(d.User))
+	}
 	target := n.URL
 	if a, err := strconv.Atoi(r.URL.Query().Get("a")); err == nil && a >= 0 && a < len(n.Actions) {
 		target = n.Actions[a].URL

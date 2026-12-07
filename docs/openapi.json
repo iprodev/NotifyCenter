@@ -1852,6 +1852,134 @@
     "description": "Scope: manage."
    }
   },
+  "/v1/notifications/{id}/variants": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "Results of a notification's A/B test",
+    "tags": [
+     "Notifications"
+    ],
+    "responses": {
+     "200": {
+      "description": "One entry per content",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "notification": {
+           "type": "string"
+          },
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/VariantResult"
+           }
+          },
+          "leader": {
+           "type": [
+            "integer",
+            "null"
+           ],
+           "description": "The variant that converts best (or is clicked most), once every one was seen by minSeen users"
+          },
+          "minSeen": {
+           "type": "integer"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Scope: manage."
+   }
+  },
+  "/v1/notifications/{id}/variants/{variant}/pick": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "variant",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "summary": "End the A/B test with one content for everyone",
+    "tags": [
+     "Notifications"
+    ],
+    "responses": {
+     "200": {
+      "description": "Updated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Notification"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Scope: manage. variant 0 keeps the notification's own content."
+   }
+  },
   "/v1/segments": {
    "get": {
     "summary": "List the segments of an app",
@@ -2645,6 +2773,15 @@
       "description": "Locale to render",
       "schema": {
        "type": "string"
+      }
+     },
+     {
+      "name": "variant",
+      "in": "query",
+      "required": false,
+      "description": "Which content of an A/B test: 1 is the first variant",
+      "schema": {
+       "type": "integer"
       }
      }
     ],
@@ -4316,6 +4453,91 @@
     },
     "additionalProperties": false
    },
+   "Variant": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "body": {
+      "type": "string",
+      "maxLength": 5000
+     },
+     "url": {
+      "type": "string"
+     },
+     "imageUrl": {
+      "type": "string",
+      "format": "uri"
+     },
+     "translations": {
+      "type": "object",
+      "additionalProperties": {
+       "$ref": "#/components/schemas/Translation"
+      },
+      "description": "Title and body per language"
+     }
+    },
+    "additionalProperties": false,
+    "description": "Another content of an A/B test. Empty fields keep the notification's own"
+   },
+   "VariantResult": {
+    "type": "object",
+    "properties": {
+     "variant": {
+      "type": "integer",
+      "description": "0 is the notification's own content"
+     },
+     "name": {
+      "type": "string",
+      "description": "A, B, C or D"
+     },
+     "title": {
+      "type": "string"
+     },
+     "body": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "stats": {
+      "$ref": "#/components/schemas/Stats"
+     },
+     "clickRate": {
+      "type": "number"
+     },
+     "conversions": {
+      "type": "integer"
+     },
+     "amount": {
+      "type": "number"
+     },
+     "conversionRate": {
+      "type": "number"
+     },
+     "events": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "count": {
+         "type": "integer"
+        },
+        "amount": {
+         "type": "number"
+        }
+       },
+       "additionalProperties": false
+      }
+     }
+    },
+    "additionalProperties": false
+   },
    "Target": {
     "type": "object",
     "properties": {
@@ -5055,6 +5277,14 @@
      "appearance": {
       "$ref": "#/components/schemas/Appearance"
      },
+     "variants": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Variant"
+      },
+      "maxItems": 3,
+      "description": "Makes it an A/B test: each user gets the notification's own content or one of these"
+     },
      "push": {
       "type": "boolean",
       "description": "Also send as a push notification when it starts"
@@ -5142,6 +5372,12 @@
      },
      "appearance": {
       "$ref": "#/components/schemas/Appearance"
+     },
+     "variants": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Variant"
+      }
      },
      "push": {
       "type": "boolean"

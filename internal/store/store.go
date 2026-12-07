@@ -466,6 +466,12 @@ CREATE TABLE automation_sends (
 ALTER TABLE notifications ADD COLUMN segment TEXT NOT NULL DEFAULT '';
 ALTER TABLE notifications ADD COLUMN automation TEXT NOT NULL DEFAULT '';
 `,
+	// 6: A/B tests. extra holds the options of a notification that need no
+	// column of their own; variant is the content a user got.
+	`
+ALTER TABLE notifications ADD COLUMN extra TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE user_states ADD COLUMN variant INTEGER NOT NULL DEFAULT 0;
+`,
 }
 
 // ErrOldSchema means the database was made by a development build whose

@@ -531,3 +531,15 @@ button.app-chip:hover { background: var(--surface-2); }
   .composer .savebar { position: fixed; inset-inline: 0; bottom: calc(var(--tabbar) + env(safe-area-inset-bottom)); margin: 0; }
   .composer { padding-bottom: 76px; }
 }
+
+/* ---------- A/B tests ---------- */
+.ab-variant { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 12px; }
+.ab-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ab-head .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ab-letter { width: 26px; height: 26px; border-radius: 8px; flex: none; display: flex; align-items: center; justify-content: center; background: var(--accent-soft); color: var(--accent); font-weight: 800; font-size: 13px; }
+.ab-result { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-top: 1px solid var(--border); }
+.ab-result:first-child { border-top: 0; padding-top: 0; }
+.ab-result .btn { align-self: flex-start; }
+.ab-nums { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13.5px; color: var(--muted); }
+.ab-nums b { color: var(--fg); font-variant-numeric: tabular-nums; }
+.card-head .seg + .select, .card-head .seg + .seg { margin-inline-start: 0; }

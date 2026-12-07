@@ -572,6 +572,10 @@ func (s *Server) record(ctx context.Context, job store.PushJob, sub store.Subscr
 // sendPush delivers one notification to one subscription. delivery is the
 // ID of the delivery, used in open links; 0 for tests.
 func (s *Server) sendPush(ctx context.Context, app model.App, n model.Notification, sub store.Subscription, delivery int64) push.Outcome {
+	if !sub.Owner {
+		// The user's side of an A/B test, the same as in their inbox.
+		n = n.WithVariant(n.VariantOf(sub.User))
+	}
 	item := inbox.ToItem(n, model.UserState{}, sub.Locale, nil)
 	ttl := 28 * 24 * time.Hour
 	if n.EndsAt != nil {

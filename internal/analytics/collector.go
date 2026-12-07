@@ -44,8 +44,11 @@ type Input struct {
 	User    string
 	Agent   Agent
 	Country string
-	// Notification is the notification a conversion is credited to.
+	// Notification is the notification a conversion is credited to. Arm
+	// is 0 unless it is an A/B test: then 1 is its own content, 2 the
+	// first variant and so on.
 	Notification string
+	Arm          int
 	// NoSession is for events reported by a server: they do not start or
 	// extend visits.
 	NoSession bool
@@ -57,6 +60,7 @@ type hit struct {
 	source, medium, campaign             string
 	device, browser, os, country, props  string
 	notification                         string
+	arm                                  int
 	value                                *float64
 	at                                   time.Time
 	session                              uint64
@@ -146,7 +150,7 @@ func (c *Collector) Add(in Input) {
 	h := hit{
 		app: in.App, kind: in.Kind, name: clip(in.Name, 80), visitor: in.Visitor, user: in.User,
 		device: in.Agent.Device, browser: in.Agent.Browser, os: in.Agent.OS, country: in.Country,
-		notification: in.Notification, value: in.Value, at: now,
+		notification: in.Notification, arm: in.Arm, value: in.Value, at: now,
 	}
 	if len(in.Props) > 0 && string(in.Props) != "null" && string(in.Props) != "{}" {
 		h.props = string(in.Props)
@@ -256,7 +260,10 @@ type dimAgg struct {
 	amount         float64
 }
 type userKey struct{ app, user string }
-type convKey struct{ app, notification, name string }
+type convKey struct {
+	app, notification, name string
+	arm                     int
+}
 type convAgg struct {
 	count  int
 	amount float64
@@ -338,7 +345,7 @@ func (c *Collector) Flush(ctx context.Context) error {
 			addDim(h.app, "event", day, h.name, 1, 0, amount)
 			if h.notification != "" {
 				addDim(h.app, "conversion", day, h.notification, 1, 0, amount)
-				ck := convKey{h.app, h.notification, h.name}
+				ck := convKey{h.app, h.notification, h.name, h.arm}
 				cv := convs[ck]
 				if cv == nil {
 					cv = &convAgg{}
@@ -475,6 +482,14 @@ INSERT INTO conversions(app_id, notification, name, count, amount, last_at) VALU
 ON CONFLICT(notification, name) DO UPDATE SET count = count + excluded.count, amount = amount + excluded.amount,
   last_at = MAX(last_at, excluded.last_at)`, k.app, k.notification, k.name, cv.count, cv.amount, ms(cv.last)); err != nil {
 			return err
+		}
+		if k.arm > 0 {
+			if _, err := tx.ExecContext(ctx, `
+INSERT INTO variant_conversions(app_id, notification, variant, name, count, amount, last_at) VALUES(?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(notification, variant, name) DO UPDATE SET count = count + excluded.count, amount = amount + excluded.amount,
+  last_at = MAX(last_at, excluded.last_at)`, k.app, k.notification, k.arm-1, k.name, cv.count, cv.amount, ms(cv.last)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

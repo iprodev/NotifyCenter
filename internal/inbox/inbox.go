@@ -169,7 +169,9 @@ func Build(cands []store.Candidate, c model.ClientContext, includeDismissed bool
 		if cand.State.Dismissed && !includeDismissed {
 			continue
 		}
-		items = append(items, ToItem(cand.Notification, cand.State, c.Locale, defaults))
+		// In an A/B test each user gets one of the contents.
+		n := cand.Notification.WithVariant(cand.Notification.VariantOf(c.User))
+		items = append(items, ToItem(n, cand.State, c.Locale, defaults))
 	}
 	return items, unread
 }
