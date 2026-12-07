@@ -1,6 +1,6 @@
 // UI strings of the admin panel. English is the fallback for missing keys.
 
-export const LANGS = { en: 'English', fa: 'فارسی' };
+export const LANGS = { en: 'English', fa: 'فارسی', ckb: 'کوردی' };
 
 const en = {
   appName: 'NotifyCenter',
@@ -595,14 +595,302 @@ const fa = {
   'act-backup.settings': 'تنظیمات پشتیبان‌گیری را تغییر داد', 'act-backup.run': 'پشتیبان گرفت', 'act-backup.delete': 'پشتیبانی را حذف کرد', 'act-backup.download': 'پشتیبانی را دانلود کرد',
 };
 
-const dicts = { en, fa };
+// Central Kurdish (Sorani).
+const ckb = {
+  appName: 'NotifyCenter', signIn: 'چوونەژوورەوە', signOut: 'چوونەدەرەوە', password: 'وشەی نهێنی', signingIn: 'چوونەژوورەوە…',
+  signInHint: 'وشەی نهێنیی بەڕێوەبەر بنووسە. لە یەکەم کارپێکردندا لە لۆگی سێرڤەر چاپ کراوە.', wrongPassword: 'وشەی نهێنی هەڵەیە.',
+  lockedOut: 'هەوڵی زۆر درا. چەند خولەکێکی تر دووبارە هەوڵ بدەوە.', dashboard: 'داشبۆرد', notifications: 'ئاگادارکردنەوەکان', apps: 'ئەپەکان',
+  settings: 'ڕێکخستنەکان', save: 'پاشەکەوتکردن', saving: 'پاشەکەوت دەکرێت…', cancel: 'پاشگەزبوونەوە', close: 'داخستن', delete: 'سڕینەوە',
+  edit: 'دەستکاری', duplicate: 'دووبارەکردنەوە', archive: 'ئەرشیفکردن', unarchive: 'گەڕاندنەوە', copy: 'کۆپی', copied: 'کۆپی کرا',
+  create: 'دروستکردن', back: 'گەڕانەوە', loadMore: 'زیاتر', search: 'گەڕان', all: 'هەموو', none: 'هیچ', loading: 'بار دەکرێت…',
+  retry: 'دووبارە هەوڵ بدەوە', optional: 'ئارەزوومەندانە', confirm: 'پشتڕاستکردنەوە', done: 'تەواو', errorGeneric: 'کێشەیەک ڕوویدا.',
+  networkError: 'پەیوەندی بە سێرڤەرەوە نەکرا.', welcome: 'بەخێربێیت', active: 'چالاک', scheduled: 'کاتبەندیکراو', drafts: 'ڕەشنووسەکان',
+  expired: 'بەسەرچوو', archived: 'ئەرشیفکراو', draft: 'ڕەشنووس', activity: 'چالاکی', last14: '١٤ ڕۆژی ڕابردوو', users: 'بەکارهێنەران',
+  seen: 'بینراو', read: 'خوێندراوە', clicked: 'کلیک', dismissed: 'داخراو', recent: 'دوایین ئاگادارکردنەوەکان', viewAll: 'هەمووی',
+  getStarted: 'دەست پێبکە',
+  getStartedText: 'بۆ هەر پڕۆژەیەکت ئەپێک دروست بکە. هەر ئەپێک کلیلێکی گشتی بۆ کلایەنتەکان و کلیلێکی نهێنی بۆ ناردنی ئاگادارکردنەوە وەردەگرێت.',
+  createFirstApp: 'یەکەم ئەپت دروست بکە', newNotification: 'ئاگادارکردنەوەی نوێ', noNotifications: 'هێشتا هیچ ئاگادارکردنەوەیەک لێرە نییە.',
+  allApps: 'هەموو ئەپەکان', searchPlaceholder: 'گەڕان لە ناونیشان و دەقدا', display: 'جۆری پیشاندان', inbox: 'سندووق', toast: 'تۆست',
+  banner: 'بانەر', modal: 'مۆداڵ', inboxDesc: 'لە لیستی ژێر زەنگەکەدا', toastDesc: 'پۆپئەپی کورت، یەک جار',
+  bannerDesc: 'هێڵێک لە سەرەوە تا دادەخرێت', modalDesc: 'پەنجەرەیەک کە سەرنجی دەوێت', level: 'ئاست', info: 'زانیاری', success: 'سەرکەوتوو',
+  warning: 'ئاگاداری', error: 'هەڵە', compose: 'نووسین', editNotification: 'دەستکاریی ئاگادارکردنەوە', app: 'ئەپ', chooseApp: 'ئەپێک هەڵبژێرە',
+  content: 'ناوەڕۆک', title: 'ناونیشان', body: 'دەق', format: 'شێواز', text: 'دەقی سادە', markdown: 'مارکداون',
+  markdownHint: '**تۆخ**، *لار*، [بەستەر](https://…)، - لیست', translations: 'وەرگێڕانەکان', defaultLang: 'بنەڕەت', addLanguage: 'زیادکردنی زمان',
+  removeLanguage: 'لابردنی ئەم زمانە', translationHint: 'خانە بەتاڵەکان دەقی بنەڕەت بەکاردەهێنن.', customLocale: 'هی تر (کۆد)',
+  image: 'ناونیشانی وێنە', buttons: 'دوگمەکان', addButton: 'زیادکردنی دوگمە', buttonLabel: 'نووسراو', buttonUrl: 'بەستەر (ئارەزوومەندانە)',
+  buttonId: 'ناسنامە', buttonsHint: 'یەکەم دوگمە دوگمەی سەرەکییە. بەستەر دەتوانێت https://، ‎/path یان دیپ‌لینکی ئەپ بێت.', behavior: 'هەڵسوکەوت',
+  dismissible: 'بەکارهێنەر دەتوانێت دایبخات', showInInbox: 'لە سندووقیشدا بمێنێتەوە', priority: 'لەپێشینەیی',
+  priorityHint: 'ژمارەی گەورەتر زووتر پیشان دەدرێت (٠ تا ١٠٠).', appearance: 'شێوەی پیشاندان',
+  appearanceHint: 'خانە بەتاڵەکان بنەڕەتەکانی ئەپ بەکاردەهێنن کە لە پەڕەی ئەپدا دادەنرێن.', appDefault: 'بنەڕەتی ئەپ', sdkDefault: 'بنەڕەتی ماڵپەڕ',
+  position: 'شوێن', positionHint: '«سەرەتا» لە پەڕە کوردی، فارسی و عەرەبییەکاندا لای ڕاستە و لە پەڕە ئینگلیزییەکاندا لای چەپ.', size: 'قەبارە',
+  'size-small': 'بچووک', 'size-medium': 'مامناوەند', 'size-large': 'گەورە', showFor: 'ماوەی پیشاندان (چرکە)', untilClosedShort: 'تا داخستن',
+  showForToastHint: '٠ واتە تا بەکارهێنەر دایدەخات دەمێنێتەوە.',
+  showForHint: 'بەتاڵ یان ٠: تا داخستن دەمێنێتەوە. بە دیاریکردنی کات، تەنها یەک جار پیشان دەدرێت و خۆی دادەخرێت.', delay: 'دواخستن (چرکە)',
+  delayHint: 'ئەم ماوەیە دوای کردنەوەی پەڕە چاوەڕێ دەکات.', lookDefaults: 'ڕێکخستنەکانی پیشاندان',
+  lookDefaultsHint: 'شێوەی بنەڕەتی تۆست، بانەر و مۆداڵەکانی ئەم ئەپە. هەر ئاگادارکردنەوەیەک دەتوانێت بیانگۆڕێت.', 'pos-top-start': 'سەرەوە، سەرەتا',
+  'pos-top-center': 'سەرەوە، ناوەڕاست', 'pos-top-end': 'سەرەوە، کۆتایی', 'pos-bottom-start': 'خوارەوە، سەرەتا',
+  'pos-bottom-center': 'خوارەوە، ناوەڕاست', 'pos-bottom-end': 'خوارەوە، کۆتایی', 'pos-top': 'سەرەوە', 'pos-bottom': 'خوارەوە',
+  'pos-center': 'ناوەڕاست', schedule: 'کاتبەندی', start: 'دەستپێک', end: 'کۆتایی', now: 'ئێستا', later: 'لە کاتێکی دیاریکراو', never: 'هەرگیز',
+  endIn: 'کۆتایی', in1h: '١ کاتژمێر', in1d: '١ ڕۆژ', in7d: '٧ ڕۆژ', custom: 'دڵخواز', audience: 'وەرگران', everyone: 'هەمووان',
+  specificUsers: 'بەکارهێنەرانی دیاریکراو', usersHint: 'ناسنامەی بەکارهێنەرانی ئەپەکەت، بە کۆما یان دێڕی نوێ جیا بکرێنەوە.', filters: 'فلتەرەکان',
+  filtersHint: 'بەتاڵی بهێڵەوە تا بگاتە هەموو وەرگران.', platforms: 'پلاتفۆرمەکان', locales: 'زمانەکان', tags: 'تاگەکان',
+  minVersion: 'کەمترین وەشان', maxVersion: 'زۆرترین وەشان', localesHint: 'بۆ نموونە fa, ckb, sv', tagsHint: 'بۆ نموونە pro, beta',
+  data: 'داتای تایبەت (JSON)', dataHint: 'وەک خۆی دەگاتە ئەپەکەت.', advanced: 'پێشکەوتوو', saveDraft: 'وەک ڕەشنووس',
+  publish: 'بڵاوکردنەوە', scheduleBtn: 'کاتبەندی', saveChanges: 'پاشەکەوتکردنی گۆڕانکارییەکان', preview: 'پێشبینین', previewLocale: 'زمان',
+  light: 'ڕووناک', dark: 'تاریک', published: 'بڵاوکرایەوە', savedDraft: 'ڕەشنووس پاشەکەوت کرا', updated: 'پاشەکەوت کرا',
+  invalidJson: 'JSONـی دروست نییە', fixErrors: 'تکایە خانە دیاریکراوەکان ڕاست بکەوە.', details: 'وردەکاری', status: 'دۆخ', created: 'دروستکراوە',
+  starts: 'دەستپێک', ends: 'کۆتایی', target: 'ئامانج', stats: 'ئامار', ofSeen: 'لە بینراوەکان',
+  deleteConfirm: 'ئەم ئاگادارکردنەوەیە بسڕدرێتەوە؟ بەکارهێنەران چیتر نایبینن.', deleted: 'سڕایەوە', archivedMsg: 'ئەرشیف کرا',
+  restoredMsg: 'گەڕێندرایەوە', allUsers: 'هەمووان', usersCount: '{n} بەکارهێنەر', noFilters: 'بێ فلتەر', id: 'ناسنامە', newApp: 'ئەپی نوێ',
+  appId: 'ناسنامەی ئەپ', appIdHint: 'پیتی بچووکی ئینگلیزی، ژمارە و هێڵی کورت (-). دواتر ناگۆڕدرێت.', appNameLabel: 'ناو', noApps: 'هێشتا ئەپت نییە.',
+  publicKey: 'کلیلی گشتی', secretKey: 'کلیلی نهێنی',
+  publicKeyHint: 'دانانی لە ماڵپەڕ و ئەپی مۆبایلدا سەلامەتە. کلایەنتەکان بەم کلیلە ئاگادارکردنەوەکان دەخوێننەوە.',
+  secretKeyHint: 'تەنها لەسەر سێرڤەرەکانی خۆت هەڵیبگرە. بەم کلیلە دەتوانرێت ئاگادارکردنەوەکانی ئەم ئەپە بڵاو بکرێنەوە و بەڕێوە ببرێن.',
+  rotate: 'گۆڕین', rotateSecret: 'دروستکردنی کلیلی نهێنیی نوێ',
+  rotateSecretConfirm: 'کلیلی نهێنیی نوێ دروست بکرێت؟ کلیلی ئێستا دەستبەجێ لە کار دەکەوێت.', rotatePublic: 'دروستکردنی کلیلی گشتیی نوێ',
+  rotatePublicConfirm: 'کلیلی گشتیی نوێ دروست بکرێت؟ ئەو ماڵپەڕ و ئەپانەی کلیلی ئێستا بەکاردەهێنن تا نوێ نەکرێنەوە ئاگادارکردنەوە وەرناگرن.',
+  newSecretTitle: 'کلیلی نهێنیی تۆ', newSecretText: 'هەر ئێستا کۆپیی بکە. بۆ پاراستنت، جارێکی تر پیشان نادرێتەوە.',
+  allowedOrigins: 'ماڵپەڕە ڕێگەپێدراوەکان',
+  allowedOriginsHint: 'هەر دێڕێک یەک origin، بۆ نموونە https://shop.example. بەتاڵ واتە هەر ماڵپەڕێک ڕێگەی پێدەدرێت. کار ناکاتە سەر ئەپەکانی مۆبایل.',
+  testPage: 'کردنەوەی پەڕەی تاقیکردنەوە', integration: 'بەستنەوە', dangerZone: 'ناوچەی مەترسی', deleteApp: 'سڕینەوەی ئەپ',
+  deleteAppConfirm: 'ئەپەکە لەگەڵ هەموو ئاگادارکردنەوەکان و ئامارەکانی دەسڕدرێتەوە. بۆ پشتڕاستکردنەوە ناسنامەی ئەپ بنووسە.',
+  appCreated: 'ئەپ دروست کرا', appDeleted: 'ئەپ سڕایەوە', notificationsCount: '{n} ئاگادارکردنەوە', snippetWeb: 'ماڵپەڕ', snippetCurl: 'cURL',
+  snippetPhp: 'PHP', snippetFlutter: 'Flutter', language: 'زمان', theme: 'ڕووکار', themeAuto: 'سیستەم', changePassword: 'گۆڕینی وشەی نهێنی',
+  currentPassword: 'وشەی نهێنیی ئێستا', newPassword: 'وشەی نهێنیی نوێ', passwordChanged: 'وشەی نهێنی گۆڕدرا',
+  passwordManaged: 'وشەی نهێنی بە NC_ADMIN_PASSWORD لەسەر سێرڤەر دیاری دەکرێت.', version: 'وەشان', about: 'دەربارە', apiDocs: 'بەڵگەنامەکانی API',
+  link: 'بەستەر', linkHint: 'بە کلیک لەسەر ئاگادارکردنەوەکە دەکرێتەوە: https://، ‎/path یان دیپ‌لینکی ئەپ.',
+  sendPush: 'وەک ئاگادارکردنەوەی پوشیش بنێردرێت',
+  pushHint: 'یەک جار لە کاتی دەستپێکردندا دەنێردرێت بۆ ئەو وێبگەڕ، مۆبایل و چاتانەی تێلێگرام کە بەشدارییان لەم ئەپەدا کردووە.',
+  severalApps: 'چەند ئەپێک…', everyApp: 'هەموو ئەپەکان', chooseApps: 'ئەپەکان', chooseAtLeastOne: 'لانیکەم یەک ئەپ هەڵبژێرە.',
+  publishedToApps: 'لە {n} ئەپدا بڵاوکرایەوە', push: 'پوش', pushStat: '{sent} نێردراو · {failed} سەرنەکەوتوو', pushWaiting: 'لە چاوەڕوانیی ناردندا',
+  pushOff: 'پوش نەکراوە', userSigning: 'بەکارهێنەرانی واژۆکراو', requireSigned: 'ناسنامەی بەکارهێنەری واژۆکراو پێویست بێت',
+  requireSignedNew: 'پێشنیار دەکرێت. سێرڤەرەکەت هەر ناسنامەیەکی بەکارهێنەر واژۆ دەکات (بڕوانە «بەکارهێنەرانی واژۆکراو» لە پەڕەی ئەپدا). تەنها بۆ تاقیکردنەوەیەکی خێرا بیکوژێنەوە.',
+  unsignedWarning: 'کوژاوەتەوە: هەر کەسێک کلیلی گشتیی هەبێت دەتوانێت سندووقی هەر بەکارهێنەرێک بخوێنێتەوە، ئاگادارکردنەوەکانی وەک خوێندراوە نیشان بکات و بە ناسنامەی ئەو ئامێرێک تۆمار بکات تا پوشەکانی وەربگرێت. کاتێک ماڵپەڕ یان ئەپەکەت userHash دەنێرێت، ئەمە هەڵبکە.',
+  signingHint: 'کلایەنتەکان لەگەڵ ناسنامەی بەکارهێنەردا userHash = HMAC-SHA256(نهێنیی واژۆ، ناسنامەی بەکارهێنەر) دەنێرن، تا کەس نەتوانێت بە کلیلی گشتی سندووقی بەکارهێنەرێکی تر بخوێنێتەوە. ئەو ناسنامانەی بە anon- دەست پێدەکەن هاشیان ناوێت و تەنها ئاگادارکردنەوە گشتییەکان دەبینن.',
+  signingSecret: 'نهێنیی واژۆ', signingSecretHint: 'وەک کلیلی نهێنی، تەنها لەسەر سێرڤەری خۆت هەڵیبگرە.',
+  rotateSigning: 'دروستکردنی نهێنیی واژۆی نوێ',
+  rotateSigningConfirm: 'نهێنیی واژۆی نوێ دروست بکرێت؟ ئەو هاشانەی بە نهێنیی ئێستا دروست کراون دەستبەجێ لە کار دەکەون.', snippetNode: 'Node.js',
+  snippetGo: 'Go', snippetPython: 'Python', apiKeys: 'کلیلەکانی API',
+  apiKeysHint: 'کلیلی جیا بۆ خزمەتگوزارییەکانت. هەر کلیلێک تەنها بڵاو دەکاتەوە یان بەڕێوە دەبات، دەتوانێت بەسەر بچێت و بە جیا هەڵبوەشێنرێتەوە.',
+  newKey: 'کلیلی نوێ', keyName: 'ناو', keyNamePlaceholder: 'بۆ نموونە خزمەتگوزاریی داواکارییەکان', scopes: 'دەسەڵاتەکان', scopePublish: 'ناردن',
+  scopeManage: 'بەڕێوەبردن', scopePublishDesc: 'دروستکردنی ئاگادارکردنەوە', scopeManageDesc: 'لیست، دەستکاری، ئەرشیف و سڕینەوە',
+  expires: 'بەسەرچوون', days30: '٣٠ ڕۆژ', days90: '٩٠ ڕۆژ', days365: '١ ساڵ', statsTab: 'ئامار', segments: 'گرووپەکان', automations: 'ناردنی خۆکار',
+  segment: 'گرووپ', saved: 'پاشەکەوت کرا', enabled: 'هەڵکراو', or: 'یان', and: 'و', newSegment: 'گرووپی نوێ',
+  noSegments: 'هێشتا هیچ گرووپێکت دروست نەکردووە.', segmentName: 'ناو', usersWho: 'ئەو بەکارهێنەرانەی', matchAll: 'هەموو ئەمانەیان تێدایە',
+  matchAny: 'یەکێک لەمانەیان تێدایە',
+  segmentsIntro: 'بەکارهێنەرانت بەپێی ئەوەی دەیکەن گرووپ بکە: ئەوانەی هەفتەیەکە نەگەڕاونەتەوە، یان پەڕەی نرخەکانیان بینیوە بەڵام نەیانکڕیوە. پاشان ئاگادارکردنەوەیان بۆ بنێرە.',
+  segmentsHint: 'هەر گرووپێک هەر جارێک بەکاردەهێنرێت لە ئامارەکانەوە سەرلەنوێ هەژمار دەکرێت.',
+  segmentKnownHint: 'تەنها ئەو بەکارهێنەرانە دەژمێردرێن کە ماڵپەڕەکەت ناسنامەیان دەدات (و ئامێرە نەناسراوەکان، ئەگەر بە ڕەزامەندی بژمێردرێن). ئامارەکان بینینی پەڕە و ڕووداوەکان بۆ ٩٠ ڕۆژ هەڵدەگرن.',
+  matchingUsers: 'بەکارهێنەر ئێستا لەم گرووپەدان', addCondition: 'زیادکردنی مەرج', includeSubpages: 'پەڕەکانی ژێریشی بگرێتەوە', atLeast: 'لانیکەم',
+  times: 'جار', inLast: 'لە ماوەی', daysWord: 'ڕۆژ', inDays: '{n} ڕۆژ', sendToSegment: 'ناردنی ئاگادارکردنەوە',
+  deleteSegment: 'ئەم گرووپە بسڕدرێتەوە؟', deleteSegmentText: 'ئەو ئاگادارکردنەوانەی پێشتر بۆی نێردراون دەمێننەوە.',
+  segmentSendHint: 'بەکارهێنەرەکانی هەر ئێستا هەژمار دەکرێن و ئاگادارکردنەوەکە دەگاتە ئەوان، تا ٢٠٠ هەزار کەس.', 'cond-inactive': 'نەگەڕاونەتەوە',
+  'cond-active': 'هاتوون', 'cond-new': 'یەکەم جار هاتوون', 'cond-visited': 'بینیویانە', 'cond-notVisited': 'نەیانبینیوە',
+  'cond-did': 'ئەنجامیان داوە', 'cond-didNot': 'ئەنجامیان نەداوە', newAutomation: 'ناردنی خۆکاری نوێ',
+  noAutomations: 'هێشتا هیچ ناردنێکی خۆکارت دروست نەکردووە.', automationName: 'ناو', trigger: 'دەستپێکەر', when: 'کاتێک', whatToSend: 'چی بنێردرێت',
+  automationsIntro: 'ئاگادارکردنەوە بە خۆکاری بنێرە: بەخێرهاتن دوای خۆتۆمارکردن، یارمەتی ڕۆژێک دوای ئەوەی کەسێک سەیری نرخەکان دەکات و ناکڕێت، بیرخستنەوە دوای هەفتەیەک دوورکەوتنەوە.',
+  automationsHint: 'ناردنی خۆکار بۆ ئەو بەکارهێنەرانەیە کە ماڵپەڕەکەت ناسنامەیان دەدات. هەر جارێک ئاگادارکردنەوەکە تەنها بۆ ئەو بەکارهێنەرە دەچێت.',
+  'trigType-event': 'بەکارهێنەر ڕووداوێک ئەنجام بدات', 'trigType-pageview': 'بەکارهێنەر پەڕەیەک ببینێت',
+  'trigType-inactive': 'بەکارهێنەر نەگەڕێتەوە', 'trig-event': 'دوای {e}', 'trig-pageview': 'دوای بینینی {p}',
+  'trig-inactive': 'دوای {n} ڕۆژ دوورکەوتنەوە', afterDelay: 'بە {d} دواخستن', unlessText: 'مەگەر {e}', nDays: '{n} ڕۆژ', nHours: '{n} کاتژمێر',
+  nMinutes: '{n} خولەک', minutes: 'خولەک', hours: 'کاتژمێر', notBackFor: 'نەگەڕاوەتەوە بۆ ماوەی', waitBefore: 'چاوەڕوانی پێش ناردن',
+  waitHint: '٠ واتە دەستبەجێ.', unlessLabel: 'مەینێرە ئەگەر لەم ماوەیەدا ئەمەی کرد',
+  unlessHint: 'ناوی ڕووداوێک، وەک purchase. بەتاڵ واتە هەمیشە بینێرە.', cooldownLabel: 'بۆ هەر بەکارهێنەرێک زۆرترین یەک جار لە هەر',
+  cooldownHint: '٠ واتە هەر جارێک مەرجەکە ڕوو بدات.', ttlLabel: 'کۆتایی', ttlAfter: 'ڕۆژ دوای ناردنی',
+  ttlHint: '٠ واتە تا بەکارهێنەر خۆی دایدەخات دەمێنێتەوە.', sentCount: '{n} نێردراو', waitingCount: '{n} لە چاوەڕوانیدا',
+  deleteAutomation: 'ئەم ناردنە خۆکارە بسڕدرێتەوە؟',
+  deleteAutomationText: 'ناردنە چاوەڕوانکراوەکان لادەبرێن؛ ئەو ئاگادارکردنەوانەی نێردراون دەمێننەوە.',
+  automationKnownHint: 'ئاگادارکردنەوەکە تەنها بۆ ئەو بەکارهێنەرە دەچێت کە مەرجەکەی هێناوەتە دی، بە ڕێکخستنەکانی پیشاندانی ئەپ.', analytics: 'ئامار',
+  today: 'ئەمڕۆ', days7: '٧ ڕۆژ', refresh: 'نوێکردنەوە', visitors: 'سەردانکەران', pageviews: 'بینینی پەڕە', visits: 'سەردانەکان',
+  bounceRate: 'ڕێژەی بازدان', pagesPerVisit: 'پەڕە بۆ هەر سەردانێک', onlineNow: 'ئێستا ئۆنلاین', pages: 'پەڕەکان', topPages: 'پڕبینەرترین پەڕەکان',
+  entryPages: 'پەڕەکانی هاتنەژوورەوە', page: 'پەڕە', sources: 'سەرچاوەکان', source: 'سەرچاوە', campaigns: 'کەمپەینەکان', campaign: 'کەمپەین',
+  mediums: 'میدیاکان', medium: 'میدیا', direct: 'ڕاستەوخۆ', devices: 'ئامێرەکان', deviceTypes: 'جۆری ئامێر', device: 'ئامێر',
+  'dev-desktop': 'کۆمپیوتەر', 'dev-mobile': 'مۆبایل', 'dev-tablet': 'تابلێت', browsers: 'وێبگەڕەکان', browser: 'وێبگەڕ', systems: 'سیستەمەکان',
+  system: 'سیستەم', countries: 'وڵاتان', country: 'وڵات', unknown: 'نەزانراو', events: 'ڕووداوەکان', event: 'ڕووداو', count: 'ژمارە', value: 'بڕ',
+  noData: 'هێشتا داتا نییە.', knownUsers: 'بەکارهێنەرانی چوونەژوورەوە', activeUsers: 'چالاک', newUsers: 'نوێ', totalUsers: 'هەموو',
+  knownUsersHint: 'ئەو بەکارهێنەرانەی ماڵپەڕەکەت ناسنامەیان دەدات. سەردانکەرانی بێ هەژمار بەبێ کووکی دەژمێردرێن و لە ڕۆژێکەوە بۆ ڕۆژێکی تر جیا ناکرێنەوە.',
+  conversions: 'دەرئەنجامەکان', conversionRate: 'لە کلیکەکان', notificationConversions: 'دەرئەنجامەکان بەپێی ئاگادارکردنەوە',
+  notification: 'ئاگادارکردنەوە', openApp: 'کردنەوەی ئەپ',
+  conversionsOff: 'ئاماری ئەم ئەپە هەڵبکە تا ببینیت ئەم ئاگادارکردنەوەیە چ ڕووداوێکی هێناوە.',
+  conversionsHint: 'ڕووداوەکانی ئەو بەکارهێنەرانەی کلیکیان لەم ئاگادارکردنەوەیە کردووە، لە ماوەی {h} کاتژمێردا، بۆ ئەم دەژمێردرێن. هەر ڕووداوێک بۆ دوایین ئاگادارکردنەوەی کلیککراو دەژمێردرێت.',
+  attributionHours: 'ماوەی هەژمارکردنی ڕووداو بۆ ئاگادارکردنەوە (کاتژمێر)',
+  attributionHint: 'دوای ئەوەی بەکارهێنەر کلیک لە ئاگادارکردنەوەیەک دەکات، ڕووداوەکانی لەم ماوەیەدا وەک دەرئەنجامی ئەو دەژمێردرێن.',
+  viewStats: 'بینین', statsCollect: 'ژماردنی سەردان و ڕووداو',
+  statsCollectHint: 'بینینی پەڕە، سەرچاوە، ئامێر و وڵات، بەبێ کووکی. ماڵپەڕەکەت جگە لە سکریپتی NotifyCenter پێویستی بە هیچی تر نییە.',
+  statsOff: 'ئاماری ئەم ئەپە کوژاوەتەوە', statsTurnOn: 'هەڵکردنی ئامار',
+  statsOffText: 'هەڵیبکە و هەمان سکریپتی NotifyCenter کە لەسەر ماڵپەڕەکەتە دەست دەکات بە ژماردنی بینینی پەڕەکان، بەبێ کووکی. دامەزراندنی هیچی تری ناوێت.',
+  lastUsed: 'دوایین بەکارهێنان {t}', neverUsed: 'هەرگیز بەکارنەهاتووە', revoke: 'هەڵوەشاندنەوە',
+  revokeConfirm: 'ئەم کلیلە هەڵبوەشێنرێتەوە؟ ئەو خزمەتگوزارییانەی بەکاری دەهێنن دەستبەجێ لە کار دەکەون.', revokedBadge: 'هەڵوەشێنراوە',
+  expiredBadge: 'بەسەرچوو', noKeys: 'هێشتا کلیلێک نییە. کلیلی نهێنیی سەرەوە هەموو کارێک دەکات.', newKeyTitle: 'کلیلی نوێی تۆ',
+  keyRevoked: 'کلیل هەڵوەشێنرایەوە', pushTitle: 'ئاگادارکردنەوەی پوش', pending: 'لە چاوەڕوانیدا', fcmTitle: 'فایەربەیس (ئەندرۆید و iOS)',
+  fcmHint: 'فایلی JSONـی هەژماری خزمەتگوزاریی پڕۆژەی فایەربەیسەکەت لێرە دابنێ: Project settings ← Service accounts ← Generate new private key.',
+  fcmConnected: 'بەستراوە بە {p}', fcmChoose: 'هەڵبژاردنی فایلی JSON', fcmPaste: 'یان لێرە پەیستی بکە', fcmConnect: 'بەستن',
+  fcmDisconnect: 'پچڕاندن', fcmDisconnectConfirm: 'پەیوەندیی فایەربەیس بپچڕێنرێت؟ ئامێرەکانی ئەندرۆید و iOS چیتر پوشی ئەم ئەپە وەرناگرن.',
+  fcmSaved: 'فایەربەیس بەسترا', ownerDevices: 'ئامێر و چاتەکانی تۆ', ownerDevicesHint: 'هەموو پوشەکانی ئەم ئەپە، بۆ هەر وەرگرێک بن، دەگەنە ئەمانەش.',
+  thisBrowser: 'ئەم وێبگەڕە', enablePush: 'وەرگرتنی پوش لێرە', pushOn: 'پوشەکان دەگەنە ئەم وێبگەڕە',
+  pushBlocked: 'ئاگادارکردنەوەکانی ئەم ماڵپەڕە لە ڕێکخستنەکانی وێبگەڕدا بلۆک کراون.',
+  pushUnsupported: 'ئەم وێبگەڕە ناتوانێت Web Push وەربگرێت. لە ئایفۆندا سەرەتا پانێڵەکە زیاد بکە بۆ پەڕەی سەرەکی.', telegramChat: 'چاتی تێلێگرام',
+  telegramChatHint: 'لە چات، گرووپ یان کەناڵەکەتدا (سەرەتا ‎@{bot} زیاد بکە) فەرمانی /id بنێرە، پاشان ژمارەکە لێرە دابنێ.', chatId: 'ناسنامەی چات',
+  label: 'ناونیشانی کورت', connect: 'بەستن', chatLinked: 'چات بەسترا',
+  telegramNoBot: 'بۆ بەکارهێنانی تێلێگرام، سەرەتا لە ڕێکخستنەکاندا بۆتێکی تێلێگرام ببەستە.', sendTest: 'ناردنی تاقیکردنەوە',
+  testNothing: 'سەرەتا وێبگەڕێک یان چاتێک ببەستە.', testDelivered: 'گەیشت', testFailed: 'سەرنەکەوت: {e}', subscribers: 'بەشداربووان',
+  noSubscribers: 'هێشتا کەس بەشداری نەکردووە.', remove: 'لابردن', you: 'تۆ', userN: 'بەکارهێنەر {u}', failuresN: '{n} هەڵە',
+  telegramBot: 'بۆتی تێلێگرام',
+  telegramBotHint: 'بە ‎@BotFather بۆتێک دروست بکە و تۆکنەکەی لێرە دابنێ. بەکارهێنەرانت بە بەستەرێک لە ماڵپەڕ یان ئەپەکەتەوە دەبەسترێن و ئاگادارکردنەوەکانیان لە تێلێگرامدا وەردەگرن. پێویست بە ناونیشانی گشتی ناکات.',
+  botToken: 'تۆکنی بۆت', botConnected: 'بەستراوە وەک ‎@{bot}', botNotSet: 'نەبەستراوە', botStarting: 'دەبەسترێت…', disconnect: 'پچڕاندن',
+  managedBy: 'لەسەر سێرڤەر بە {v} دانراوە.', webPushTitle: 'Web Push', webPushContact: 'ناونیشانی پەیوەندی',
+  webPushContactHint: 'ناونیشانێکی mailto: یان https:// کە خزمەتگوزارییەکانی پوش بتوانن پێی پەیوەندیت پێوە بکەن.', vapidKey: 'کلیلی گشتیی VAPID',
+  delivery: 'گەیاندن', deliveryHint: 'هەموو ئەو ئامێر، چات و وێبهووکانەی ئەم ئاگادارکردنەوەیەیان بۆ پوش کراوە.', dTotal: 'نێردرا بۆ',
+  dDelivered: 'گەیشتوو', dFailed: 'سەرنەکەوتوو', dPending: 'لە چاوەڕوانیدا', dOpened: 'کراوەتەوە',
+  deliveryPruned: 'وردەکاریی هەر ئامێرێک بۆ {n} ڕۆژ هەڵدەگیرێت؛ ئەمانە کۆی گشتین.', channel: 'کەناڵ', failures: 'هەڵەکان',
+  allDeliveries: 'هەموو ناردنەکان', noDeliveries: 'هێشتا هیچ شتێک پوش نەکراوە.', stDelivered: 'گەیشتوو', stFailed: 'سەرنەکەوتوو',
+  stPending: 'لە چاوەڕوانیدا', stOpened: 'کراوەتەوە', webhooks: 'وێبهووکەکان',
+  webhooksHint: 'ئاگادارکردنەوەکان بنێرە بۆ Discord، Slack یان ناونیشانی خۆت. ئاگادارکردنەوە پوشکراوەکان دەچنە هەموو وێبهووکەکان.',
+  webhookUrl: 'ناونیشانی وێبهووک', webhookFormat: 'شێواز', formatAuto: 'ناسینەوەی خۆکار', addWebhook: 'زیادکردنی وێبهووک',
+  webhookAdded: 'وێبهووک زیاد کرا', webhookAll: 'ئەو ئاگادارکردنەوانەش کە پوش ناکرێن',
+  webhookTargeted: 'ئاگادارکردنەوەکانی بەکارهێنەرانی دیاریکراویش', webhookLocale: 'زمان', webhookSecretTitle: 'نهێنیی واژۆ',
+  webhookSecretText: 'داواکارییەکان X-NotifyCenter-Signature: sha256=HMAC(نهێنی، timestamp + "." + body)یان پێیە. نهێنییەکە هەر ئێستا کۆپی بکە؛ جارێکی تر پیشان نادرێتەوە.',
+  findUser: 'دۆزینەوەی بەکارهێنەر',
+  findUserHint: 'هەموو ئەو وێبگەڕ، مۆبایل و چاتانەی تێلێگرام کە بەکارهێنەرێک تۆماری کردوون. ئاگادارکردنەوەیەک بۆ ئەو بەکارهێنەرە دەگاتە هەموویان.',
+  userIdPlaceholder: 'ناسنامەی بەکارهێنەر', find: 'دۆزینەوە', noDevices: 'ئەم بەکارهێنەرە هیچ ئامێرێکی نییە.',
+  sendToUser: 'ناردن بۆ ئەم بەکارهێنەرە', removeAllDevices: 'لابردنی هەموو ئامێرەکان',
+  removeAllConfirm: 'هەموو ئامێر و چاتەکانی ئەم بەکارهێنەرە لاببرێن؟ تا دووبارە بەشداری نەکات پوش وەرناگرێت.', devicesRemoved: '{n} لابرا',
+  publicUrl: 'ناونیشانی گشتی',
+  publicUrlHint: 'ئەو ناونیشانەی خەڵک پێی دەگەنە ئەم سێرڤەرە. بەستەرەکانی تێلێگرام و وێبهووکەکان پێیدا تێدەپەڕن تا کردنەوەکان بژمێردرێن. تێلێگرام HTTPSـی دەوێت.',
+  justNow: 'هەر ئێستا', startsIn: 'دەستپێک {t}', endsIn: 'کۆتایی {t}', endedAgo: 'کۆتایی هات {t}', switchApp: 'گۆڕینی ئەپ', activeCount: '{n} چالاک',
+  thisApp: 'ئەم ئەپە · {app}', serverGroup: 'سێرڤەر · هەموو ئەپەکان', connectTitle: 'بەستنەوە', connectSub: 'کلیلی گشتی و کۆدی دامەزراندن',
+  connectIntro: 'دوو هەنگاو بەسە بۆ پیشاندانی ئاگادارکردنەوەکان لە ماڵپەڕ یان ئەپەکەتدا.', installCode: 'کۆدی دامەزراندن',
+  signingTip: 'بەکارهێنەرانت دەچنە ژوورەوە؟ لە «پێشکەوتوو»دا بەکارهێنەرانی واژۆکراو هەڵبکە.', displayAndStats: 'پیشاندان و ئامار',
+  advancedSub: 'کلیلەکانی سێرڤەر، بەکارهێنەرانی واژۆکراو، سڕینەوەی ئەپ', signingOffShort: 'واژۆ کوژاوە', languageAndTheme: 'زمان و ڕووکار',
+  addressAndWebPush: 'ناونیشان و Web Push', notSetShort: 'دانەنراوە', passwordManagedShort: 'لە سێرڤەرەوە دانراوە', appSettings: 'ئەپ',
+  subscribersN: '{n} بەشداربوو', firebaseOn: 'فایەربەیس بەستراوە', firebaseOff: 'فایەربەیس نەبەستراوە', statsOnShort: 'ئامار هەڵکراوە',
+  statsOffShort: 'ئامار کوژاوە', channels: 'کەناڵەکان', chBrowsers: 'وێبگەڕەکان',
+  chBrowsersHint: 'ئەو سەردانکەرانەی لە ماڵپەڕەکەتدا ڕێگە بە ئاگادارکردنەوە دەدەن. جگە لە کۆدی دامەزراندن هیچی تری ناوێت:',
+  chMobile: 'ئەندرۆید و iOS', chTelegramHint: 'بەکارهێنەران لە ڕێگەی ماڵپەڕ یان ئەپەکەتەوە چاتەکەیان دەبەستن. چاتەکانی خۆت لە خوارەوەن.',
+  chatsN: '{n} چات', telegramNoBotShort: 'هێشتا بۆت نییە', webhooksShort: 'Discord، Slack یان ناونیشانی خۆت', activeShort: 'هەڵکراو',
+  noneYet: 'هێشتا نا', connectedShort: 'بەستراوە', notConnectedShort: 'نەبەستراوە', linkTelegramChat: 'بەستنی چاتێکی تێلێگرام',
+  findUserShort: 'ئامێر و چاتەکانی یەک بەکارهێنەر', moreSettings: 'ڕێکخستنی زیاتر', sendTo: 'ناردن بۆ', buttonsAndImage: 'دوگمەکان و وێنە',
+  noEnd: 'بێ کۆتایی', endsIn1h: 'کۆتایی دوای ١ کاتژمێر', endsIn1d: 'کۆتایی دوای ١ ڕۆژ', endsIn7d: 'کۆتایی دوای ٧ ڕۆژ', endsAt: 'کۆتایی {t}',
+  appsN: '{n} ئەپ', withPush: 'پوش', noPush: 'بێ پوش', buttonsN: '{n} دوگمە', filtered: 'فلتەرکراو', abTest: 'تاقیکردنەوەی A/B',
+  abHint: 'هەر بەکارهێنەرێک یان ئاگادارکردنەوەکەی سەرەوە (A) وەردەگرێت یان یەکێک لەمانە، و هەمیشە هەمان دانە. ئەو خانانەی بەتاڵ دەمێننەوە وەک A دەبن.',
+  variantN: 'نوسخەی {n}', addVariant: 'زیادکردنی نوسخە', abSummary: 'تاقیکردنەوەی A/B بە {n} نوسخە', leading: 'لەپێشە',
+  useForEveryone: 'بۆ هەمووان بەکاری بهێنە', pickConfirm: 'لەمەودوا هەمووان نوسخەی {n} وەردەگرن و تاقیکردنەوەکە کۆتایی دێت.',
+  picked: 'نوسخەی {n} ئێستا خودی ئاگادارکردنەوەکەیە', abWaiting: 'کاتێک هەر نوسخەیەک {n} بەکارهێنەر بینیبێتی، نوسخەی لەپێش دیاری دەکرێت.',
+  abLeaderHint: 'نوسخەی لەپێش بە ڕێژەی بینەرەکانی زۆرترین دەرئەنجامی هێناوە؛ ئەگەر دەرئەنجام نەبێت، زۆرترین کلیک.', limits: 'سنوورەکان',
+  quietHours: 'کاتژمێرەکانی بێدەنگی', quietHoursHint: 'پوشەکان لەم کاتژمێرانەدا چاوەڕێ دەکەن و دوای تەواوبوونی دەنێردرێن. سندووق ناگۆڕێت.',
+  quietFrom: 'لە', quietTo: 'تا', timeZone: 'ناوچەی کاتی', maxPerDay: 'زۆرترین بۆ هەر بەکارهێنەرێک لە ڕۆژێکدا',
+  maxPerDayHint: 'پوشەکان، و ئاگادارکردنەوە خۆکارەکان، هەریەکەیان بە جیا لە ٢٤ کاتژمێردا دەژمێردرێن. ٠ واتە بێ سنوور.',
+  urgent: 'بەپەلە: کاتژمێرەکانی بێدەنگی و سنووری ڕۆژانە پشتگوێ بخە', urgentShort: 'بەپەلە', 'cond-prop': 'تایبەتمەندییان هەیە',
+  propKey: 'تایبەتمەندی', propOp: 'بەراوردکردن', propValue: 'نرخ', 'op-is': 'یەکسانە بە', 'op-isNot': 'یەکسان نییە بە', 'op-contains': 'تێیدایە',
+  'op-gt': 'زیاترە لە', 'op-lt': 'کەمترە لە', 'op-exists': 'دانراوە', 'op-notExists': 'دانەنراوە',
+  placeholderHint: 'بە نووسینی {{name|هاوڕێ}} ئەوەی دەربارەی بەکارهێنەر دەیزانیت بەکاربهێنە: ناوەکەی، یان ئەگەر ناوی نەبوو «هاوڕێ».',
+  followUps: 'ئاگادارکردنەوەکانی دواتر',
+  followUpsHint: 'ئاگادارکردنەوەی زیاتر بۆ ئەو بەکارهێنەرانەی پێشووەکەیان وەرگرتووە، هەریەکەیان ماوەیەک دواتر. کاتێک بەکارهێنەر ڕووداوی «مەگەر» ئەنجام دەدات دەوەستن.',
+  followUpN: 'ئاگادارکردنەوەی دواتر {n}', addFollowUp: 'زیادکردنی ئاگادارکردنەوەی دواتر', afterPrevious: 'دوای پێشووەکە', stepsN: '{n} هەنگاو',
+  email: 'ئیمەیڵ', emailServer: 'ئیمەیڵ (SMTP)', addressesN: '{n} ناونیشان', emailNoServerShort: 'هێشتا سێرڤەری ئیمەیڵ نییە', offShort: 'کوژاوە',
+  'emailMode-fallback': 'تەنها ئەو بەکارهێنەرانەی ئامێر یان چاتیان نییە', 'emailMode-always': 'هەموو ئەو بەکارهێنەرانەی ناونیشانیان هەیە',
+  'emailMode-off': 'هیچ کەس', emailNoServer: 'بۆ ئیمەیڵ سەرەتا سێرڤەرێکی ئیمەیڵ پێویستە.', emailWho: 'کێ پوشەکان وەک ئیمەیڵ وەردەگرێت',
+  emailWhoHint: 'ئەو ئاگادارکردنەوەیەی وەک پوش دەنێردرێت بۆ ئەم بەکارهێنەرانە وەک ئیمەیڵیش دەچێت. کاتژمێرەکانی بێدەنگی و سنووری ڕۆژانە ئیمەیڵیش دەگرنەوە.',
+  emailAddressesHint: 'ناونیشانەکان لە سێرڤەرەکەتەوە دێن، نەک لە ماڵپەڕ یان ئەپ، بۆیە کەس ناتوانێت وا بکات ئیمەیڵ بۆ کەسێکی نامۆ بچێت. هەر ئیمەیڵێک بەستەری هەڵوەشاندنەوەی بەشداریی تێدایە و ئەو ناونیشانەی هەڵیوەشاندبێتەوە دووبارە زیاد ناکرێتەوە.',
+  addOwnerEmail: 'زیادکردنی ئیمەیڵی خۆت', ownerEmailAdded: 'ناونیشان زیاد کرا', ownerEmailHint: 'یەکەم نامە بۆ تاقیکردنەوەی دەنێردرێت.',
+  add: 'زیادکردن', smtpAuto: 'خۆکار', smtpNone: 'هیچ (شفرنەکراو)', smtpPasswordKept: 'نەگۆڕاو', smtpFromNamePlaceholder: 'ناوی ئەپ',
+  emailSaved: 'سێرڤەری ئیمەیڵ بەسترا', emailRemove: 'لابردنی سێرڤەری ئیمەیڵ',
+  emailRemoveConfirm: 'تا دووبارە دانەنرێتەوە هیچ ئیمەیڵێک نانێردرێت. ناونیشانەکان دەمێننەوە.',
+  emailTestSent: 'نێردرا بۆ {to}. سەیری سندووقی ئیمەیڵەکە بکە.', emailTest: 'تاقی بکەوە',
+  emailServerHint: 'ئەو هەژمارە SMTPـیەی ئاگادارکردنەوەکانی پێ دەنێردرێن بە ئیمەیڵ. دابینکەری ئیمەیڵەکەت ئەم زانیارییانەت دەداتێ. پێش پاشەکەوتکردن پەیوەندییەکە تاقی دەکرێتەوە.',
+  smtpHost: 'سێرڤەر', smtpPort: 'پۆرت', smtpSecurity: 'شفرکردن', smtpUser: 'ناوی بەکارهێنەر', smtpPassword: 'وشەی نهێنی',
+  smtpFrom: 'ناونیشانی نێرەر', smtpFromName: 'ناوی نێرەر', needsAddressShort: 'ناونیشانی سێرڤەر پێویستە',
+  emailNeedsAddress: 'هێشتا ئیمەیڵ بۆ بەکارهێنەران ناچێت: سێرڤەر ناونیشانی گشتیی خۆی نازانێت کە بەستەری هەڵوەشاندنەوەی بەشداری پێویستی پێیەتی. لێرە دایبنێ:',
+  firstMessage: 'یەکەم ئاگادارکردنەوە', removeFollowUp: 'لابردن', lifetime: 'چەند دەمێنێتەوە', endsAfterDays: 'دوای {n} ڕۆژ کۆتایی دێت',
+  username: 'ناوی بەکارهێنەر', usernameHint: 'ئەگەر خاوەنیت بەتاڵی بهێڵەوە.', twoStepCode: 'کۆد',
+  twoStepCodeHint: 'ئەو شەش ژمارەیەی ئەپی پشتڕاستکردنەوەکەت ئێستا پیشانی دەدات، یان یەکێک لە کۆدەکانی گەڕاندنەوەت.',
+  wrongLogin: 'ناوی بەکارهێنەر یان وشەی نهێنی هەڵەیە.', wrongCode: 'کۆدەکە هەڵەیە یان پێشتر بەکارهاتووە.', yourAccount: 'هەژمارەکەت',
+  passwordAndTwoStep: 'وشەی نهێنی و چوونەژوورەوەی دوو هەنگاوی', twoStepOnShort: 'دوو هەنگاوی', team: 'تیم', peopleN: '{n} کەس',
+  activityLog: 'تۆماری چالاکی', activityLogSub: 'کێ چیی گۆڕیوە', 'role-owner': 'خاوەن', 'role-admin': 'بەڕێوەبەر', 'role-editor': 'دەستکاریکەر',
+  'role-viewer': 'بینەر', role: 'ڕۆڵ', 'roleDesc-admin': 'هەموو شتێک، لەگەڵ ڕێکخستنەکان',
+  'roleDesc-editor': 'ئاگادارکردنەوە دەنێرێت و بەڕێوەیان دەبات', 'roleDesc-viewer': 'تەنها سەیر دەکات',
+  signedInAs: 'وەک {user} ({role}) چوویتە ژوورەوە.', twoStep: 'چوونەژوورەوەی دوو هەنگاوی',
+  twoStepHint: 'دوای وشەی نهێنی، پانێڵەکە داوای کۆدێک دەکات لە ئەپێکی پشتڕاستکردنەوە لەسەر مۆبایلەکەت (Google Authenticator، Aegis، 1Password و هاوشێوەکانیان). بەم شێوەیە وشەی نهێنیی دزراو بە تەنها هیچ ناکاتەوە.',
+  twoStepSetUp: 'ڕێکخستن', twoStepOnHint: 'بۆ چوونەژوورەوە وشەی نهێنی و کۆدێکی ئەپەکەت پێویستە.', twoStepOff: 'کوژاندنەوە',
+  twoStepOffText: 'بۆ کوژاندنەوەی چوونەژوورەوەی دوو هەنگاوی، وشەی نهێنییەکەت بنووسە.', twoStepScan: 'ئەمە بە ئەپی پشتڕاستکردنەوەکەت سکان بکە:',
+  twoStepQr: 'کۆدی QR بۆ ئەپی پشتڕاستکردنەوە', twoStepManual: 'یان ئەم کلیلە بە دەست بنووسە:', twoStepOpenApp: 'لە ئەپی سەر ئەم مۆبایلەدا بیکەوە',
+  twoStepFirstCode: 'ئەو کۆدەی ئەپەکە ئێستا پیشانی دەدات', twoStepTurnOn: 'هەڵکردن', recoveryCodes: 'کۆدەکانی گەڕاندنەوە',
+  recoveryCodesText: 'ئەمانە لە شوێنێکی پارێزراو هەڵبگرە. ئەگەر مۆبایلەکەت ون کرد، هەر دانەیەکیان یەک جار دەتباتە ژوورەوە. جارێکی تر پیشان نادرێنەوە.',
+  recoverySaved: 'هەڵمگرتن', memberName: 'ناو', memberAdd: 'زیادکردنی کەسێک', memberAdded: 'زیاد کرا',
+  memberAddedText: 'ئەمەی بۆ بنێرە. دوای چوونەژوورەوە دەتوانێت وشەی نهێنییەکە بگۆڕێت.',
+  memberNewPasswordHint: 'یەکەم وشەی نهێنی. دوای چوونەژوورەوە دەتوانێت بیگۆڕێت.',
+  memberPasswordHint: 'وشەی نهێنیی نوێ لە هەموو شوێنێک دەیباتە دەرەوە.', memberOff: 'هەژمار ناچالاک بێت', memberRemove: 'لابردن',
+  memberRemoveText: '{user} دەبرێتە دەرەوە و چیتر ناتوانێت بچێتە ژوورەوە.', twoStepReset: 'ڕێکخستنەوەی دوو هەنگاوی',
+  twoStepResetText: '{user} تا دووبارە ڕێکی نەخاتەوە تەنها بە وشەی نهێنی دەچێتە ژوورەوە. بۆ ئەو کاتەیە کە مۆبایلەکەی ون کردووە.',
+  lastSignIn: 'دوایین چوونەژوورەوە {t}',
+  teamHint: 'خاوەن بە وشەی نهێنیی بەڕێوەبەری سێرڤەر دەچێتە ژوورەوە. بەڕێوەبەر هەموو شتێک دەتوانێت، دەستکاریکەر ئاگادارکردنەوە، گرووپ و ناردنی خۆکار دەنێرێت و بەڕێوەیان دەبات، و بینەر تەنها سەیر دەکات.',
+  activityBy: 'لەلایەن', everyoneShort: 'هەمووان', adminToken: 'تۆکنی بەڕێوەبەر', activityEmpty: 'هێشتا هیچ شتێک نەگۆڕدراوە.',
+  activityKept: 'بۆ {n} ڕۆژ هەڵدەگیرێت.', 'act-auth.login': 'چووە ژوورەوە', 'act-auth.password': 'وشەی نهێنیی خۆی گۆڕی',
+  'act-auth.2fa_on': 'چوونەژوورەوەی دوو هەنگاویی هەڵکرد', 'act-auth.2fa_off': 'چوونەژوورەوەی دوو هەنگاویی کوژاندەوە',
+  'act-notification.create': 'ئاگادارکردنەوەی نارد', 'act-notification.broadcast': 'بۆ چەند ئەپێکی نارد',
+  'act-notification.update': 'ئاگادارکردنەوەیەکی گۆڕی', 'act-notification.delete': 'ئاگادارکردنەوەیەکی سڕییەوە',
+  'act-notification.archive': 'ئاگادارکردنەوەیەکی ئەرشیف کرد', 'act-notification.unarchive': 'ئاگادارکردنەوەیەکی گەڕاندەوە',
+  'act-notification.pick': 'تاقیکردنەوەیەکی A/Bـی کۆتایی پێهێنا', 'act-segment.create': 'گرووپێکی دروست کرد', 'act-segment.update': 'گرووپێکی گۆڕی',
+  'act-segment.delete': 'گرووپێکی سڕییەوە', 'act-automation.create': 'ناردنێکی خۆکاری دروست کرد', 'act-automation.update': 'ناردنێکی خۆکاری گۆڕی',
+  'act-automation.delete': 'ناردنێکی خۆکاری سڕییەوە', 'act-app.create': 'ئەپێکی دروست کرد', 'act-app.update': 'ڕێکخستنەکانی ئەپی گۆڕی',
+  'act-app.delete': 'ئەپێکی سڕییەوە', 'act-app.rotate_secret': 'کلیلی نهێنیی نوێی دروست کرد', 'act-app.rotate_public': 'کلیلی گشتیی نوێی دروست کرد',
+  'act-app.rotate_signing': 'نهێنیی واژۆی نوێی دروست کرد', 'act-key.create': 'کلیلێکی APIـی دروست کرد',
+  'act-key.revoke': 'کلیلێکی APIـی هەڵوەشاندەوە', 'act-settings.update': 'ڕێکخستنەکانی سێرڤەری گۆڕی', 'act-push.fcm.set': 'فایەربەیسی بەست',
+  'act-push.fcm.delete': 'پەیوەندیی فایەربەیسی پچڕاند', 'act-push.owner.add': 'ئامێر، چات یان ناونیشانێکی زیاد کرد',
+  'act-push.webhook.add': 'وێبهووکێکی زیاد کرد', 'act-push.subscription.delete': 'ئامێر، چات یان وێبهووکێکی لابرد',
+  'act-member.create': 'کەسێکی زیاد کرد', 'act-member.update': 'کەسێکی گۆڕی', 'act-member.delete': 'کەسێکی لابرد',
+  'act-member.2fa_reset': 'چوونەژوورەوەی دوو هەنگاویی کەسێکی ڕێکخستەوە', 'act-user.devices.delete': 'ئامێرەکانی بەکارهێنەرێکی لابرد',
+  'act-user.analytics.delete': 'ئاماری بەکارهێنەرێکی سڕییەوە', 'act-user.props': 'تایبەتمەندییەکانی بەکارهێنەرێکی دانا',
+  'act-user.email': 'ئیمەیڵی بەکارهێنەرێکی دانا', 'act-user.email.delete': 'ئیمەیڵی بەکارهێنەرێکی لابرد', overview: 'گشتی',
+  funnels: 'قیفەکان', retention: 'گەڕانەوە', newFunnel: 'قیفی نوێ', noFunnels: 'هێشتا هیچ قیفێکت دروست نەکردووە.',
+  funnelsIntro: 'قیف پیشانی دەدات چەند سەردانکەر چەند هەنگاوێک بە ڕیز دەبڕن و لە کوێدا وازدەهێنن: پەڕەی سەرەکی، نرخەکان، خۆتۆمارکردن، کڕین.',
+  funnelName: 'ناو', funnelNamePlaceholder: 'خۆتۆمارکردن', funnelSteps: 'هەنگاوەکان',
+  funnelStepsHint: 'دوو تا شەش هەنگاو، بەو ڕیزەی سەردانکەر دەبێت بیانبڕێت.', stepKind: 'جۆری هەنگاو', stepPage: 'پەڕەیەک دەبینێت',
+  stepEvent: 'ڕووداوێک ئەنجام دەدات', addStep: 'زیادکردنی هەنگاو', funnelResult: 'ئەنجام',
+  funnelFill: 'بۆ بینینی ژمارەکان هەموو هەنگاوەکان پڕ بکەوە.', funnelDrop: '{n} کەس لێرەدا وازیان هێنا ({p})',
+  funnelHint: 'هەر سەردانکەرێک یەک جار دەژمێردرێت. ئەو کەسەی نەچووبێتە ژوورەوە تەنها لە ماوەی یەک ڕۆژدا بەدوایدا دەچین.',
+  funnelTruncated: 'سەردانکەران لەوە زیاتر بوون کە بەدوای هەموویاندا بچین.',
+  keptOnly: 'بینینی پەڕە و ڕووداوەکان بۆ {n} ڕۆژ هەڵدەگیرێن، بۆیە ماوەی درێژتر کەمتر پیشان دەدات.', deleteFunnel: 'سڕینەوەی قیف',
+  deleteFunnelText: 'تەنها قیفەکە دەسڕدرێتەوە، نەک ئامارەکان.', retentionEmpty: 'هێشتا بەکارهێنەری ناسراو نییە.',
+  retentionIntro: 'کاتێک ماڵپەڕەکەت دەڵێت کێ چووەتە ژوورەوە، ئەمە پیشانی دەدات لەو بەکارهێنەرانەی لە هەفتەیەکدا یەکەم جار هاتوون، چەندیان لە هەفتەکانی دواتردا گەڕاونەتەوە.',
+  retentionHint: 'هەر ڕیزێک ئەو بەکارهێنەرانەیە کە یەکەم جار لەو هەفتەیەدا بینراون؛ ستوونەکان پیشانی دەدەن چەندیان لە هەر هەفتەیەکی دواتردا گەڕاونەتەوە. تەنها بەکارهێنەرانی ناسراو دەژمێردرێن.',
+  cohortWeek: 'هەفتەی', usersCol: 'بەکارهێنەران', weekFirst: 'هەفتەی ٠', weekN: 'هەفتەی {n}', weeksN: '{n} هەفتە', exportCsv: 'داگرتن وەک CSV',
+  exportText: 'فایلێک بۆ Excel یان Google Sheets، بۆ ئەو ماوەیەی سەیری دەکەیت.', download: 'داگرتن', expDays: 'ڕۆژ بە ڕۆژ',
+  expNotifications: 'ئاگادارکردنەوەکان لەگەڵ ژمارەکانیان', 'act-funnel.create': 'قیفێکی دروست کرد', 'act-funnel.update': 'قیفێکی گۆڕی',
+  'act-funnel.delete': 'قیفێکی سڕییەوە', backups: 'پاڵپشتگرتن', backupNow: 'ئێستا پاڵپشت بگرە', backupWorking: 'پاڵپشت دەگیرێت…',
+  backupMade: 'پاڵپشت گیرا', backupNever: 'هێشتا هیچ پاڵپشتێک نەگیراوە.', backupNeverShort: 'هێشتا نا', backupLast: 'دوایین پاڵپشت {t}',
+  backupFailed: 'پاڵپشتگرتنی {t} سەرنەکەوت:', backupRemoteOk: 'کۆپییەک لە کۆگادا هەیە.', backupRemoteFailed: 'کۆپییەکە نەگەیشتە کۆگا:',
+  backupSchedule: 'پاڵپشتگرتنی خۆکار', backupAuto: 'بە خۆکاری پاڵپشت بگرە', backupAutoShort: 'خۆکار', backupFailedShort: 'سەرنەکەوتوو',
+  backupEvery: 'هەر چەند جارێک', 'backupEvery-1': 'هەموو کاتژمێرێک', 'backupEvery-6': 'هەموو ٦ کاتژمێر جارێک',
+  'backupEvery-12': 'هەموو ١٢ کاتژمێر جارێک', 'backupEvery-24': 'هەموو ڕۆژێک', 'backupEvery-72': 'هەموو ٣ ڕۆژ جارێک',
+  'backupEvery-168': 'هەموو هەفتەیەک', backupEveryHours: 'هەموو {n} کاتژمێر جارێک', backupKeep: 'چەند پاڵپشت بمێنێتەوە',
+  backupKeepHint: 'پاڵپشتە کۆنترەکان دەسڕدرێنەوە، هەم لەسەر سێرڤەر و هەم لە کۆگادا.',
+  backupsHint: 'پاڵپشت کۆپییەکە لە هەموو شتێک: ئاگادارکردنەوەکان، بەکارهێنەران، ڕێکخستنەکان، کلیلەکان و ئامار. لە کاتی گرتنیدا سێرڤەر بەردەوام دەبێت لە کارکردن.',
+  storage: 'کۆپی بۆ کۆگا',
+  storageHint: 'هەر پاڵپشتێک دەتوانێت بچێتە کۆگایەکی گونجاو لەگەڵ S3ـیش، وەک Amazon S3، Cloudflare R2، Backblaze B2 یان MinIO، تا بە لەدەستچوونی ئەم سێرڤەرەش بمێنێتەوە.',
+  storageEndpoint: 'ناونیشانی خزمەتگوزاری', storageEndpointHint: 'بۆ Amazon S3 بەتاڵی بهێڵەوە.', storageBucket: 'باکێت',
+  storageRegion: 'ناوچە (Region)', storagePrefix: 'فۆڵدەر لە باکێتدا (ئارەزوومەندانە)', storageAccessKey: 'کلیلی دەستگەیشتن',
+  storageSecretKey: 'کلیلی نهێنی', storageSecretKept: 'نەگۆڕاو', storageSave: 'تاقیکردنەوە و پاشەکەوتکردن', storageConnected: 'کۆگا بەسترا',
+  storageRemove: 'کۆگاکە لاببرێت؟',
+  storageRemoveConfirm: 'پاڵپشتە نوێیەکان تەنها لەسەر ئەم سێرڤەرە دەمێننەوە. ئەو کۆپییانەی ئێستا لە کۆگادان ناسڕدرێنەوە.',
+  backupDelete: 'ئەم پاڵپشتە بسڕدرێتەوە؟', backupDeleteConfirm: 'پاڵپشتی {t} لەم سێرڤەرە دەسڕدرێتەوە. کۆپییەکەی ناو کۆگا دەمێنێتەوە.',
+  backupFiles: 'لەسەر ئەم سێرڤەرە', backupNone: 'هێشتا پاڵپشت نییە.', backupRestore: 'گەڕاندنەوە',
+  backupRestoreHint: 'بۆ گەڕاندنەوەی پاڵپشتێک، سێرڤەر بوەستێنە و ئەم فەرمانە لەسەری بە فایلی پاڵپشتەکە جێبەجێ بکە. ئەو داتایەی لەوێ بوو لە تەنیشتیدا هەڵدەگیرێت.',
+  backupFolder: 'فۆڵدەری پاڵپشتەکان:', sizeGB: '{n} گێگابایت', sizeMB: '{n} مێگابایت', sizeKB: '{n} کیلۆبایت',
+  'act-backup.settings': 'ڕێکخستنەکانی پاڵپشتگرتنی گۆڕی', 'act-backup.run': 'پاڵپشتی گرت', 'act-backup.delete': 'پاڵپشتێکی سڕییەوە',
+  'act-backup.download': 'پاڵپشتێکی داگرت',
+};
+
+const dicts = { en, fa, ckb };
 
 let current = 'en';
+
+const RTL = ['fa', 'ckb'];
 
 export function setLang(lang) {
   current = dicts[lang] ? lang : 'en';
   document.documentElement.lang = current;
-  document.documentElement.dir = current === 'fa' ? 'rtl' : 'ltr';
+  document.documentElement.dir = RTL.includes(current) ? 'rtl' : 'ltr';
 }
 
 export function lang() { return current; }
@@ -613,22 +901,74 @@ export function t(key, vars) {
   return s;
 }
 
-/** Number formatting with Persian digits in Persian. */
+// Browsers have no formatting data for Central Kurdish, so its numbers,
+// dates and "5 minutes ago" are made here: Arabic-Indic digits, and the
+// month names used in the Kurdistan Region with the Gregorian calendar.
+const CKB_NUM = new Intl.NumberFormat('en-US', { numberingSystem: 'arab' });
+const CKB_PLAIN = new Intl.NumberFormat('en-US', { numberingSystem: 'arab', useGrouping: false });
+const CKB_MONTHS = ['کانوونی دووەم', 'شوبات', 'ئازار', 'نیسان', 'ئایار', 'حوزەیران', 'تەممووز', 'ئاب', 'ئەیلوول', 'تشرینی یەکەم', 'تشرینی دووەم', 'کانوونی یەکەم'];
+const CKB_UNITS = { year: 'ساڵ', month: 'مانگ', week: 'هەفتە', day: 'ڕۆژ', hour: 'کاتژمێر', minute: 'خولەک' };
+const CKB_NEAR = {
+  day: { '-1': 'دوێنێ', 1: 'سبەی' }, week: { '-1': 'هەفتەی ڕابردوو', 1: 'هەفتەی داهاتوو' },
+  month: { '-1': 'مانگی ڕابردوو', 1: 'مانگی داهاتوو' }, year: { '-1': 'پار', 1: 'ساڵی داهاتوو' },
+};
+
+/** The parts of a date as numbers, in the viewer's time zone or in UTC. */
+function dateParts(date, utc) {
+  const f = new Intl.DateTimeFormat('en-GB', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: utc ? 'UTC' : undefined });
+  const p = {};
+  for (const { type, value } of f.formatToParts(date)) p[type] = Number(value);
+  return p;
+}
+
+const intlLocale = () => (current === 'fa' ? 'fa-IR' : 'en-GB');
+
+/** Number formatting with the digits of the language. */
 export function num(n) {
+  if (current === 'ckb') return CKB_NUM.format(n);
   return new Intl.NumberFormat(current === 'fa' ? 'fa-IR' : 'en-US').format(n);
 }
 
 export function dateTime(iso) {
   if (!iso) return '';
-  return new Intl.DateTimeFormat(current === 'fa' ? 'fa-IR' : 'en-GB', {
+  if (current === 'ckb') {
+    const p = dateParts(new Date(iso));
+    const two = (n) => CKB_PLAIN.format(n).padStart(2, '٠');
+    return `${CKB_PLAIN.format(p.day)}ی ${CKB_MONTHS[p.month - 1]}ی ${CKB_PLAIN.format(p.year)}، ${two(p.hour)}:${two(p.minute)}`;
+  }
+  return new Intl.DateTimeFormat(intlLocale(), {
     dateStyle: 'medium', timeStyle: 'short',
   }).format(new Date(iso));
+}
+
+/** A day of a chart or a table (YYYY-MM-DD, UTC): the day of the month, with the month when asked. */
+export function dayLabel(day, withMonth) {
+  const date = new Date(day + 'T00:00:00Z');
+  if (current === 'ckb') {
+    const p = dateParts(date, true);
+    return withMonth ? `${CKB_PLAIN.format(p.day)}ی ${CKB_MONTHS[p.month - 1]}` : CKB_PLAIN.format(p.day);
+  }
+  return new Intl.DateTimeFormat(intlLocale(), withMonth ? { day: 'numeric', month: 'short', timeZone: 'UTC' } : { day: 'numeric', timeZone: 'UTC' }).format(date);
 }
 
 export function relTime(iso) {
   const diff = (new Date(iso).getTime() - Date.now()) / 1000;
   const units = [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]];
-  const rtf = new Intl.RelativeTimeFormat(current === 'fa' ? 'fa' : 'en', { numeric: 'auto' });
-  for (const [u, s] of units) if (Math.abs(diff) >= s) return rtf.format(Math.round(diff / s), u);
+  for (const [u, s] of units) {
+    if (Math.abs(diff) < s) continue;
+    const n = Math.round(diff / s);
+    if (current !== 'ckb') return new Intl.RelativeTimeFormat(current === 'fa' ? 'fa' : 'en', { numeric: 'auto' }).format(n, u);
+    const near = CKB_NEAR[u] && CKB_NEAR[u][n];
+    if (near) return near;
+    return n < 0 ? `${CKB_PLAIN.format(-n)} ${CKB_UNITS[u]} لەمەوبەر` : `${CKB_PLAIN.format(n)} ${CKB_UNITS[u]}ی تر`;
+  }
   return t('justNow');
 }
+
+/** A country's name. Browsers have no Kurdish names, so Kurdish shows the English ones. */
+export function regionName(code) {
+  try { return new Intl.DisplayNames([current === 'fa' ? 'fa' : 'en'], { type: 'region' }).of(code); } catch { return code; }
+}
+
+/** What goes between the items of a list written in a sentence. */
+export function listSep() { return RTL.includes(current) ? '، ' : ', '; }
