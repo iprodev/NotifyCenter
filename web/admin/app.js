@@ -71,6 +71,8 @@ const PATHS = {
   send: '<path d="M14.54 21.69a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.03.94l7.93 3.18a2 2 0 0 1 1.11 1.11z"/><path d="m21.85 2.15-10.94 10.93"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   phone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+  download: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+  funnel: '<path d="M10 20a1 1 0 0 0 .55.9l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .52-1.34L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.74 1.67l7.22 7.99A2 2 0 0 1 10 14z"/>',
   mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
   shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
   ring: '<path d="M10.27 21a2 2 0 0 0 3.46 0M22 8c0-2.3-.8-4.3-2-6M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33M4 2C2.8 3.7 2 5.7 2 8"/>',
@@ -468,6 +470,27 @@ function topCard(title, ic, tabs) {
   return h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon(ic, 18), h('h2', { text: title })), h('div', { class: 'card-body' }, tabsEl, body));
 }
 
+/** The reports of the statistics tab. */
+function analyticsTabs(active) {
+  return h('div', { class: 'tabs an-tabs' }, [['', 'overview', 'chart'], ['funnels', 'funnels', 'funnel'], ['retention', 'retention', 'users']].map(([path, key, ic]) =>
+    h('a', { class: 'chip' + (active === path ? ' on' : ''), href: '#/analytics' + (path ? '/' + path : '') }, icon(ic, 14), t(key))));
+}
+
+/** What an export can hold, with the label of each choice. */
+const EXPORTS = [['days', 'expDays'], ['page', 'topPages'], ['entry', 'entryPages'], ['source', 'sources'], ['campaign', 'campaigns'], ['medium', 'mediums'],
+  ['device', 'deviceTypes'], ['browser', 'browsers'], ['os', 'systems'], ['country', 'countries'], ['event', 'events'],
+  ['conversion', 'notificationConversions'], ['notifications', 'expNotifications']];
+
+/** Asks what to download and starts the download of the CSV file. */
+async function exportDialog(appId, days) {
+  const what = await dialog((close) => {
+    const sel = h('select', { class: 'select' }, EXPORTS.map(([v, k]) => h('option', { value: v, text: t(k) })));
+    return { title: t('exportCsv'), text: t('exportText'), body: sel,
+      actions: [{ label: t('cancel') }, { label: t('download'), cls: 'primary', submit: true }], onSubmit: (c) => c(sel.value) };
+  });
+  if (what) window.location.href = `/v1/export?app=${encodeURIComponent(appId)}&what=${encodeURIComponent(what)}&days=${days}`;
+}
+
 async function viewAnalytics(parts, query) {
   // Segments and automations used to live here; old links still work.
   if (parts[0] === 'segments' || parts[0] === 'automations') {
@@ -475,6 +498,8 @@ async function viewAnalytics(parts, query) {
     go(parts.join('/') + (qs ? '?' + qs : ''));
     return null;
   }
+  if (parts[0] === 'funnels') return viewFunnels(parts.slice(1));
+  if (parts[0] === 'retention') return viewRetention();
   setTop({ title: t('analytics'), nav: 'analytics' });
   if (!currentApp()) return onboarding();
   const appId = currentApp().id;
@@ -483,6 +508,7 @@ async function viewAnalytics(parts, query) {
   const periods = h('div', { class: 'seg' }, AN_PERIODS.map(([d, k]) => h('button', { type: 'button', class: d === days ? 'on' : '',
     onclick: (e) => { days = d; store.set('nc-admin-an-days', String(d)); periods.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.target)); load(); } }, t(k))));
   const head = h('div', { class: 'an-head' }, periods,
+    h('button', { type: 'button', class: 'icon-btn', title: t('exportCsv'), 'aria-label': t('exportCsv'), onclick: () => exportDialog(appId, days) }, icon('download', 18)),
     h('button', { type: 'button', class: 'icon-btn', title: t('refresh'), 'aria-label': t('refresh'), onclick: () => load() }, icon('refresh', 18)));
 
   async function enable() {
@@ -557,7 +583,165 @@ async function viewAnalytics(parts, query) {
           h('div', { class: 'hint', style: 'margin-top:10px', text: t('knownUsersHint') })))));
   }
   load();
-  return h('div', { class: 'stack' }, head, box);
+  return h('div', { class: 'stack' }, analyticsTabs(''), head, box);
+}
+
+const stepText = (st) => (st.type === 'event' ? st.event : st.path + (st.match === 'prefix' ? '*' : ''));
+
+/** Funnels: the list, or one funnel with its steps and numbers. */
+async function viewFunnels(parts) {
+  if (!currentApp()) { setTop({ title: t('analytics'), nav: 'analytics' }); return onboarding(); }
+  const appId = currentApp().id;
+  if (parts[0]) return funnelPage(parts[0], appId);
+  setTop({ title: t('analytics'), nav: 'analytics', actions: [h('a', { class: 'btn primary sm', href: '#/analytics/funnels/new' }, icon('plus', 16), h('span', { text: t('newFunnel') }))] });
+  const res = await api('GET', '/v1/funnels?app=' + encodeURIComponent(appId));
+  const body = res.items.length
+    ? h('div', { class: 'card' }, h('div', { class: 'list' }, res.items.map((f) => h('a', { class: 'list-item', href: '#/analytics/funnels/' + encodeURIComponent(f.id) },
+      h('div', { class: 'kind', style: 'background:var(--accent-soft);color:var(--accent)' }, icon('funnel', 18)),
+      h('div', { class: 'grow' }, h('div', { class: 'ttl' }, h('bdi', { text: f.name })),
+        h('div', { class: 'meta' }, h('span', { class: 'm ltr', text: f.steps.map(stepText).join('  →  ') }))),
+      icon('chevron', 18, 'flip')))))
+    : h('div', { class: 'card empty', style: 'padding:36px 20px' }, h('div', { class: 'ill' }, icon('funnel', 28)),
+      h('h3', { text: t('noFunnels') }), h('p', { text: t('funnelsIntro') }),
+      h('a', { class: 'btn primary', href: '#/analytics/funnels/new' }, icon('plus', 16), t('newFunnel')));
+  return h('div', { class: 'stack' }, analyticsTabs('funnels'), body);
+}
+
+async function funnelPage(id, appId) {
+  const isNew = id === 'new';
+  const f = isNew ? { app: appId, name: '', steps: [{ type: 'page', path: '/', match: 'exact' }, { type: 'event', event: '' }] }
+    : await api('GET', `/v1/funnels/${encodeURIComponent(id)}?days=1`);
+  setTop({ title: isNew ? t('newFunnel') : f.name, back: 'analytics/funnels', nav: 'analytics', appChip: isNew ? true : 'static' });
+  const steps = f.steps.map((st) => ({ ...st }));
+  let days = Number(store.get('nc-admin-fn-days')) || 30;
+  const name = h('input', { class: 'input', dir: 'auto', maxlength: 80, required: true, value: f.name, placeholder: t('funnelNamePlaceholder') });
+  const stepsBox = h('div', { class: 'stack', style: 'gap:10px' });
+  const result = h('div');
+  const errEl = h('div', { class: 'err-text', hidden: true });
+  const ready = () => steps.length >= 2 && steps.every((st) => (st.type === 'event' ? (st.event || '').trim() : (st.path || '').startsWith('/')));
+  const payload = () => steps.map((st) => (st.type === 'event' ? { type: 'event', event: (st.event || '').trim() } : { type: 'page', path: (st.path || '').trim(), match: st.match || 'exact' }));
+  let timer; let run = 0;
+  const count = () => {
+    clearTimeout(timer);
+    if (!ready()) { clear(result).appendChild(h('div', { class: 'hint', text: t('funnelFill') })); return; }
+    timer = setTimeout(async () => {
+      const mine = ++run;
+      clear(result).appendChild(loading());
+      try {
+        const res = await api('POST', `/v1/funnels/preview?days=${days}`, { app: f.app, steps: payload() });
+        if (mine !== run) return;
+        drawResult(res);
+      } catch (ex) { if (mine === run) clear(result).appendChild(h('div', { class: 'err-text', text: fieldErrors(ex) })); }
+    }, 450);
+  };
+  const drawResult = (res) => {
+    const v = res.result.visitors;
+    const first = v[0] || 0;
+    const pctOf = (n, base) => (base ? num(Math.round((n / base) * 1000) / 10) + '%' : '—');
+    clear(result);
+    append(result, [
+      h('div', { class: 'fn' }, res.steps.map((st, i) => h('div', { class: 'fn-step' },
+        h('div', { class: 'fn-top' }, h('span', { class: 'ab-letter', text: num(i + 1) }),
+          h('span', { class: 'grow ltr fn-name', text: stepText(st) }),
+          h('b', { text: num(v[i]) }), h('span', { class: 'fn-pct', text: pctOf(v[i], first) })),
+        h('div', { class: 'fn-bar' }, h('i', { style: `width:${first ? Math.max(1.5, (100 * v[i]) / first) : 0}%` })),
+        i > 0 ? h('div', { class: 'fn-drop', text: v[i - 1] ? t('funnelDrop', { n: num(v[i - 1] - v[i]), p: pctOf(v[i - 1] - v[i], v[i - 1]) }) : ' ' }) : null))),
+      h('div', { class: 'hint', style: 'margin-top:10px', text: t('funnelHint') + (res.keptDays && days > res.keptDays ? ' ' + t('keptOnly', { n: num(res.keptDays) }) : '')
+        + (res.result.truncated ? ' ' + t('funnelTruncated') : '') }),
+    ]);
+  };
+  const drawSteps = () => {
+    clear(stepsBox);
+    steps.forEach((st, i) => {
+      const value = st.type === 'event'
+        ? h('input', { class: 'input', dir: 'ltr', value: st.event || '', placeholder: 'signup', 'aria-label': t('event'), oninput: (e) => { st.event = e.target.value; count(); } })
+        : h('input', { class: 'input mono', dir: 'ltr', value: st.path || '', placeholder: '/pricing', 'aria-label': t('page'), oninput: (e) => { st.path = e.target.value; count(); } });
+      stepsBox.appendChild(h('div', { class: 'ab-variant' },
+        h('div', { class: 'ab-head' }, h('span', { class: 'ab-letter', text: num(i + 1) }),
+          h('select', { class: 'select', style: 'width:auto', 'aria-label': t('stepKind'), onchange: (e) => { st.type = e.target.value; drawSteps(); count(); } },
+            [['page', t('stepPage')], ['event', t('stepEvent')]].map(([k, l]) => h('option', { value: k, text: l, selected: st.type === k }))),
+          h('span', { class: 'grow' }),
+          steps.length > 2 ? h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('delete'), onclick: () => { steps.splice(i, 1); drawSteps(); count(); } }, icon('x', 18)) : null),
+        value,
+        st.type === 'page' ? sw(t('includeSubpages'), st.match === 'prefix', (on) => { st.match = on ? 'prefix' : 'exact'; count(); }) : null));
+    });
+    if (steps.length < 6) {
+      stepsBox.appendChild(h('button', { type: 'button', class: 'btn sm', style: 'align-self:flex-start', onclick: () => { steps.push({ type: 'event', event: '' }); drawSteps(); count(); } },
+        icon('plus', 14), t('addStep')));
+    }
+  };
+  const periods = h('div', { class: 'seg' }, AN_PERIODS.map(([d, k]) => h('button', { type: 'button', class: d === days ? 'on' : '',
+    onclick: (e) => { days = d; store.set('nc-admin-fn-days', String(d)); periods.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.target)); count(); } }, t(k))));
+  const save = async (e) => {
+    e.preventDefault();
+    errEl.hidden = true;
+    try {
+      const body = { name: name.value.trim(), steps: payload() };
+      const saved = isNew ? await api('POST', '/v1/funnels', { app: f.app, ...body }) : await api('PATCH', '/v1/funnels/' + encodeURIComponent(id), body);
+      snack(t('saved'));
+      if (isNew) go('analytics/funnels/' + encodeURIComponent(saved.id)); else setTop({ title: saved.name, back: 'analytics/funnels', nav: 'analytics', appChip: 'static' });
+    } catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; }
+  };
+  const del = async () => {
+    if (!(await confirmDialog({ title: t('deleteFunnel'), text: t('deleteFunnelText'), confirm: t('delete'), danger: true }))) return;
+    try { await api('DELETE', '/v1/funnels/' + encodeURIComponent(id)); go('analytics/funnels'); } catch (err) { showError(err); }
+  };
+  drawSteps();
+  count();
+  return h('form', { class: 'stack', onsubmit: save },
+    h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('funnel', 18), h('h2', { text: t('funnelSteps') })),
+      h('div', { class: 'card-body' },
+        h('div', { class: 'field' }, h('label', { class: 'label', text: t('funnelName') }), name),
+        h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('funnelStepsHint') }),
+        stepsBox)),
+    h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('chart', 18), h('h2', { text: t('funnelResult') })),
+      h('div', { class: 'card-body' }, h('div', { class: 'an-head', style: 'margin-bottom:14px' }, periods), result)),
+    errEl,
+    h('div', { class: 'actions-row write-only', style: 'justify-content:space-between' },
+      isNew ? h('span') : h('button', { type: 'button', class: 'btn danger sm', onclick: del }, icon('trash', 15), t('delete')),
+      h('button', { type: 'submit', class: 'btn primary' }, t('save'))));
+}
+
+/** Weekly cohorts: of the users who came first in a week, how many came back later. */
+async function viewRetention() {
+  setTop({ title: t('analytics'), nav: 'analytics' });
+  if (!currentApp()) return onboarding();
+  const appId = currentApp().id;
+  let weeks = Number(store.get('nc-admin-rt-weeks')) || 8;
+  const box = h('div');
+  const load = async () => {
+    clear(box).appendChild(loading());
+    try {
+      const res = await api('GET', `/v1/analytics/retention?app=${encodeURIComponent(appId)}&weeks=${weeks}`);
+      clear(box);
+      if (!res.weeks.some((w) => w.users)) {
+        box.appendChild(h('div', { class: 'card empty', style: 'padding:36px 20px' }, h('div', { class: 'ill' }, icon('users', 28)),
+          h('h3', { text: t('retentionEmpty') }), h('p', { text: t('retentionIntro') })));
+        return;
+      }
+      const day = (d) => new Intl.DateTimeFormat(lang() === 'fa' ? 'fa-IR' : 'en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(d + 'T00:00:00Z'));
+      const cell = (n, base, i) => {
+        if (n == null) return h('td', { class: 'rt-none' });
+        const p = base ? n / base : 0;
+        // The first week is everyone by definition; the colour starts with the weeks after.
+        return h('td', { class: 'rt-cell', title: `${num(n)} / ${num(base)}`,
+          style: i === 0 || !base ? '' : `background:color-mix(in srgb, var(--accent) ${Math.round(8 + p * 62)}%, transparent)`,
+          text: base ? num(Math.round(p * 100)) + '%' : '—' });
+      };
+      box.appendChild(h('div', { class: 'card' },
+        h('div', { class: 'rt-wrap' }, h('table', { class: 'rt' },
+          h('thead', null, h('tr', null, h('th', { text: t('cohortWeek') }), h('th', { text: t('usersCol') }),
+            res.weeks.map((_, i) => h('th', { text: i === 0 ? t('weekFirst') : t('weekN', { n: num(i) }) })))),
+          h('tbody', null, res.weeks.map((w) => h('tr', null,
+            h('th', { class: 'rt-week', text: day(w.start) }), h('td', { class: 'rt-users', text: num(w.users) }),
+            res.weeks.map((_, i) => cell(w.returned[i], w.users, i)))))))));
+      box.appendChild(h('div', { class: 'hint', style: 'margin:10px 4px 0', text: t('retentionHint') + (res.keptDays && weeks * 7 > res.keptDays ? ' ' + t('keptOnly', { n: num(res.keptDays) }) : '') }));
+    } catch (err) { clear(box).appendChild(errorBox(err, load)); }
+  };
+  const pick = h('div', { class: 'seg' }, [4, 8, 12].map((n) => h('button', { type: 'button', class: n === weeks ? 'on' : '',
+    onclick: (e) => { weeks = n; store.set('nc-admin-rt-weeks', String(n)); pick.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.target)); load(); } }, t('weeksN', { n: num(n) }))));
+  load();
+  return h('div', { class: 'stack' }, analyticsTabs('retention'), h('div', { class: 'an-head' }, pick), box);
 }
 
 // ---- Segments ----

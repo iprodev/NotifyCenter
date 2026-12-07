@@ -2384,6 +2384,487 @@
     "description": "Scope: manage. variant 0 keeps the notification's own content."
    }
   },
+  "/v1/analytics/retention": {
+   "get": {
+    "summary": "Weekly cohorts: how many new users come back",
+    "tags": [
+     "Analytics"
+    ],
+    "responses": {
+     "200": {
+      "description": "Cohorts, oldest first",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "app": {
+           "type": "string"
+          },
+          "weeks": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Cohort"
+           }
+          },
+          "keptDays": {
+           "type": "integer"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "app",
+      "in": "query",
+      "required": false,
+      "description": "App ID, with the admin token",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "weeks",
+      "in": "query",
+      "required": false,
+      "description": "1–26, default 8",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "description": "Scope: manage. Known users only."
+   }
+  },
+  "/v1/export": {
+   "get": {
+    "summary": "Download statistics or notifications as CSV",
+    "tags": [
+     "Analytics"
+    ],
+    "responses": {
+     "200": {
+      "description": "A CSV file (UTF-8)",
+      "content": {
+       "text/csv": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "app",
+      "in": "query",
+      "required": false,
+      "description": "App ID, with the admin token",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "what",
+      "in": "query",
+      "required": false,
+      "description": "days (default), notifications, or a list: page, entry, source, medium, campaign, device, browser, os, country, event, conversion",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "days",
+      "in": "query",
+      "required": false,
+      "description": "So many days ending today, default 30",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "required": false,
+      "description": "First day, like 2026-12-01",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "required": false,
+      "description": "Last day",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "description": "Scope: manage."
+   }
+  },
+  "/v1/funnels": {
+   "get": {
+    "summary": "List funnels",
+    "tags": [
+     "Analytics"
+    ],
+    "responses": {
+     "200": {
+      "description": "Funnels",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Funnel"
+           }
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "app",
+      "in": "query",
+      "required": false,
+      "description": "App ID, with the admin token",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "description": "Scope: manage."
+   },
+   "post": {
+    "summary": "Save a funnel",
+    "tags": [
+     "Analytics"
+    ],
+    "responses": {
+     "201": {
+      "description": "Saved",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Funnel"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FunnelInput"
+       }
+      }
+     }
+    },
+    "description": "Scope: manage."
+   }
+  },
+  "/v1/funnels/preview": {
+   "post": {
+    "summary": "Count the steps of a funnel that is not saved",
+    "tags": [
+     "Analytics"
+    ],
+    "responses": {
+     "200": {
+      "description": "Numbers",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FunnelReport"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FunnelInput"
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "days",
+      "in": "query",
+      "required": false,
+      "description": "So many days ending today, default 30",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "description": "Scope: manage."
+   }
+  },
+  "/v1/funnels/{id}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "A funnel with its numbers",
+    "tags": [
+     "Analytics"
+    ],
+    "responses": {
+     "200": {
+      "description": "Funnel",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FunnelReport"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "days",
+      "in": "query",
+      "required": false,
+      "description": "So many days ending today, default 30",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "required": false,
+      "description": "First day",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "required": false,
+      "description": "Last day",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "description": "Scope: manage."
+   },
+   "patch": {
+    "summary": "Change a funnel",
+    "tags": [
+     "Analytics"
+    ],
+    "responses": {
+     "200": {
+      "description": "Funnel",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Funnel"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FunnelInput"
+       }
+      }
+     }
+    },
+    "description": "Scope: manage."
+   },
+   "delete": {
+    "summary": "Delete a funnel",
+    "tags": [
+     "Analytics"
+    ],
+    "responses": {
+     "204": {
+      "description": "Deleted"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Scope: manage."
+   }
+  },
   "/v1/segments": {
    "get": {
     "summary": "List the segments of an app",
@@ -6178,6 +6659,169 @@
     "required": [
      "conditions"
     ],
+    "additionalProperties": false
+   },
+   "FunnelStep": {
+    "type": "object",
+    "properties": {
+     "type": {
+      "type": "string",
+      "enum": [
+       "page",
+       "event"
+      ]
+     },
+     "path": {
+      "type": "string",
+      "description": "For page: a path starting with /"
+     },
+     "match": {
+      "type": "string",
+      "enum": [
+       "exact",
+       "prefix"
+      ],
+      "description": "prefix also counts the pages under the path"
+     },
+     "event": {
+      "type": "string",
+      "description": "For event: its name"
+     }
+    },
+    "required": [
+     "type"
+    ],
+    "additionalProperties": false
+   },
+   "Funnel": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "app": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "steps": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/FunnelStep"
+      }
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "additionalProperties": false
+   },
+   "FunnelInput": {
+    "type": "object",
+    "properties": {
+     "app": {
+      "type": "string",
+      "description": "With the admin token"
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 80
+     },
+     "steps": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/FunnelStep"
+      },
+      "minItems": 2,
+      "maxItems": 6
+     }
+    },
+    "additionalProperties": false
+   },
+   "FunnelResult": {
+    "type": "object",
+    "properties": {
+     "from": {
+      "type": "string"
+     },
+     "to": {
+      "type": "string"
+     },
+     "visitors": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "description": "How many visitors took each step, after the one before"
+     },
+     "truncated": {
+      "type": "boolean",
+      "description": "There were too many visitors to follow them all"
+     }
+    },
+    "additionalProperties": false
+   },
+   "FunnelReport": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "app": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "steps": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/FunnelStep"
+      }
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "result": {
+      "$ref": "#/components/schemas/FunnelResult"
+     },
+     "keptDays": {
+      "type": "integer",
+      "description": "Raw page views and events are kept this long"
+     }
+    },
+    "additionalProperties": false
+   },
+   "Cohort": {
+    "type": "object",
+    "properties": {
+     "start": {
+      "type": "string",
+      "description": "First day of the week"
+     },
+     "users": {
+      "type": "integer",
+      "description": "Users first seen that week"
+     },
+     "returned": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "description": "How many of them were seen in that week, the week after, and so on"
+     }
+    },
     "additionalProperties": false
    },
    "Segment": {

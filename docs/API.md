@@ -10,7 +10,7 @@ A running server also serves this reference at `/docs`, an OpenAPI 3.1 descripti
 - [Push for clients](#push-for-clients): Web Push, FCM, Telegram, opens
 - [Notifications](#notifications): create, send to several apps, list, get, update, archive, delete, preview, delivery report
 - [One user](#one-user): send to all of a user's devices, list and remove them
-- [Site statistics](#site-statistics): page views, visitors, sources, devices, events, conversions, [segments](#segments) and [automations](#automations)
+- [Site statistics](#site-statistics): page views, visitors, sources, devices, events, conversions, [funnels](#funnels), [retention](#retention), [CSV export](#csv-export), [segments](#segments) and [automations](#automations)
 - [Apps](#apps): settings, API keys
 - [Push administration](#push-administration)
 - [Overview](#overview)
@@ -480,6 +480,29 @@ It works for signed-in users and for anonymous device IDs: the SDK sends the vis
 
 - `GET /v1/notifications/{id}/conversions` (scope manage): `{ "enabled": true, "attributionHours": 24, "clicked": 310, "conversions": 120, "amount": 3480, "rate": 0.39, "events": [{ "name": "purchase", "count": 104, "amount": 3480 }, { "name": "signup", "count": 16, "amount": 0 }] }`. `rate` is conversions per user who clicked.
 - In the report, `lists.conversion` ranks notifications by the events credited to them in the period, and `titles` names them.
+
+### Funnels
+
+A funnel counts how many visitors take two to six steps in order, and where they drop out. A step is a page viewed (`{ "type": "page", "path": "/pricing", "match": "prefix" }`; `prefix` also counts the pages under it) or an event done (`{ "type": "event", "event": "signup" }`).
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/v1/funnels?app=shop` | `{ "items": [<funnel>] }` |
+| `POST` | `/v1/funnels` | `{ "name", "steps": [...] }` saves one |
+| `POST` | `/v1/funnels/preview?days=30` | The numbers of steps that are not saved |
+| `GET` | `/v1/funnels/{id}?days=30` | The funnel with `"result": { "from", "to", "visitors": [964, 553, 256, 148] }` and `keptDays`. Takes `from` and `to` like the report |
+| `PATCH` | `/v1/funnels/{id}` | Changes the name and the steps |
+| `DELETE` | `/v1/funnels/{id}` | |
+
+Scope: manage. `visitors[i]` took steps 1 to i+1, each after the one before. A visitor counts once; a signed-in user over the whole period, an anonymous one only within a day, because their identity changes daily. Funnels read the raw page views and events, which are kept for `NC_ANALYTICS_DAYS`.
+
+### Retention
+
+`GET /v1/analytics/retention?app=shop&weeks=8` (scope manage; 1 to 26 weeks): `{ "weeks": [{ "start": "2026-10-13", "users": 41, "returned": [41, 34, 36, …] }], "keptDays": 90 }`. Each entry is the users first seen in the seven days from `start`; `returned[0]` is that week (everyone), `returned[1]` how many of them were seen in the week after, and so on up to this week. Only known users count.
+
+### CSV export
+
+`GET /v1/export?app=shop&what=days&days=30` (scope manage) downloads a CSV file that Excel and Google Sheets open. `what` is `days` (a line per day: visitors, page views, visits, events), `notifications` (every notification of the app with what it reached), or a list of the report: `page`, `entry`, `source`, `medium`, `campaign`, `device`, `browser`, `os`, `country`, `event`, `conversion`. The period is given like for the report. Values that a spreadsheet would read as a formula get a leading `'`.
 
 ### `POST /v1/track`
 

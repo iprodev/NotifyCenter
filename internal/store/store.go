@@ -524,6 +524,18 @@ CREATE TABLE audit_log (
 );
 CREATE INDEX idx_audit_log_at ON audit_log(at);
 `,
+	// 11: saved funnels.
+	`
+CREATE TABLE funnels (
+  id         TEXT PRIMARY KEY,
+  app_id     TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  steps      TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX idx_funnels_app ON funnels(app_id, name);
+`,
 }
 
 // ErrOldSchema means the database was made by a development build whose

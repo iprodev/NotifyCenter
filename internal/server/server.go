@@ -137,6 +137,14 @@ func (s *Server) Handler() http.Handler {
 
 	// Site statistics.
 	mux.Handle("GET /v1/analytics", s.manage(model.ScopeManage, s.handleAnalytics))
+	mux.Handle("GET /v1/analytics/retention", s.manage(model.ScopeManage, s.handleRetention))
+	mux.Handle("GET /v1/export", s.manage(model.ScopeManage, s.handleExport))
+	mux.Handle("GET /v1/funnels", s.manage(model.ScopeManage, s.handleListFunnels))
+	mux.Handle("POST /v1/funnels", s.manage(model.ScopeManage, s.handleCreateFunnel))
+	mux.Handle("POST /v1/funnels/preview", s.look(model.ScopeManage, s.handlePreviewFunnel))
+	mux.Handle("GET /v1/funnels/{id}", s.manage(model.ScopeManage, s.handleGetFunnel))
+	mux.Handle("PATCH /v1/funnels/{id}", s.manage(model.ScopeManage, s.handleUpdateFunnel))
+	mux.Handle("DELETE /v1/funnels/{id}", s.manage(model.ScopeManage, s.handleDeleteFunnel))
 	mux.Handle("POST /v1/track", s.manage(model.ScopePublish, s.handleTrack))
 	mux.Handle("GET /v1/notifications/{id}/conversions", s.manage(model.ScopeManage, s.handleConversions))
 	mux.Handle("GET /v1/notifications/{id}/variants", s.manage(model.ScopeManage, s.handleVariants))

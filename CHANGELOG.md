@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Funnels, retention and CSV export
+- **Funnels**: two to six steps (a page viewed, an event done), how many visitors take each in order, and how many drop out where. Saved per app; the numbers follow the steps as you edit them.
+- **Retention**: weekly cohorts of known users. Of those who came first in a week, how many came back in each week after.
+- **CSV export** of the daily numbers, every list of the report (pages, sources, countries, events and so on) and the notifications with what they reached.
+- Panel: the Statistics tab has Overview, Funnels and Retention, and a download button. API: `/v1/funnels`, `GET /v1/analytics/retention`, `GET /v1/export`.
+
 ### Team, two-step sign-in and an activity log
 - **Panel users with roles.** Next to the owner you can add people who sign in with a user name of their own: **admins** do everything, **editors** send and manage notifications, segments and automations, **viewers** only look. Settings → Team.
 - **Two-step sign-in** for any account, with an authenticator app (a QR code to scan) and eight one-time recovery codes. Admins can reset a member's; `notifycenter 2fa-off` on the server is the way back in for an owner who lost the phone.

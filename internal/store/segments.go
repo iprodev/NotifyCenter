@@ -370,3 +370,88 @@ ON CONFLICT(automation_id, user_id) DO UPDATE SET sent_at = excluded.sent_at`, a
 	}
 	return tx.Commit()
 }
+
+// ---------------------------------------------------------------------------
+// Funnels
+
+const funnelCols = `id, app_id, name, steps, created_at, updated_at`
+
+func scanFunnel(row interface{ Scan(...any) error }) (model.Funnel, error) {
+	var f model.Funnel
+	var steps string
+	var created, updated int64
+	if err := row.Scan(&f.ID, &f.App, &f.Name, &steps, &created, &updated); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return f, ErrNotFound
+		}
+		return f, err
+	}
+	if json.Unmarshal([]byte(steps), &f.Steps) != nil || f.Steps == nil {
+		f.Steps = []model.FunnelStep{}
+	}
+	f.CreatedAt, f.UpdatedAt = fromMS(created), fromMS(updated)
+	return f, nil
+}
+
+// CreateFunnel saves a funnel.
+func (s *Store) CreateFunnel(ctx context.Context, in model.FunnelInput) (model.Funnel, error) {
+	id := "fun_" + ids.New()
+	now := ms(s.Now())
+	_, err := s.db.ExecContext(ctx, `INSERT INTO funnels(`+funnelCols+`) VALUES(?, ?, ?, ?, ?, ?)`,
+		id, in.App, in.Name, mustJSON(in.Steps), now, now)
+	if err != nil {
+		if isForeignKey(err) {
+			return model.Funnel{}, &model.ValidationError{Fields: []model.FieldError{{Field: "app", Message: "app does not exist"}}}
+		}
+		return model.Funnel{}, err
+	}
+	return s.GetFunnel(ctx, id)
+}
+
+// GetFunnel loads a funnel.
+func (s *Store) GetFunnel(ctx context.Context, id string) (model.Funnel, error) {
+	return scanFunnel(s.db.QueryRowContext(ctx, `SELECT `+funnelCols+` FROM funnels WHERE id = ?`, id))
+}
+
+// ListFunnels lists the funnels of an app.
+func (s *Store) ListFunnels(ctx context.Context, app string) ([]model.Funnel, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+funnelCols+` FROM funnels WHERE app_id = ? ORDER BY name COLLATE NOCASE`, app)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Funnel{}
+	for rows.Next() {
+		f, err := scanFunnel(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// UpdateFunnel changes a funnel's name and steps.
+func (s *Store) UpdateFunnel(ctx context.Context, id string, in model.FunnelInput) (model.Funnel, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE funnels SET name = ?, steps = ?, updated_at = ? WHERE id = ?`,
+		in.Name, mustJSON(in.Steps), ms(s.Now()), id)
+	if err != nil {
+		return model.Funnel{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return model.Funnel{}, ErrNotFound
+	}
+	return s.GetFunnel(ctx, id)
+}
+
+// DeleteFunnel deletes a funnel.
+func (s *Store) DeleteFunnel(ctx context.Context, id string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM funnels WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
