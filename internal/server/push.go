@@ -435,9 +435,37 @@ func (s *Server) loadJob(ctx context.Context, job store.PushJob, apps *appCache)
 	return n, sub, app, true
 }
 
+// holdBack applies the app's quiet hours and daily cap to a delivery that
+// is about to be sent, and reports whether it must not go out now. Urgent
+// notifications, the owner's own devices and webhooks are never held.
+func (s *Server) holdBack(ctx context.Context, job store.PushJob, n model.Notification, sub store.Subscription, app model.App) bool {
+	if n.Urgent || sub.Owner || sub.Kind == store.KindWebhook {
+		return false
+	}
+	now := s.store.Now()
+	if until := app.Delivery.QuietUntil(now); !until.IsZero() {
+		if err := s.store.HoldJob(ctx, job, until, "waiting for the quiet hours to end"); err != nil {
+			s.warnOnce("hold", "push delivery", "error", err)
+		}
+		return true
+	}
+	if max := app.Delivery.MaxPerDay; max > 0 && sub.User != "" {
+		got, err := s.store.PushedToUser(ctx, app.ID, sub.User, n.ID, now.Add(-24*time.Hour))
+		if err != nil {
+			s.warnOnce("cap", "push delivery", "error", err)
+			return false
+		}
+		if got >= max {
+			_ = s.store.DropJob(ctx, job, "the user's daily limit of push notifications was reached")
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) deliver(ctx context.Context, job store.PushJob, apps *appCache) {
 	n, sub, app, ok := s.loadJob(ctx, job, apps)
-	if !ok {
+	if !ok || s.holdBack(ctx, job, n, sub, app) {
 		return
 	}
 	o := s.sendPush(ctx, app, n, sub, job.ID)
@@ -493,7 +521,7 @@ func (s *Server) telegramOnce(ctx context.Context) (int, time.Duration) {
 	sent := 0
 	for _, job := range jobs {
 		n, sub, app, ok := s.loadJob(ctx, job, apps)
-		if !ok {
+		if !ok || s.holdBack(ctx, job, n, sub, app) {
 			continue
 		}
 		if at := lim.Reserve(sub.Address); !at.IsZero() {

@@ -11,7 +11,7 @@ import (
 	"github.com/iprodev/notifycenter/internal/model"
 )
 
-const appCols = `id, name, public_key, secret_hint, allowed_origins, signing_secret, require_signature, fcm_credentials, created_at, updated_at, appearance, analytics`
+const appCols = `id, name, public_key, secret_hint, allowed_origins, signing_secret, require_signature, fcm_credentials, created_at, updated_at, appearance, analytics, delivery`
 
 func newPublicKey() string     { return ids.Token("pk_", 24) }
 func newSecretKey() string     { return ids.Token("sk_", 40) }
@@ -21,10 +21,10 @@ func hint(secret string) string { return secret[len(secret)-4:] }
 
 func scanApp(row interface{ Scan(...any) error }) (model.App, error) {
 	var a model.App
-	var origins, fcm, appearance, analytics string
+	var origins, fcm, appearance, analytics, delivery string
 	var requireSig int
 	var created, updated int64
-	if err := row.Scan(&a.ID, &a.Name, &a.PublicKey, &a.SecretHint, &origins, &a.SigningSecret, &requireSig, &fcm, &created, &updated, &appearance, &analytics); err != nil {
+	if err := row.Scan(&a.ID, &a.Name, &a.PublicKey, &a.SecretHint, &origins, &a.SigningSecret, &requireSig, &fcm, &created, &updated, &appearance, &analytics, &delivery); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return a, ErrNotFound
 		}
@@ -36,6 +36,7 @@ func scanApp(row interface{ Scan(...any) error }) (model.App, error) {
 		a.Appearance = model.AppAppearance{}
 	}
 	_ = json.Unmarshal([]byte(analytics), &a.Analytics)
+	_ = json.Unmarshal([]byte(delivery), &a.Delivery)
 	if a.Analytics.AttributionHours == 0 {
 		a.Analytics.AttributionHours = model.DefaultAttributionHours
 	}
@@ -63,10 +64,10 @@ func (s *Store) CreateApp(ctx context.Context, in model.AppInput) (model.App, st
 	// them anyone with the public key can read any user's inbox.
 	requireSig := in.RequireSignedUsers == nil || *in.RequireSignedUsers
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO apps(id, name, public_key, secret_hash, secret_hint, allowed_origins, signing_secret, require_signature, created_at, updated_at, appearance, analytics)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO apps(id, name, public_key, secret_hash, secret_hint, allowed_origins, signing_secret, require_signature, created_at, updated_at, appearance, analytics, delivery)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		in.ID, in.Name, newPublicKey(), ids.Hash(secret), hint(secret), string(origins), newSigningSecret(), boolInt(requireSig), now, now,
-		appearanceJSON(in.Appearance), analyticsJSON(in.Analytics))
+		appearanceJSON(in.Appearance), analyticsJSON(in.Analytics), deliveryJSON(in.Delivery))
 	if err != nil {
 		if isUnique(err) {
 			return model.App{}, "", ErrConflict
@@ -172,7 +173,10 @@ FROM app_counts c`+filter, args...)
 // Settings left nil keep their value.
 func (s *Store) UpdateApp(ctx context.Context, id string, in model.AppInput) (model.App, error) {
 	origins, _ := json.Marshal(in.AllowedOrigins)
-	var appearance, analytics any
+	var appearance, analytics, delivery any
+	if in.Delivery != nil {
+		delivery = deliveryJSON(in.Delivery)
+	}
 	if in.Appearance != nil {
 		appearance = appearanceJSON(in.Appearance)
 	}
@@ -181,8 +185,8 @@ func (s *Store) UpdateApp(ctx context.Context, id string, in model.AppInput) (mo
 	}
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE apps SET name = ?, allowed_origins = ?, require_signature = COALESCE(?, require_signature),
-		 appearance = COALESCE(?, appearance), analytics = COALESCE(?, analytics), updated_at = ? WHERE id = ?`,
-		in.Name, string(origins), boolPtr(in.RequireSignedUsers), appearance, analytics, ms(s.Now()), id)
+		 appearance = COALESCE(?, appearance), analytics = COALESCE(?, analytics), delivery = COALESCE(?, delivery), updated_at = ? WHERE id = ?`,
+		in.Name, string(origins), boolPtr(in.RequireSignedUsers), appearance, analytics, delivery, ms(s.Now()), id)
 	if err != nil {
 		return model.App{}, err
 	}
@@ -303,6 +307,13 @@ func analyticsJSON(a *model.AppAnalytics) string {
 		return "{}"
 	}
 	return mustJSON(a)
+}
+
+func deliveryJSON(d *model.AppDelivery) string {
+	if d == nil {
+		return "{}"
+	}
+	return mustJSON(d)
 }
 
 func isForeignKey(err error) bool {

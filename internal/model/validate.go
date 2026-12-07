@@ -128,7 +128,9 @@ type NotificationInput struct {
 	Variants []Variant `json:"variants"`
 	// Push also delivers the notification as a push message (Web Push,
 	// FCM and Telegram) when it starts.
-	Push     bool       `json:"push"`
+	Push bool `json:"push"`
+	// Urgent makes the push ignore the app's quiet hours and daily cap.
+	Urgent   bool       `json:"urgent"`
 	Target   Target     `json:"target"`
 	StartsAt *time.Time `json:"startsAt"`
 	EndsAt   *time.Time `json:"endsAt"`
@@ -451,6 +453,8 @@ type AppInput struct {
 	Appearance AppAppearance `json:"appearance"`
 	// Analytics replaces the site statistics settings when not nil.
 	Analytics *AppAnalytics `json:"analytics"`
+	// Delivery replaces the quiet hours and the daily cap when not nil.
+	Delivery *AppDelivery `json:"delivery"`
 }
 
 // Normalize validates an app input. When creating, the ID is required.
@@ -493,6 +497,9 @@ func (in *AppInput) Normalize(creating bool) error {
 		if a.AttributionHours < 1 || a.AttributionHours > 720 {
 			ve.add("analytics.attributionHours", "must be between 1 and 720")
 		}
+	}
+	if in.Delivery != nil {
+		in.Delivery.normalize(ve)
 	}
 	return ve.orNil()
 }

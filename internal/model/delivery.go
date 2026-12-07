@@ -1,0 +1,93 @@
+package model
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// MaxPerDayLimit is the largest daily cap an app can set.
+const MaxPerDayLimit = 1000
+
+// AppDelivery limits when and how often an app's users are pushed.
+type AppDelivery struct {
+	// QuietStart and QuietEnd are a daily window, "22:00" to "08:00", in
+	// TimeZone, in which pushes wait. Both empty means no quiet hours.
+	QuietStart string `json:"quietStart"`
+	QuietEnd   string `json:"quietEnd"`
+	// TimeZone is an IANA name such as Europe/Stockholm; empty is UTC.
+	TimeZone string `json:"timeZone"`
+	// MaxPerDay caps, per user and 24 hours, the notifications pushed and
+	// the automatic notifications sent. 0 means no cap.
+	MaxPerDay int `json:"maxPerDay"`
+}
+
+var clockRe = regexp.MustCompile(`^([01][0-9]|2[0-3]):([0-5][0-9])$`)
+
+func clockMinutes(s string) (int, bool) {
+	m := clockRe.FindStringSubmatch(s)
+	if m == nil {
+		return 0, false
+	}
+	h, _ := strconv.Atoi(m[1])
+	min, _ := strconv.Atoi(m[2])
+	return h*60 + min, true
+}
+
+func (d *AppDelivery) normalize(ve *ValidationError) {
+	d.QuietStart, d.QuietEnd, d.TimeZone = strings.TrimSpace(d.QuietStart), strings.TrimSpace(d.QuietEnd), strings.TrimSpace(d.TimeZone)
+	if (d.QuietStart == "") != (d.QuietEnd == "") {
+		ve.add("delivery.quietEnd", "set both the start and the end of the quiet hours, or neither")
+	}
+	if d.QuietStart != "" {
+		if _, ok := clockMinutes(d.QuietStart); !ok {
+			ve.add("delivery.quietStart", "must be a time like 22:00")
+		}
+	}
+	if d.QuietEnd != "" {
+		if _, ok := clockMinutes(d.QuietEnd); !ok {
+			ve.add("delivery.quietEnd", "must be a time like 08:00")
+		}
+	}
+	if d.QuietStart != "" && d.QuietStart == d.QuietEnd {
+		ve.add("delivery.quietEnd", "must differ from the start")
+	}
+	if d.TimeZone != "" {
+		if _, err := time.LoadLocation(d.TimeZone); err != nil || d.TimeZone == "Local" {
+			ve.add("delivery.timeZone", "must be a time zone name like Europe/Stockholm")
+		}
+	}
+	if d.MaxPerDay < 0 || d.MaxPerDay > MaxPerDayLimit {
+		ve.add("delivery.maxPerDay", "must be between 0 and %d", MaxPerDayLimit)
+	}
+}
+
+// QuietUntil returns when the quiet hours that contain t end, or the zero
+// time when t is outside them.
+func (d AppDelivery) QuietUntil(t time.Time) time.Time {
+	start, ok1 := clockMinutes(d.QuietStart)
+	end, ok2 := clockMinutes(d.QuietEnd)
+	if !ok1 || !ok2 || start == end {
+		return time.Time{}
+	}
+	loc := time.UTC
+	if d.TimeZone != "" {
+		if l, err := time.LoadLocation(d.TimeZone); err == nil {
+			loc = l
+		}
+	}
+	local := t.In(loc)
+	now := local.Hour()*60 + local.Minute()
+	y, m, day := local.Date()
+	at := func(dayOffset int) time.Time { return time.Date(y, m, day+dayOffset, end/60, end%60, 0, 0, loc) }
+	switch {
+	case start < end && now >= start && now < end:
+		return at(0)
+	case start > end && now >= start: // over midnight, before it
+		return at(1)
+	case start > end && now < end: // over midnight, after it
+		return at(0)
+	}
+	return time.Time{}
+}

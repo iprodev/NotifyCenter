@@ -456,6 +456,25 @@ func (s *Store) DeferJob(ctx context.Context, job PushJob, at time.Time) error {
 	return err
 }
 
+// HoldJob moves a delivery to a later time and says why, without counting
+// an attempt: quiet hours.
+func (s *Store) HoldJob(ctx context.Context, job PushJob, at time.Time, note string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE push_deliveries SET next_at = ?, error = ? WHERE id = ? AND status = 'pending'`, ms(at), clip(note, 500), job.ID)
+	return err
+}
+
+// PushedToUser counts the notifications of app, other than except, that
+// were pushed to user since a time: at least one of their devices or chats
+// got each.
+func (s *Store) PushedToUser(ctx context.Context, app, user, except string, since time.Time) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `
+SELECT COUNT(DISTINCT notification_id) FROM push_deliveries INDEXED BY idx_push_deliveries_user
+WHERE app_id = ? AND user_id = ? AND user_id <> '' AND status = 'delivered' AND delivered_at >= ? AND notification_id <> ?`,
+		app, user, ms(since), except).Scan(&n)
+	return n, err
+}
+
 // RetryJob schedules another attempt.
 func (s *Store) RetryJob(ctx context.Context, job PushJob, at time.Time, errText string) error {
 	errText = clip(errText, 500)

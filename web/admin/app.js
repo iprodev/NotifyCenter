@@ -1193,7 +1193,7 @@ function fromNotification(n, duplicate) {
     endMode: n.endsAt && !duplicate ? 'custom' : 'never', endsAt: duplicate ? '' : toLocalInput(n.endsAt),
     audience: n.target.segment ? 'segment' : n.target.users.length ? 'users' : 'all', users: n.target.users.join('\n'), segment: n.target.segment || '',
     platforms: [...n.target.platforms], locales: n.target.locales.join(', '), tags: n.target.tags.join(', '),
-    minVersion: n.target.minVersion, maxVersion: n.target.maxVersion, draft: n.draft, look: lookFrom(n.appearance),
+    minVersion: n.target.minVersion, maxVersion: n.target.maxVersion, draft: n.draft, look: lookFrom(n.appearance), urgent: !!n.urgent,
     variants: (n.variants || []).map((v) => ({ title: '', body: '', url: '', ...JSON.parse(JSON.stringify(v)) })),
   };
 }
@@ -1203,7 +1203,7 @@ function blankForm(app) {
     app: app || '', display: 'inbox', level: 'info', title: '', body: '', format: 'text', translations: {},
     imageUrl: '', url: '', push: false, actions: [], data: '{}', priority: 0, dismissible: true, inbox: null,
     appMode: 'one', apps: [], startMode: 'now', startsAt: '', endMode: 'never', endsAt: '', audience: 'all', users: '', segment: '',
-    platforms: [], locales: '', tags: '', minVersion: '', maxVersion: '', draft: false, look: blankLook(), variants: [],
+    platforms: [], locales: '', tags: '', minVersion: '', maxVersion: '', draft: false, look: blankLook(), variants: [], urgent: false,
   };
 }
 
@@ -1251,6 +1251,7 @@ function buildPayload(f, { forPreview } = {}) {
   };
   p.draft = !!f.draft;
   p.push = !!f.push;
+  p.urgent = !!f.push && !!f.urgent;
   return p;
 }
 
@@ -1438,6 +1439,7 @@ async function viewCompose(parts, query) {
     parts.push(sec(t('behavior'),
       toggle(t('sendPush'), !!f.push, (v) => { f.push = v; render(); }),
       h('div', { class: 'hint', style: 'margin:-2px 0 10px', text: t('pushHint') }),
+      f.push ? toggle(t('urgent'), !!f.urgent, (v) => { f.urgent = v; }) : null,
       toggle(t('dismissible'), f.dismissible, (v) => { f.dismissible = v; }),
       toggle(t('showInInbox'), f.display === 'inbox' ? true : (f.inbox ?? inboxDefault), (v) => { f.inbox = v; }, f.display === 'inbox'),
       h('div', { style: 'margin-top:10px' }, field(t('priority'), markInvalid(bind(f, 'priority', { type: 'number', min: 0, max: 100, step: 1, inputmode: 'numeric', style: 'max-width:140px' }), 'priority'), { hint: t('priorityHint'), error: err('priority') }))));
@@ -1671,8 +1673,8 @@ async function viewDetail(parts) {
           h('dt', { text: t('priority') }), h('dd', { text: num(n.priority) }),
           n.url ? [h('dt', { text: t('link') }), h('dd', { class: 'ltr', style: 'text-align:start;overflow-wrap:anywhere' },
             /^https?:\/\//.test(n.url) ? h('a', { href: n.url, target: '_blank', rel: 'noopener noreferrer', text: n.url }) : h('code', { text: n.url }))] : null,
-          h('dt', { text: t('push') }), h('dd', { text: !n.push ? t('pushOff') : n.pushedAt
-            ? t('pushStat', { sent: num(s.pushSent || 0), failed: num(s.pushFailed || 0) }) : t('pushWaiting') }),
+          h('dt', { text: t('push') }), h('dd', { text: (!n.push ? t('pushOff') : n.pushedAt
+            ? t('pushStat', { sent: num(s.pushSent || 0), failed: num(s.pushFailed || 0) }) : t('pushWaiting')) + (n.push && n.urgent ? ' · ' + t('urgentShort') : '') }),
           Object.keys(n.translations).length ? [h('dt', { text: t('translations') }), h('dd', { dir: 'ltr', style: 'text-align:start', text: Object.keys(n.translations).join(', ') })] : null))),
     h('div', { class: 'preview-col' }, preview.node));
 }
@@ -1982,6 +1984,55 @@ function statsCard(app, onChange) {
         return h('div', { class: 'field', style: 'margin-top:12px' }, h('label', { class: 'label', text: t('attributionHours') }), hours,
           h('div', { class: 'hint', text: t('attributionHint') }));
       })()));
+}
+
+/** Quiet hours and the daily cap of an app's pushes. */
+function limitsCard(app) {
+  const d = { quietStart: '', quietEnd: '', timeZone: '', maxPerDay: 0, ...(app.delivery || {}) };
+  const local = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } })();
+  const st = { on: !!d.quietStart, from: d.quietStart || '22:00', to: d.quietEnd || '08:00', zone: d.timeZone || local, max: d.maxPerDay || 0 };
+  let zones = [];
+  try { zones = Intl.supportedValuesOf('timeZone'); } catch { /* an old browser: only the current choice */ }
+  zones = [...new Set(['UTC', st.zone, ...zones])];
+  const errEl = h('div', { class: 'err-text', hidden: true });
+  const times = h('div', { class: 'row', style: 'margin-top:12px' });
+  const drawTimes = () => {
+    clear(times);
+    times.hidden = !st.on;
+    if (!st.on) return;
+    const time = (key, label) => h('div', { class: 'field' }, h('label', { class: 'label', text: label }),
+      h('input', { class: 'input', type: 'time', dir: 'ltr', value: st[key], required: true, onchange: (e) => { st[key] = e.target.value; } }));
+    append(times, [time('from', t('quietFrom')), time('to', t('quietTo'))]);
+  };
+  const zoneField = h('div', { class: 'field', style: 'margin-top:12px' }, h('label', { class: 'label', text: t('timeZone') }),
+    h('select', { class: 'select', dir: 'ltr', onchange: (e) => { st.zone = e.target.value; } }, zones.map((z) => h('option', { value: z, text: z, selected: z === st.zone }))));
+  const drawZone = () => { zoneField.hidden = !st.on; };
+  drawTimes(); drawZone();
+  const save = async (e) => {
+    e.preventDefault();
+    errEl.hidden = true;
+    const btn = e.currentTarget.querySelector('[type=submit]');
+    btn.disabled = true;
+    try {
+      const updated = await api('PATCH', '/v1/apps/' + encodeURIComponent(app.id), { delivery: {
+        quietStart: st.on ? st.from : '', quietEnd: st.on ? st.to : '', timeZone: st.on ? st.zone : '', maxPerDay: Number(st.max) || 0 } });
+      app.delivery = updated.delivery;
+      state.apps = null;
+      snack(t('updated'));
+    } catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; }
+    btn.disabled = false;
+  };
+  return h('form', { class: 'card', onsubmit: save },
+    h('div', { class: 'card-head' }, icon('clock', 18), h('h2', { text: t('limits') })),
+    h('div', { class: 'card-body' },
+      sw(t('quietHours'), st.on, (v) => { st.on = v; drawTimes(); drawZone(); }),
+      h('div', { class: 'hint', style: 'margin-top:4px', text: t('quietHoursHint') }),
+      times, zoneField,
+      h('div', { class: 'field', style: 'margin-top:14px' }, h('label', { class: 'label', text: t('maxPerDay') }),
+        h('input', { class: 'input', type: 'number', min: 0, max: 1000, step: 1, inputmode: 'numeric', dir: 'ltr', style: 'max-width:120px', value: st.max, oninput: (e) => { st.max = e.target.value; } }),
+        h('div', { class: 'hint', text: t('maxPerDayHint') })),
+      errEl,
+      h('div', { style: 'margin-top:14px;display:flex;justify-content:flex-end' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')))));
 }
 
 /** The app's default appearance per display type. */
@@ -2526,6 +2577,7 @@ function settingsPush(app) {
     clear(box);
     append(box, [
       setGroup(t('channels'), channels),
+      limitsCard(app),
       h('div', { class: 'card' },
         h('div', { class: 'card-head' }, h('h2', { text: t('ownerDevices') })),
         h('div', { class: 'card-body' },
