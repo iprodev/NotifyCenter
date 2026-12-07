@@ -39,8 +39,10 @@ func newFakeBrowser() fakeBrowser {
 	return fakeBrowser{key: k, auth: a}
 }
 
+// subscription is what PushSubscription.toJSON() gives in Chrome and
+// Firefox, expirationTime included.
 func (b fakeBrowser) subscription(endpoint string) map[string]any {
-	return map[string]any{"endpoint": endpoint, "keys": map[string]string{
+	return map[string]any{"endpoint": endpoint, "expirationTime": nil, "keys": map[string]string{
 		"p256dh": b64.EncodeToString(b.key.PublicKey().Bytes()), "auth": b64.EncodeToString(b.auth),
 	}}
 }
@@ -562,5 +564,44 @@ func TestTelegramResumesFromSavedOffset(t *testing.T) {
 	tg.mu.Unlock()
 	if first != 41 {
 		t.Fatalf("polling started at offset %v, want the saved 41", first)
+	}
+}
+
+// Browsers differ in what toJSON() of a subscription holds: Chrome and
+// Firefox add expirationTime (null, or a time), Safari leaves it out.
+func TestSubscriptionShapesOfBrowsers(t *testing.T) {
+	e := newEnv(t)
+	a := e.app("shop")
+	fake := newFakePushService(t)
+	e.usePushHTTP(fake.srv.Client())
+	for name, expiration := range map[string]any{"chrome": nil, "expiring": 1790000000000.5, "safari": "absent"} {
+		sub := newFakeBrowser().subscription(fake.srv.URL + "/" + name)
+		switch expiration {
+		case "absent":
+			delete(sub, "expirationTime")
+		default:
+			sub["expirationTime"] = expiration
+		}
+		r := e.do("POST", "/v1/push/subscriptions", map[string]any{"user": name, "type": "webpush", "subscription": sub}, "X-App-Key", a.pk)
+		if r.code != http.StatusCreated {
+			t.Errorf("%s as a user: %d %s", name, r.code, r.body)
+		}
+		if r := e.admin("POST", "/v1/apps/shop/push/owner", map[string]any{"subscription": sub, "label": name}); r.code != http.StatusCreated {
+			t.Errorf("%s as the owner: %d %s", name, r.code, r.body)
+		}
+	}
+	// The push still reaches them.
+	e.publish(a, map[string]any{"title": "Hi", "push": true})
+	e.pushNow()
+	for _, name := range []string{"chrome", "expiring", "safari"} {
+		if n := len(fake.take("/" + name)); n != 1 {
+			t.Errorf("%s got %d pushes", name, n)
+		}
+	}
+	// Anything else unknown is still refused, so typos do not pass silently.
+	sub := newFakeBrowser().subscription(fake.srv.URL + "/x")
+	sub["endpoints"] = "typo"
+	if r := e.do("POST", "/v1/push/subscriptions", map[string]any{"user": "x", "type": "webpush", "subscription": sub}, "X-App-Key", a.pk); r.code != http.StatusBadRequest {
+		t.Errorf("an unknown field: %d", r.code)
 	}
 }

@@ -6431,6 +6431,9 @@
       "type": "string",
       "format": "uri"
      },
+     "expirationTime": {
+      "description": "As the browser gives it, usually null; accepted and not used"
+     },
      "keys": {
       "type": "object",
       "properties": {
@@ -6451,7 +6454,9 @@
     "required": [
      "endpoint",
      "keys"
-    ]
+    ],
+    "additionalProperties": false,
+    "description": "What PushSubscription.toJSON() gives in the browser"
    },
    "PushSubscription": {
     "type": "object",
