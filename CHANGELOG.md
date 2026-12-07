@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### A/B tests
+- A notification can have up to three **variants** (B, C, D) next to its own content (A): another title, text, link or image. Users are split evenly and each always gets the same version, in the inbox and in pushes.
+- The notification's page shows how each version did: users who saw it, click rate and conversions, and which one leads once every version was seen by 30 users. **Use for everyone** ends the test with one version.
+- In the editor, variants are under **More settings → A/B test**, and the preview switches between A, B, C and D.
+- API: `variants` on a notification, `GET /v1/notifications/{id}/variants`, `POST /v1/notifications/{id}/variants/{variant}/pick`, and `?variant=` on the preview.
+
 ## 1.6.0 — 2026-12-06
 
 A simpler admin panel. Nothing changes in the API, the database or the SDKs.

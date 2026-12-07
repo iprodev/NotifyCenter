@@ -248,6 +248,7 @@ A **Web Push** message is encrypted JSON (`aes128gcm`, RFC 8291) for the service
 | `endsAt` | time or null | null | Must be after `startsAt` |
 | `ttl` | seconds | — | Input only: sets `endsAt = startsAt + ttl` |
 | `draft` | bool | `false` | Drafts are never delivered |
+| `variants` | array | `[]` | Makes it an [A/B test](#ab-tests): up to 3 other contents, `{ "title", "body", "url", "imageUrl", "translations" }` |
 | `push` | bool | `false` | Also send it as a push notification when it starts. See [Push for clients](#push-for-clients) |
 
 Read-only fields: `id`, `status` (`draft`, `scheduled`, `active`, `expired` or `archived`), `automation` (the [automation](#automations) that sent it, if one did), `pushedAt`, `archivedAt`, `createdAt`, `updatedAt` and `stats` (`seen`, `read`, `clicked`, `dismissed`, counted in unique users, and `pushSent`, `pushFailed`, `pushOpened`, counted per device, chat or webhook).
@@ -334,6 +335,21 @@ The delivery report: every device, chat and webhook the notification was pushed 
 The counts are kept up to date as deliveries change, so the report costs the same for a push to ten devices or to a million. The per-device rows are kept for `NC_DELIVERY_DAYS` (30 by default). After that the answer has `"pruned": true` and no items, but `summary` and `byKind` stay. For pushes made before 1.4, only a summary taken from the notification's stats remains. `detailsDays` says how long details are kept.
 
 Opens are counted when the browser's service worker or the app reports them (`POST /v1/push/opened`), and when a Telegram or webhook link goes through `/v1/push/open/…`. An opened push also counts as a click of the user.
+
+### A/B tests
+
+A notification with `variants` is shown in two to four versions: its own content (A) and each variant (B, C, D). A user always gets the same one, in the inbox, in pushes and in the links of Telegram and webhook messages; users are split evenly. Fields a variant leaves empty stay as in A.
+
+```json
+{ "title": "20% off until Friday", "url": "/pricing",
+  "variants": [{ "title": "Until Friday only: pay 20% less" }, { "title": "Get the yearly plan for less", "body": "This week's offer" }] }
+```
+
+- `GET /v1/notifications/{id}/variants` (scope manage): `{ "items": [{ "variant": 0, "name": "A", "title": "…", "stats": { "seen": 510, "read": 402, "clicked": 96, "dismissed": 12 }, "clickRate": 0.19, "conversions": 31, "amount": 899, "conversionRate": 0.06, "events": [{ "name": "purchase", "count": 31, "amount": 899 }] }, …], "leader": 0, "minSeen": 30 }`. The rates are per user who saw that version. `leader` is the version with the best conversion rate (or, without conversions, the best click rate), and `null` until every version was seen by `minSeen` users or when they tie.
+- `POST /v1/notifications/{id}/variants/{variant}/pick` (scope manage) ends the test: that version becomes the notification for everyone (`0` keeps A) and `variants` is emptied. The numbers already counted stay.
+- `POST /v1/preview?variant=1` renders the first variant.
+
+A variant's text is in the notification's default language. Give it `translations` (`{ "fa": { "title": "…", "body": "…" } }`) for other languages; without one, users of a translated language see the notification's own translation. Changing the number of variants after the notification started moves users between versions, so set them before publishing.
 
 ### `POST /v1/preview?locale=fa`
 

@@ -43,8 +43,8 @@ func (s *Store) RecordEvents(ctx context.Context, app, user string, events []Eve
 	}
 	defer tx.Rollback()
 	upsert, err := tx.PrepareContext(ctx, `
-INSERT INTO user_states(notification_id, user_id, app_id, seen_at, read_at, clicked_at, dismissed_at)
-SELECT n.id, ?1, n.app_id, ?3, ?4, ?5, ?6 FROM notifications n
+INSERT INTO user_states(notification_id, user_id, app_id, seen_at, read_at, clicked_at, dismissed_at, variant)
+SELECT n.id, ?1, n.app_id, ?3, ?4, ?5, ?6, ?8 % (COALESCE(json_array_length(n.extra, '$.variants'), 0) + 1) FROM notifications n
 WHERE n.id = ?2 AND n.app_id = ?7
   AND (n.user_count = 0 OR EXISTS (SELECT 1 FROM notification_users u WHERE u.notification_id = n.id AND u.user_id = ?1))
 ON CONFLICT(notification_id, user_id) DO UPDATE SET
@@ -72,7 +72,8 @@ ON CONFLICT(notification_id, user_id) DO UPDATE SET
 			case model.EventDismiss:
 				dismissed = now
 			}
-			res, err = upsert.ExecContext(ctx, user, ev.ID, seen, read, clicked, dismissed, app)
+			// The same split as model.Notification.VariantOf.
+			res, err = upsert.ExecContext(ctx, user, ev.ID, seen, read, clicked, dismissed, app, int64(model.VariantHash(ev.ID, user)))
 		}
 		if err != nil {
 			return 0, err
@@ -216,15 +217,21 @@ func itoa(n int) string {
 }
 
 // LastClick returns the notification of app that user clicked last, at or
-// after since, or "" when there is none.
-func (s *Store) LastClick(ctx context.Context, app, user string, since time.Time) (string, error) {
-	var id string
-	err := s.db.QueryRowContext(ctx, `
-SELECT notification_id FROM user_states INDEXED BY idx_user_states_clicks
-WHERE app_id = ? AND user_id = ? AND clicked_at IS NOT NULL AND clicked_at >= ?
-ORDER BY clicked_at DESC LIMIT 1`, app, user, ms(since)).Scan(&id)
+// after since, or "" when there is none. arm is 0 unless that notification
+// is an A/B test; then it is 1 for its own content, 2 for the first
+// variant and so on.
+func (s *Store) LastClick(ctx context.Context, app, user string, since time.Time) (id string, arm int, err error) {
+	var variant, variants int
+	err = s.db.QueryRowContext(ctx, `
+SELECT st.notification_id, st.variant, COALESCE(json_array_length(n.extra, '$.variants'), 0)
+FROM user_states st INDEXED BY idx_user_states_clicks JOIN notifications n ON n.id = st.notification_id
+WHERE st.app_id = ? AND st.user_id = ? AND st.clicked_at IS NOT NULL AND st.clicked_at >= ?
+ORDER BY st.clicked_at DESC LIMIT 1`, app, user, ms(since)).Scan(&id, &variant, &variants)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+		return "", 0, nil
 	}
-	return id, err
+	if variants > 0 {
+		arm = variant + 1
+	}
+	return id, arm, err
 }

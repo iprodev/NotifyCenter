@@ -209,6 +209,11 @@ const en = {
   moreSettings: 'More settings', sendTo: 'Send to', buttonsAndImage: 'Buttons and image', noEnd: 'No end',
   endsIn1h: 'Ends in 1 hour', endsIn1d: 'Ends in 1 day', endsIn7d: 'Ends in 7 days', endsAt: 'Ends {t}',
   appsN: '{n} apps', withPush: 'Push', noPush: 'No push', buttonsN: '{n} buttons', filtered: 'Filtered',
+  // A/B test
+  abTest: 'A/B test', abHint: 'Each user gets the notification as written above (A) or one of these, always the same one. Fields left empty stay as in A.',
+  variantN: 'Variant {n}', addVariant: 'Add a variant', abSummary: 'A/B test of {n}', leading: 'Leading', useForEveryone: 'Use for everyone',
+  pickConfirm: 'From now on everyone gets variant {n}, and the test ends.', picked: 'Variant {n} is now the notification',
+  abWaiting: 'A leader is named once every variant was seen by {n} users.', abLeaderHint: 'The leader brings the most conversions per user who saw it; without conversions, the most clicks.',
 };
 
 const fa = {
@@ -401,6 +406,11 @@ const fa = {
   moreSettings: 'تنظیمات بیشتر', sendTo: 'ارسال به', buttonsAndImage: 'دکمه‌ها و تصویر', noEnd: 'بدون پایان',
   endsIn1h: 'پایان تا ۱ ساعت', endsIn1d: 'پایان تا ۱ روز', endsIn7d: 'پایان تا ۷ روز', endsAt: 'پایان {t}',
   appsN: '{n} اپ', withPush: 'با پوش', noPush: 'بدون پوش', buttonsN: '{n} دکمه', filtered: 'با فیلتر',
+  // A/B test
+  abTest: 'تست A/B', abHint: 'هر کاربر یا همان اعلان بالا (A) را می‌گیرد یا یکی از این نسخه‌ها را، و همیشه همان را. هر خانه‌ای خالی بماند مثل A است.',
+  variantN: 'نسخه‌ی {n}', addVariant: 'افزودن نسخه', abSummary: 'تست A/B با {n} نسخه', leading: 'جلوتر', useForEveryone: 'برای همه',
+  pickConfirm: 'از این به بعد همه نسخه‌ی {n} را می‌گیرند و تست تمام می‌شود.', picked: 'نسخه‌ی {n} حالا خود اعلان است',
+  abWaiting: 'وقتی هر نسخه را {n} کاربر دیده باشند، نسخه‌ی جلوتر مشخص می‌شود.', abLeaderHint: 'نسخه‌ی جلوتر به نسبت بیننده‌هایش بیشترین تبدیل را آورده؛ اگر تبدیلی نباشد، بیشترین کلیک را.',
 };
 
 const dicts = { en, fa };

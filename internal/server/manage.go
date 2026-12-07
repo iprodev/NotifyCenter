@@ -273,9 +273,11 @@ func (s *Server) handleUpdateNotification(w http.ResponseWriter, r *http.Request
 		return
 	}
 	in := existing.ToInput()
-	for _, field := range []string{"translations", "data", "actions"} {
+	for _, field := range []string{"translations", "data", "actions", "variants"} {
 		if _, ok := present[field]; ok {
 			switch field {
+			case "variants":
+				in.Variants = nil
 			case "translations":
 				in.Translations = nil
 			case "data":
@@ -489,9 +491,13 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	}
 	n := model.Notification{
 		ID: "preview", App: in.App, Display: in.Display, Level: in.Level, Title: in.Title, Body: in.Body,
-		Format: in.Format, Translations: in.Translations, ImageURL: in.ImageURL, Actions: in.Actions,
+		Format: in.Format, Translations: in.Translations, ImageURL: in.ImageURL, URL: in.URL, Actions: in.Actions,
 		Data: in.Data, Priority: in.Priority, Dismissible: *in.Dismissible, Inbox: *in.Inbox,
-		Appearance: in.Appearance, Target: in.Target, StartsAt: now.Add(-time.Minute),
+		Appearance: in.Appearance, Target: in.Target, StartsAt: now.Add(-time.Minute), Variants: in.Variants,
+	}
+	// ?variant=1 shows the first variant of an A/B test, and so on.
+	if v, err := strconv.Atoi(r.URL.Query().Get("variant")); err == nil {
+		n = n.WithVariant(v)
 	}
 	var defaults model.AppAppearance
 	if app, err := s.store.GetApp(r.Context(), in.App); err == nil {

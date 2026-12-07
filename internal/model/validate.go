@@ -123,6 +123,9 @@ type NotificationInput struct {
 	Inbox        *bool                  `json:"inbox"`
 	// Appearance overrides the app's display settings for this one.
 	Appearance Appearance `json:"appearance"`
+	// Variants turn the notification into an A/B test: each user gets the
+	// notification's own content or one of these.
+	Variants []Variant `json:"variants"`
 	// Push also delivers the notification as a push message (Web Push,
 	// FCM and Telegram) when it starts.
 	Push     bool       `json:"push"`
@@ -294,6 +297,7 @@ func (in *NotificationInput) Normalize(now time.Time) error {
 	}
 
 	in.Appearance.normalize(in.Display, "appearance", ve)
+	in.Variants = normalizeVariants(in.Variants, ve)
 
 	normalizeTarget(&in.Target, ve)
 

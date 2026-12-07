@@ -78,10 +78,10 @@ func (s *Server) handleCollect(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
-	notification := ""
+	notification, arm := "", 0
 	for _, in := range inputs {
 		if in.Kind == analytics.KindEvent && credit != "" {
-			if notification, err = s.creditedTo(r.Context(), app, credit); err != nil {
+			if notification, arm, err = s.creditedTo(r.Context(), app, credit); err != nil {
 				s.internal(w, err)
 				return
 			}
@@ -97,7 +97,7 @@ func (s *Server) handleCollect(w http.ResponseWriter, r *http.Request) {
 	for _, in := range inputs {
 		in.App, in.Visitor, in.User, in.Agent, in.Country = app.ID, visitor, user, agent, country
 		if in.Kind == analytics.KindEvent {
-			in.Notification = notification
+			in.Notification, in.Arm = notification, arm
 		}
 		s.collector.Add(in)
 	}
@@ -133,8 +133,9 @@ func (s *Server) collectVisitor(r *http.Request, app model.App, req collectReque
 }
 
 // creditedTo returns the notification of app that user clicked last within
-// the app's attribution window, or "".
-func (s *Server) creditedTo(ctx context.Context, app model.App, user string) (string, error) {
+// the app's attribution window, or "", and which content of its A/B test
+// the user had (see store.LastClick).
+func (s *Server) creditedTo(ctx context.Context, app model.App, user string) (string, int, error) {
 	hours := app.Analytics.AttributionHours
 	if hours <= 0 {
 		hours = model.DefaultAttributionHours
@@ -210,13 +211,13 @@ func (s *Server) handleTrack(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusAccepted, map[string]any{"accepted": 0, "reason": "statistics are off for this app"})
 		return
 	}
-	notification, err := s.creditedTo(r.Context(), app, user)
+	notification, arm, err := s.creditedTo(r.Context(), app, user)
 	if err != nil {
 		s.internal(w, err)
 		return
 	}
 	for _, in := range inputs {
-		in.App, in.Visitor, in.User, in.Notification, in.NoSession = app.ID, "u:"+user, user, notification, true
+		in.App, in.Visitor, in.User, in.Notification, in.Arm, in.NoSession = app.ID, "u:"+user, user, notification, arm, true
 		s.collector.Add(in)
 	}
 	s.automationHits(r.Context(), app.ID, user, inputs)

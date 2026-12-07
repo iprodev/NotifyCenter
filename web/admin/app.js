@@ -895,7 +895,10 @@ async function renderPreview(box, input, opts = {}) {
   if (!NC) return;
   try {
     const locale = opts.locale || '';
-    const item = await api('POST', '/v1/preview' + (locale ? '?locale=' + encodeURIComponent(locale) : ''), input);
+    const q = new URLSearchParams();
+    if (locale) q.set('locale', locale);
+    if (opts.variant) q.set('variant', opts.variant);
+    const item = await api('POST', '/v1/preview' + (q.size ? '?' + q : ''), input);
     clear(box);
     NC.preview(box, item, { theme: opts.theme || document.documentElement.getAttribute('data-theme'), locale: locale || lang() });
   } catch (err) {
@@ -906,8 +909,20 @@ async function renderPreview(box, input, opts = {}) {
 function previewPanel(getInput, locales, opts = {}) {
   let theme = document.documentElement.getAttribute('data-theme');
   let locale = '';
+  let variant = 0;
   const box = h('div', { class: 'preview-box' + (theme === 'dark' ? ' dark-bg' : '') });
   const themeSeg = h('div', { class: 'seg' });
+  // Which content of an A/B test is shown.
+  const varSeg = h('div', { class: 'seg', hidden: true });
+  const fillVariants = (count) => {
+    if (variant > count) variant = 0;
+    varSeg.hidden = !count;
+    clear(varSeg);
+    for (let v = 0; v <= count; v++) {
+      varSeg.appendChild(h('button', { type: 'button', class: variant === v ? 'on' : '', 'aria-pressed': variant === v ? 'true' : 'false',
+        onclick: () => { variant = v; fillVariants(count); refresh(); } }, 'ABCD'[v]));
+    }
+  };
   const locSel = h('select', { class: 'select', style: 'width:auto;min-height:34px;padding-top:4px;padding-bottom:4px;font-size:13.5px', onchange: () => { locale = locSel.value; refresh(); } });
   const fillLocales = (list) => {
     clear(locSel).appendChild(h('option', { value: '', text: t('defaultLang') }));
@@ -925,15 +940,16 @@ function previewPanel(getInput, locales, opts = {}) {
   let timer;
   const refresh = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => renderPreview(box, getInput(), { theme, locale }), 250);
+    timer = setTimeout(() => renderPreview(box, getInput(), { theme, locale, variant }), 250);
   };
   drawTheme();
   fillLocales(locales || []);
+  fillVariants(opts.variants || 0);
   const node = h('div', { class: 'card' },
-    h('div', { class: 'card-head' }, h('h3', { text: t('preview') }), locSel, themeSeg),
+    h('div', { class: 'card-head' }, h('h3', { text: t('preview') }), varSeg, locSel, themeSeg),
     h('div', { class: 'card-body' }, box));
   refresh();
-  return { node, refresh, setLocales: fillLocales };
+  return { node, refresh, setLocales: fillLocales, setVariants: (count) => { fillVariants(count); refresh(); } };
 }
 
 // ---------------------------------------------------------------------------
@@ -1178,6 +1194,7 @@ function fromNotification(n, duplicate) {
     audience: n.target.segment ? 'segment' : n.target.users.length ? 'users' : 'all', users: n.target.users.join('\n'), segment: n.target.segment || '',
     platforms: [...n.target.platforms], locales: n.target.locales.join(', '), tags: n.target.tags.join(', '),
     minVersion: n.target.minVersion, maxVersion: n.target.maxVersion, draft: n.draft, look: lookFrom(n.appearance),
+    variants: (n.variants || []).map((v) => ({ title: '', body: '', url: '', ...JSON.parse(JSON.stringify(v)) })),
   };
 }
 
@@ -1186,8 +1203,15 @@ function blankForm(app) {
     app: app || '', display: 'inbox', level: 'info', title: '', body: '', format: 'text', translations: {},
     imageUrl: '', url: '', push: false, actions: [], data: '{}', priority: 0, dismissible: true, inbox: null,
     appMode: 'one', apps: [], startMode: 'now', startsAt: '', endMode: 'never', endsAt: '', audience: 'all', users: '', segment: '',
-    platforms: [], locales: '', tags: '', minVersion: '', maxVersion: '', draft: false, look: blankLook(),
+    platforms: [], locales: '', tags: '', minVersion: '', maxVersion: '', draft: false, look: blankLook(), variants: [],
   };
+}
+
+/** The variants of an A/B test that say something; fields left empty stay as in the notification. */
+function variantsPayload(list) {
+  return (list || []).map((v) => ({ title: (v.title || '').trim() || undefined, body: (v.body || '').trim() || undefined,
+    url: (v.url || '').trim() || undefined, imageUrl: v.imageUrl || undefined, translations: v.translations || undefined }))
+    .filter((v) => v.title || v.body || v.url || v.imageUrl || v.translations);
 }
 
 const splitList = (s) => String(s || '').split(/[\s,،]+/).map((x) => x.trim()).filter(Boolean);
@@ -1204,6 +1228,7 @@ function buildPayload(f, { forPreview } = {}) {
   };
   if (f.display !== 'inbox' && f.inbox != null) p.inbox = f.inbox;
   if (f.display !== 'inbox') p.appearance = lookPayload(f.look);
+  p.variants = variantsPayload(f.variants);
   for (const [loc, tr] of Object.entries(f.translations)) {
     const actions = (tr.actions || []).slice(0, p.actions.length);
     if (tr.title || tr.body || actions.some(Boolean)) p.translations[loc] = { title: tr.title || undefined, body: tr.body || undefined, actions };
@@ -1261,7 +1286,7 @@ async function viewCompose(parts, query) {
   let errors = {};
   let activeLoc = '';
   const formEl = h('div', { class: 'stack' });
-  const preview = previewPanel(() => buildPayload(f, { forPreview: true }), Object.keys(f.translations));
+  const preview = previewPanel(() => buildPayload(f, { forPreview: true }), Object.keys(f.translations), { variants: variantsPayload(f.variants).length });
   const changed = () => preview.refresh();
 
   // Input bound to a key of an object.
@@ -1434,6 +1459,27 @@ async function viewCompose(parts, query) {
       h('div', { class: 'hint', style: 'margin-top:8px', text: t('buttonsHint') }),
       h('div', { style: 'margin-top:14px' }, field(t('image'), markInvalid(bind(f, 'imageUrl', { type: 'url', inputmode: 'url', dir: 'ltr', placeholder: 'https://…', autocapitalize: 'off' }), 'imageUrl'), { optional: true, error: err('imageUrl') }))));
 
+    // A/B test: other contents of the same notification.
+    const variantRows = f.variants.map((v, i) => {
+      const upd = (key) => (e) => { v[key] = e.target.value; preview.setVariants(variantsPayload(f.variants).length); };
+      const body = h('textarea', { class: 'textarea', rows: 2, dir: 'auto', maxlength: 5000, placeholder: f.body || t('body'), 'aria-label': t('body'), oninput: upd('body') });
+      body.value = v.body || '';
+      return h('div', { class: 'ab-variant' },
+        h('div', { class: 'ab-head' }, h('span', { class: 'ab-letter', text: 'BCD'[i] }), h('b', { class: 'grow', text: t('variantN', { n: 'BCD'[i] }) }),
+          h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('delete'), onclick: () => {
+            f.variants.splice(i, 1); preview.setVariants(variantsPayload(f.variants).length); render();
+          } }, icon('x', 18))),
+        markInvalid(h('input', { class: 'input', dir: 'auto', maxlength: 200, value: v.title || '', placeholder: f.title || t('title'), 'aria-label': t('title'), oninput: upd('title') }), `variants[${i}].title`),
+        body,
+        markInvalid(h('input', { class: 'input ltr', dir: 'ltr', inputmode: 'url', autocapitalize: 'off', maxlength: 2048, value: v.url || '', placeholder: f.url || t('link'), 'aria-label': t('link'), oninput: upd('url') }), `variants[${i}].url`),
+        Object.keys(errors).filter((k) => k.startsWith(`variants[${i}]`)).map((k) => h('div', { class: 'err-text', text: errors[k] })));
+    });
+    parts.push(sec(t('abTest'),
+      h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('abHint') }),
+      variantRows,
+      err('variants') ? h('div', { class: 'err-text', text: err('variants') }) : null,
+      f.variants.length < 3 ? h('button', { type: 'button', class: 'btn sm', onclick: () => { f.variants.push({ title: '', body: '', url: '' }); render(); } }, icon('plus', 15), t('addVariant')) : null));
+
     if (f.display !== 'inbox') {
       const appDefaults = (apps.find((a) => a.id === f.app)?.appearance || {})[f.display] || {};
       const lookErrors = { position: err('appearance.position'), size: err('appearance.size'), duration: err('appearance.duration'), delay: err('appearance.delay') };
@@ -1463,6 +1509,7 @@ async function viewCompose(parts, query) {
       f.appMode === 'many' ? t('appsN', { n: num(f.apps.length) }) : f.appMode === 'all' ? t('everyApp') : null,
       t(f.display), t(f.level), starts, ends[f.endMode], f.push ? t('withPush') : t('noPush'),
       f.actions.length ? t('buttonsN', { n: num(f.actions.length) }) : null,
+      variantsPayload(f.variants).length ? t('abSummary', { n: num(variantsPayload(f.variants).length + 1) }) : null,
       f.platforms.length || f.locales || f.tags || f.minVersion || f.maxVersion ? t('filtered') : null,
     ].filter(Boolean).join(' · ');
     formEl.appendChild(h('details', { class: 'card fold-card', open: moreOpen ? true : null, ontoggle: (e) => { moreOpen = e.currentTarget.open; } },
@@ -1479,7 +1526,7 @@ async function viewCompose(parts, query) {
       h('div', { class: 'grow' }),
       !editId || original.draft ? h('button', { type: 'button', class: 'btn ghost', onclick: () => save(true) }, t('saveDraft')) : null,
       h('button', { type: 'button', class: 'btn preview-btn', onclick: () => dialog(() => {
-        const p = previewPanel(() => buildPayload(f, { forPreview: true }), Object.keys(f.translations));
+        const p = previewPanel(() => buildPayload(f, { forPreview: true }), Object.keys(f.translations), { variants: variantsPayload(f.variants).length });
         return { title: t('preview'), body: p.node, actions: [{ label: t('close') }] };
       }) }, icon('eye', 16), t('preview')),
       h('button', { type: 'button', class: 'btn primary', onclick: () => save(false) }, icon(startsLater ? 'calendar' : 'send', 16), primaryLabel)));
@@ -1547,7 +1594,7 @@ function previewInput(n) {
   return {
     app: n.app, display: n.display, level: n.level, title: n.title, body: n.body, format: n.format,
     translations: n.translations, imageUrl: n.imageUrl, url: n.url, actions: n.actions, data: n.data,
-    priority: n.priority, dismissible: n.dismissible, inbox: n.inbox, appearance: n.appearance,
+    priority: n.priority, dismissible: n.dismissible, inbox: n.inbox, appearance: n.appearance, variants: n.variants || [],
   };
 }
 
@@ -1591,7 +1638,7 @@ async function viewDetail(parts) {
   if (tg.tags.length) targetBits.push('#' + tg.tags.join(' #'));
   if (tg.minVersion || tg.maxVersion) targetBits.push(`${tg.minVersion || '…'} – ${tg.maxVersion || '…'}`);
 
-  const preview = previewPanel(() => previewInput(n), Object.keys(n.translations));
+  const preview = previewPanel(() => previewInput(n), Object.keys(n.translations), { variants: (n.variants || []).length });
   return h('div', { class: 'grid two' },
     h('div', { class: 'stack' },
       h('div', { class: 'card pad' },
@@ -1610,6 +1657,7 @@ async function viewDetail(parts) {
         statBox(t('read'), s.read, 'check', s.seen),
         statBox(t('clicked'), s.clicked, 'click', s.seen),
         statBox(t('dismissed'), s.dismissed, 'x', s.seen)),
+      (n.variants || []).length ? variantsCard(n) : null,
       n.push || n.pushedAt ? deliveryCard(n) : null,
       conversionsCard(n),
       h('div', { class: 'card pad' },
@@ -1646,6 +1694,38 @@ function deliveryRow(d) {
 }
 
 /** Delivery report of a pushed notification. */
+/** Results of the notification's A/B test, and the button that ends it. */
+function variantsCard(n) {
+  const body = h('div', { class: 'card-body' }, loading());
+  const card = h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('copy', 18), h('h2', { text: t('abTest') })), body);
+  const path = `/v1/notifications/${encodeURIComponent(n.id)}/variants`;
+  const pick = async (v) => {
+    if (!(await confirmDialog({ title: t('useForEveryone'), text: t('pickConfirm', { n: v.name }), confirm: t('useForEveryone') }))) return;
+    try { await api('POST', `${path}/${v.variant}/pick`); snack(t('picked', { n: v.name })); route(); } catch (err) { showError(err); }
+  };
+  const load = async () => {
+    let r;
+    try { r = await api('GET', path); } catch (err) { clear(body).appendChild(errorBox(err, load)); return; }
+    clear(body);
+    const pct = (x) => num(Math.round(x * 1000) / 10) + '%';
+    for (const v of r.items) {
+      const lead = r.leader === v.variant;
+      body.appendChild(h('div', { class: 'ab-result' + (lead ? ' lead' : '') },
+        h('div', { class: 'ab-head' }, h('span', { class: 'ab-letter', text: v.name }),
+          h('b', { class: 'grow', dir: 'auto', text: v.title }),
+          lead ? h('span', { class: 'badge st-active', text: t('leading') }) : null),
+        h('div', { class: 'ab-nums' },
+          h('span', null, h('b', { text: num(v.stats.seen) }), ' ', t('seen')),
+          h('span', null, h('b', { text: v.stats.seen ? pct(v.clickRate) : '—' }), ' ', t('clicked')),
+          h('span', null, h('b', { text: num(v.conversions) }), ' ', t('conversions'), v.stats.seen && v.conversions ? ` (${pct(v.conversionRate)})` : '')),
+        h('button', { type: 'button', class: 'btn sm', onclick: () => pick(v) }, icon('check', 14), t('useForEveryone'))));
+    }
+    body.appendChild(h('div', { class: 'hint', style: 'margin-top:10px', text: r.leader == null ? t('abWaiting', { n: num(r.minSeen) }) : t('abLeaderHint') }));
+  };
+  load();
+  return card;
+}
+
 /** Events credited to the notification: what it brought in. */
 function conversionsCard(n) {
   const body = h('div', { class: 'card-body' }, loading());

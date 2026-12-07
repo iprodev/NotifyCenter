@@ -130,6 +130,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/analytics", s.manage(model.ScopeManage, s.handleAnalytics))
 	mux.Handle("POST /v1/track", s.manage(model.ScopePublish, s.handleTrack))
 	mux.Handle("GET /v1/notifications/{id}/conversions", s.manage(model.ScopeManage, s.handleConversions))
+	mux.Handle("GET /v1/notifications/{id}/variants", s.manage(model.ScopeManage, s.handleVariants))
+	mux.Handle("POST /v1/notifications/{id}/variants/{variant}/pick", s.manage(model.ScopeManage, s.handlePickVariant))
 
 	// Segments and automations.
 	mux.Handle("GET /v1/segments", s.manage(model.ScopeManage, s.handleListSegments))
