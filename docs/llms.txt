@@ -63,6 +63,7 @@ Devices are registered with the user ID, so `POST {base}/v1/users/42/notificatio
 
 - FCM: put the Firebase service account JSON in the admin panel under Settings → Push → Android and iOS, then register each device: `POST /v1/push/subscriptions?key=pk_…` `{"user": "42", "type": "fcm", "token": "<FCM token>", "platform": "android", "locale": "fa"}`.
 - Telegram: after a bot token is set in Settings, `POST /v1/push/telegram/link?key=pk_…` `{"user": "42"}` returns a one-time `https://t.me/<bot>?start=…` link for the user to open.
+- Email: after a mail server (SMTP) is set in Settings → Email, give the server each user's address from your backend: `PUT {base}/v1/users/42/email` (secret key) `{"email": "sara@example.com", "locale": "fa"}`. Pushed notifications then also go out as email, by the app's `delivery.email`: `fallback` (default; only users with no device or chat), `always` or `off`. Every email has an unsubscribe link; an address that unsubscribed answers `{"subscribed": false, "reason": "unsubscribed"}` until you send `"resubscribe": true`.
 
 ## Errors
 

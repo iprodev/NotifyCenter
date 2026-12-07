@@ -16,6 +16,7 @@ const (
 	KindFCM      = "fcm"
 	KindTelegram = "telegram"
 	KindWebhook  = "webhook"
+	KindEmail    = "email"
 )
 
 // Delivery statuses.
@@ -30,7 +31,7 @@ type Subscription struct {
 	ID            string     `json:"id"`
 	App           string     `json:"app"`
 	Kind          string     `json:"kind"`
-	Address       string     `json:"-"` // endpoint, FCM token, chat ID or webhook URL
+	Address       string     `json:"-"` // endpoint, FCM token, chat ID, webhook URL or email address
 	Keys          string     `json:"-"` // Web Push keys or webhook settings as JSON
 	User          string     `json:"user"`
 	Owner         bool       `json:"owner"`
@@ -217,6 +218,7 @@ type PushCounts struct {
 	FCM      int `json:"fcm"`
 	Telegram int `json:"telegram"`
 	Webhook  int `json:"webhook"`
+	Email    int `json:"email"`
 	Owner    int `json:"owner"`
 	Users    int `json:"users"`
 	Pending  int `json:"pending"`
@@ -228,8 +230,9 @@ func (s *Store) PushCounts(ctx context.Context, app string) (PushCounts, error) 
 	err := s.db.QueryRowContext(ctx, `
 SELECT
   COALESCE(SUM(kind = 'webpush'), 0), COALESCE(SUM(kind = 'fcm'), 0), COALESCE(SUM(kind = 'telegram'), 0),
-  COALESCE(SUM(kind = 'webhook'), 0), COALESCE(SUM(owner), 0), COUNT(DISTINCT CASE WHEN owner = 0 THEN user_id END)
-FROM push_subscriptions WHERE app_id = ?`, app).Scan(&c.WebPush, &c.FCM, &c.Telegram, &c.Webhook, &c.Owner, &c.Users)
+  COALESCE(SUM(kind = 'webhook'), 0), COALESCE(SUM(kind = 'email' AND owner = 0), 0), COALESCE(SUM(owner), 0),
+  COUNT(DISTINCT CASE WHEN owner = 0 THEN user_id END)
+FROM push_subscriptions WHERE app_id = ?`, app).Scan(&c.WebPush, &c.FCM, &c.Telegram, &c.Webhook, &c.Email, &c.Owner, &c.Users)
 	if err != nil {
 		return c, err
 	}
@@ -314,7 +317,7 @@ type PushJob struct {
 // DueJobs returns deliveries whose time has come: the Telegram ones, which
 // go through their own rate-limited queue, or all others.
 func (s *Store) DueJobs(ctx context.Context, limit int, telegram bool) ([]PushJob, error) {
-	kinds := "'webpush', 'fcm', 'webhook'"
+	kinds := "'webpush', 'fcm', 'webhook', 'email'"
 	if telegram {
 		kinds = "'telegram'"
 	}

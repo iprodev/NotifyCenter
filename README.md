@@ -24,6 +24,7 @@ You write a notification once in the admin panel, or send it from your backend, 
 - **One user, every device.** Browsers, app installs and Telegram chats are registered with the user's ID. `POST /v1/users/42/notifications` reaches user 42's inbox and all of their devices at once, with no channel per user to manage.
 - **Delivery reports.** For each notification: how many devices and chats it was pushed to, per channel, how many got it, how many failed and why, and how many opened it.
 - **Webhooks.** Post notifications to Discord, Slack, or your own service as signed JSON.
+- **Email.** Connect a mail server (SMTP) and pushed notifications also go out as email, to the users no device or chat reaches, or to everyone. Your backend gives the addresses; every email has an unsubscribe link, and opens are counted like for push.
 - **Site statistics.** Turn them on for an app and the same script counts page views, visitors, visits, bounce rate, top and entry pages, sources and UTM campaigns, devices, browsers, systems, countries and your own events with values, without cookies. Signed-in users are counted by ID; everyone else by a hash that changes daily. It lives in its own database and stays fast with millions of page views.
 - **Conversions.** Events of users who clicked a notification are credited to it, so a notification's page shows what it brought in: "120 purchases, 3,480 in revenue, 39% of clicks". Send events from the page (`nc.event`), the Flutter app (`trackEvent`) or your server (`POST /v1/track`, `Track` in Go, `track` in PHP).
 - **Personalization.** Tell the server a user's name or plan and write `Hi {{name|there}}` in a notification; segments can filter by the same properties ("plan is pro").
@@ -235,9 +236,12 @@ Every setting is a flag (`notifycenter serve -h`) or an environment variable:
 | `NC_MAX_STREAMS` | `5000` | Maximum open live streams (20 per IP) |
 | `NC_TLS_CERT`, `NC_TLS_KEY` | — | Serve HTTPS directly |
 | `NC_TELEGRAM_BOT_TOKEN` | — | Telegram bot for push. Can also be set in the panel |
+| `NC_SMTP_HOST`, `NC_SMTP_PORT`, `NC_SMTP_SECURITY` | —, `587`, — | Mail server for notifications by email. Security is `tls`, `starttls` or `none`; empty uses TLS on port 465 and STARTTLS elsewhere. Can also be set in the panel |
+| `NC_SMTP_USERNAME`, `NC_SMTP_PASSWORD` (or `NC_SMTP_PASSWORD_FILE`) | — | Its sign-in |
+| `NC_SMTP_FROM`, `NC_SMTP_FROM_NAME` | — | The address emails are sent from (required with `NC_SMTP_HOST`), and the sender name; the app's name when empty |
 | `NC_WEBPUSH_CONTACT` | the project page | `mailto:` or `https://` contact that Web Push services see |
 | `NC_PUSH_ALLOWED_HOSTS` | — | Extra Web Push service hosts to accept, comma separated |
-| `NC_PUBLIC_URL` | learned from the first admin sign-in over public HTTPS | The server's public address, for links in Telegram and webhooks that count opens. Can also be set in the panel |
+| `NC_PUBLIC_URL` | learned from the first admin sign-in over public HTTPS | The server's public address, for links in Telegram, webhooks and emails that count opens, and for the unsubscribe link in emails. Can also be set in the panel |
 | `NC_LOG_LEVEL`, `NC_LOG_FORMAT` | `info`, `text` | `debug`…`error`; `text` or `json` |
 
 Back up by copying `notifycenter.db` and `analytics.db` (stop the service first, or use `sqlite3 notifycenter.db ".backup copy.db"`).

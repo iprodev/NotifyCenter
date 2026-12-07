@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Email
+- A new channel: notifications sent as push can also go out as **email**, through your own mail server (SMTP). HTML with the title, text, image and buttons, and a plain-text copy; right-to-left for Persian, Kurdish and Arabic.
+- Per app you choose who gets it: only users **no device or chat reaches** (the default), every user with an address, or nobody. Quiet hours and the daily cap apply.
+- Addresses come from your backend (`PUT /v1/users/{user}/email`), never from the site or app. Every email has an **unsubscribe link** and the headers mail programs use for their own button; an address that unsubscribed is not added again by accident.
+- Links count opens, and the delivery report has an Email row. Your own addresses can get every push of an app.
+- Panel: Settings → Email (SMTP) with a test button, and an Email row under Settings → Push. Server: `NC_SMTP_HOST` and friends. API: `email` in the push settings, `delivery.email` on the app, `/v1/users/{user}/email`, `POST /v1/apps/{id}/push/email`.
+
 ### Automations with follow-ups
 - An automation can send a **series**: up to five follow-ups, each some time after the notification before it, to the users who got that one. The "unless" event stops the rest, so a welcome series ends when the user buys.
 - Panel: a Follow-ups card in the automation editor. API: `steps` on an automation.

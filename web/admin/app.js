@@ -71,6 +71,7 @@ const PATHS = {
   send: '<path d="M14.54 21.69a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.03.94l7.93 3.18a2 2 0 0 1 1.11 1.11z"/><path d="m21.85 2.15-10.94 10.93"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   phone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+  mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
   shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
   ring: '<path d="M10.27 21a2 2 0 0 0 3.46 0M22 8c0-2.3-.8-4.3-2-6M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33M4 2C2.8 3.7 2 5.7 2 8"/>',
   clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
@@ -1727,7 +1728,7 @@ async function viewDetail(parts) {
     h('div', { class: 'preview-col' }, preview.node));
 }
 
-const KIND_LABEL = { webpush: 'Web Push', fcm: 'FCM', telegram: 'Telegram', webhook: 'Webhook' };
+const KIND_LABEL = { webpush: 'Web Push', fcm: 'FCM', telegram: 'Telegram', webhook: 'Webhook', get email() { return t('email'); } };
 
 function deliveryRow(d) {
   const st = d.openedAt ? 'stOpened' : d.status === 'delivered' ? 'stDelivered' : d.status === 'failed' ? 'stFailed' : 'stPending';
@@ -2063,7 +2064,8 @@ function limitsCard(app) {
     btn.disabled = true;
     try {
       const updated = await api('PATCH', '/v1/apps/' + encodeURIComponent(app.id), { delivery: {
-        quietStart: st.on ? st.from : '', quietEnd: st.on ? st.to : '', timeZone: st.on ? st.zone : '', maxPerDay: Number(st.max) || 0 } });
+        quietStart: st.on ? st.from : '', quietEnd: st.on ? st.to : '', timeZone: st.on ? st.zone : '', maxPerDay: Number(st.max) || 0,
+        email: (app.delivery || {}).email || 'fallback' } });
       app.delivery = updated.delivery;
       state.apps = null;
       snack(t('updated'));
@@ -2256,7 +2258,7 @@ function deviceLabel() {
   return os ? `${browser} · ${os}` : browser;
 }
 
-const KIND_ICON = { webpush: 'globe', fcm: 'phone', telegram: 'send', webhook: 'link' };
+const KIND_ICON = { webpush: 'globe', fcm: 'phone', telegram: 'send', webhook: 'link', email: 'mail' };
 const KIND_NAME = KIND_LABEL;
 
 /** A row that opens a settings page. */
@@ -2316,6 +2318,7 @@ async function settingsHome() {
     setRow('general', 'sun', t('languageAndTheme'), `${LANGS[lang()]} · ${themeName}`),
     setRow('server', 'globe', t('addressAndWebPush'), ps?.publicUrl?.value || t('notSetShort')),
     setRow('telegram', 'send', t('telegramBot'), ps?.telegram?.bot ? '@' + ps.telegram.bot : t('botNotSet')),
+    setRow('email', 'mail', t('emailServer'), ps?.email?.configured ? ps.email.from : t('notSetShort')),
     setRow('password', 'lock', t('changePassword'), session.passwordManaged ? t('passwordManagedShort') : ''),
     setRow('about', 'info', t('about'), session.version ? 'v' + session.version.replace(/^v/, '') : ''),
   ]));
@@ -2523,6 +2526,31 @@ function settingsPush(app) {
     hookErr,
     h('div', { style: 'margin-top:10px;display:flex;justify-content:flex-end' }, h('button', { type: 'submit', class: 'btn sm' }, icon('plus', 14), t('addWebhook'))));
 
+    // Email.
+    const em = settings.email || { configured: false };
+    const emailMode = (app.delivery || {}).email || 'fallback';
+    const modeErr = h('div', { class: 'err-text', hidden: true });
+    const modeSel = h('select', { class: 'select', onchange: async (e) => {
+      modeErr.hidden = true;
+      try {
+        const updated = await api('PATCH', appPath, { delivery: { ...(app.delivery || {}), email: e.target.value } });
+        app.delivery = updated.delivery;
+        state.apps = null;
+        snack(t('updated'));
+        draw();
+      } catch (ex) { modeErr.textContent = fieldErrors(ex); modeErr.hidden = false; }
+    } }, ['fallback', 'always', 'off'].map((m) => h('option', { value: m, text: t('emailMode-' + m), selected: m === emailMode })));
+    const emailSnippet = `curl -X PUT ${location.origin}/v1/users/USER_ID/email \\\n  -H "Authorization: Bearer sk_…" \\\n  -d '{"email": "user@example.com", "locale": "${lang()}"}'`;
+    const noAddress = em.configured && !(settings.publicUrl && settings.publicUrl.value);
+    const emailBody = h('div', null,
+      em.configured ? null : h('div', { class: 'hint', style: 'margin-bottom:10px' }, t('emailNoServer'), ' ', h('a', { href: '#/settings/email', text: t('emailServer') })),
+      noAddress ? h('div', { class: 'err-text', style: 'margin-bottom:10px' }, t('emailNeedsAddress'), ' ', h('a', { href: '#/settings/server', text: t('addressAndWebPush') })) : null,
+      h('div', { class: 'field' }, h('label', { class: 'label', text: t('emailWho') }), modeSel, h('div', { class: 'hint', text: t('emailWhoHint') })),
+      modeErr,
+      h('div', { class: 'hint', style: 'margin:12px 0 8px', text: t('emailAddressesHint') }),
+      h('div', { class: 'code-wrap' }, h('pre', { class: 'code', text: emailSnippet }),
+        h('button', { type: 'button', class: 'btn sm copy', onclick: () => copyText(emailSnippet) }, icon('copy', 14), t('copy'))));
+
     const channels = [
       foldRow('webpush', open, 'globe', t('chBrowsers'), `Web Push · ${t('subscribersN', { n: num(c.webpush) })}`,
         c.webpush ? okBadge(t('activeShort')) : offBadge(t('noneYet')),
@@ -2533,6 +2561,10 @@ function settingsPush(app) {
         bot ? (c.telegram ? okBadge(t('activeShort')) : offBadge(t('noneYet'))) : offBadge(t('notConnectedShort')),
         bot ? h('div', { class: 'hint', text: t('chTelegramHint') })
           : h('div', { class: 'hint' }, t('telegramNoBot'), ' ', h('a', { href: '#/settings/telegram', text: t('telegramBot') }))),
+      foldRow('email', open, 'mail', t('email'), em.configured ? `${em.from} · ${t('addressesN', { n: num(c.email || 0) })}` : t('emailNoServerShort'),
+        !em.configured ? offBadge(t('notConnectedShort')) : noAddress ? warnBadge(t('needsAddressShort'))
+          : emailMode === 'off' ? offBadge(t('offShort')) : c.email ? okBadge(t('activeShort')) : offBadge(t('noneYet')),
+        emailBody),
       foldRow('hooks', open, 'link', t('webhooks'), hooks.length ? hooks.map((x) => x.label || KIND_NAME.webhook).join(lang() === 'fa' ? '، ' : ', ') : t('webhooksShort'),
         hooks.length ? okBadge(num(hooks.length)) : offBadge(t('noneYet')),
         h('div', null,
@@ -2575,6 +2607,21 @@ function settingsPush(app) {
         h('div', { class: 'hint', style: 'margin-bottom:8px' }, t('telegramChatHint', { bot }), ' ',
           h('a', { href: `https://t.me/${bot}`, target: '_blank', rel: 'noopener', class: 'ltr', text: '@' + bot })),
         h('div', { class: 'row stack-sm' }, chat, label, h('button', { type: 'submit', class: 'btn sm' }, t('connect'))),
+        errEl));
+    }
+    let mailBox = null;
+    if (em.configured) {
+      const addr = h('input', { class: 'input mono', dir: 'ltr', type: 'email', placeholder: 'you@example.com', autocomplete: 'email', autocapitalize: 'off', required: true });
+      const label = h('input', { class: 'input', dir: 'auto', maxlength: 80, placeholder: t('label') });
+      const errEl = h('div', { class: 'err-text', hidden: true });
+      mailBox = h('details', { class: 'more' }, h('summary', null, icon('chevron', 16), t('addOwnerEmail')),
+        h('form', { onsubmit: submitting(async () => {
+          errEl.hidden = true;
+          try { await api('POST', appPath + '/push/email', { email: addr.value.trim(), label: label.value.trim(), locale: lang() }); snack(t('ownerEmailAdded')); load(); }
+          catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; }
+        }) },
+        h('div', { class: 'hint', style: 'margin-bottom:8px', text: t('ownerEmailHint') }),
+        h('div', { class: 'row stack-sm' }, addr, label, h('button', { type: 'submit', class: 'btn sm' }, t('add'))),
         errEl));
     }
     const testOut = h('div', { class: 'stack', style: 'gap:4px;margin-top:8px' });
@@ -2639,7 +2686,7 @@ function settingsPush(app) {
             h('button', { type: 'button', class: 'btn sm', onclick: test }, icon('send', 15), t('sendTest'))),
           testOut,
           owners.length ? h('div', { class: 'list flush', style: 'margin-top:10px' }, owners.map(subRow)) : null,
-          tgBox)),
+          tgBox, mailBox)),
       h('div', { class: 'card list' },
         foldRow('user', open, 'users', t('findUser'), t('findUserShort'), null, h('div', null,
           h('div', { class: 'hint', style: 'margin-bottom:8px', text: t('findUserHint') }),
@@ -2751,6 +2798,88 @@ function settingsTelegram() {
   return h('div', { class: 'set-page' }, pushSettingsCards().telegram);
 }
 
+async function settingsEmail() {
+  subTop(t('emailServer'));
+  const box = h('div', { class: 'set-page' }, loading());
+  const draw = (st) => {
+    const em = st.email;
+    const ro = em.managed;
+    const input = (attrs) => h('input', { class: 'input mono', dir: 'ltr', autocapitalize: 'off', spellcheck: 'false', disabled: ro, ...attrs });
+    const host = input({ value: em.host || '', placeholder: 'smtp.example.com', required: true });
+    const port = input({ type: 'number', min: 1, max: 65535, inputmode: 'numeric', value: em.port || '', placeholder: '587', style: 'max-width:120px' });
+    const security = h('select', { class: 'select', disabled: ro }, [['', t('smtpAuto')], ['tls', 'TLS'], ['starttls', 'STARTTLS'], ['none', t('smtpNone')]]
+      .map(([v, l]) => h('option', { value: v, text: l, selected: v === (em.security || '') })));
+    const user = input({ value: em.username || '', autocomplete: 'off' });
+    const pass = input({ type: 'password', autocomplete: 'new-password', placeholder: em.hasPassword ? t('smtpPasswordKept') : '' });
+    const from = input({ type: 'email', value: em.from || '', placeholder: 'notify@example.com', required: true });
+    const fromName = h('input', { class: 'input', dir: 'auto', maxlength: 80, value: em.fromName || '', placeholder: t('smtpFromNamePlaceholder'), disabled: ro });
+    const errEl = h('div', { class: 'err-text', hidden: true });
+    const save = async (e) => {
+      e.preventDefault();
+      errEl.hidden = true;
+      const btn = e.currentTarget.querySelector('[type=submit]');
+      btn.disabled = true;
+      const email = { host: host.value.trim(), port: Number(port.value) || 0, security: security.value, username: user.value.trim(), from: from.value.trim(), fromName: fromName.value.trim() };
+      if (pass.value || !user.value.trim()) email.password = pass.value;
+      try { draw(await api('PATCH', '/v1/push/settings', { email })); snack(t('emailSaved')); }
+      catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; btn.disabled = false; }
+    };
+    const remove = async () => {
+      if (!(await confirmDialog({ title: t('emailRemove'), text: t('emailRemoveConfirm'), confirm: t('remove'), danger: true }))) return;
+      try { draw(await api('PATCH', '/v1/push/settings', { email: { host: '' } })); snack(t('updated')); } catch (err) { showError(err); }
+    };
+    const to = h('input', { class: 'input mono', dir: 'ltr', type: 'email', placeholder: 'you@example.com', autocomplete: 'email', autocapitalize: 'off', required: true });
+    const testOut = h('div', { style: 'margin-top:8px' });
+    const sendTest = async (e) => {
+      e.preventDefault();
+      const btn = e.currentTarget.querySelector('[type=submit]');
+      btn.disabled = true;
+      clear(testOut);
+      try {
+        const r = await api('POST', '/v1/push/settings/email/test', { to: to.value.trim() });
+        const ok = r.result === 'delivered';
+        testOut.appendChild(h('div', { class: ok ? 'hint' : 'err-text', style: 'display:flex;gap:6px;align-items:center' },
+          icon(ok ? 'check' : 'error', 15), ok ? t('emailTestSent', { to: to.value.trim() }) : t('testFailed', { e: r.error || r.result })));
+      } catch (err) { showError(err); }
+      btn.disabled = false;
+    };
+    clear(box);
+    append(box, [
+      h('form', { class: 'card', onsubmit: save },
+        h('div', { class: 'card-head' }, icon('mail', 18), h('h2', { text: t('emailServer') }), em.configured ? okBadge(t('connectedShort')) : null),
+        h('div', { class: 'card-body' },
+          h('div', { class: 'hint', style: 'margin-bottom:12px', text: ro ? t('managedBy', { v: 'NC_SMTP_HOST' }) : t('emailServerHint') }),
+          em.configured && !(st.publicUrl && st.publicUrl.value) ? h('div', { class: 'err-text', style: 'margin-bottom:12px' }, t('emailNeedsAddress'), ' ',
+            h('a', { href: '#/settings/server', text: t('addressAndWebPush') })) : null,
+          h('div', { class: 'row stack-sm' },
+            h('div', { class: 'field', style: 'flex:3' }, h('label', { class: 'label', text: t('smtpHost') }), host),
+            h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpPort') }), port)),
+          h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpSecurity') }), security),
+          h('div', { class: 'row stack-sm' },
+            h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpUser') }), user),
+            h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpPassword') }), pass)),
+          h('div', { class: 'row stack-sm' },
+            h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpFrom') }), from),
+            h('div', { class: 'field' }, h('label', { class: 'label', text: t('smtpFromName') }), fromName)),
+          errEl,
+          ro ? null : h('div', { style: 'margin-top:14px;display:flex;gap:8px;justify-content:flex-end' },
+            em.configured ? h('button', { type: 'button', class: 'btn danger', onclick: remove }, t('remove')) : null,
+            h('button', { type: 'submit', class: 'btn primary' }, t('save'))))),
+      em.configured ? h('form', { class: 'card', onsubmit: sendTest },
+        h('div', { class: 'card-head' }, icon('send', 18), h('h2', { text: t('emailTest') })),
+        h('div', { class: 'card-body' },
+          h('div', { class: 'row stack-sm' }, to, h('button', { type: 'submit', class: 'btn sm' }, icon('send', 14), t('sendTest'))),
+          testOut)) : null,
+    ]);
+  };
+  const load = async () => {
+    try { draw(await api('GET', '/v1/push/settings')); }
+    catch (err) { clear(box).appendChild(errorBox(err, load)); }
+  };
+  load();
+  return box;
+}
+
 async function settingsPassword() {
   subTop(t('changePassword'));
   const session = await api('GET', '/v1/auth/session');
@@ -2805,7 +2934,7 @@ async function settingsAbout() {
 async function viewSettings(parts = []) {
   const page = parts[0] || '';
   const appPages = { connect: settingsConnect, push: settingsPush, display: settingsDisplay, advanced: settingsAdvanced };
-  const serverPages = { general: settingsGeneral, server: settingsServer, telegram: settingsTelegram, password: settingsPassword, about: settingsAbout };
+  const serverPages = { general: settingsGeneral, server: settingsServer, telegram: settingsTelegram, email: settingsEmail, password: settingsPassword, about: settingsAbout };
   if (appPages[page]) {
     const app = currentApp();
     if (!app) { go('settings'); return null; }

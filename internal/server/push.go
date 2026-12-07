@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -47,6 +48,8 @@ type pushState struct {
 	vapid       *push.VAPID
 	fcm         *push.FCM
 	hooks       *push.Webhooks
+	mail        *push.Mailer
+	smtpEnv     push.SMTPConfig // from NC_SMTP_HOST and friends, when set
 	tgLimit     *push.TelegramLimiter
 	tgKick      chan struct{}
 	openKey     []byte // signs the delivery tokens in open links
@@ -77,6 +80,14 @@ func (s *Server) initPush(ctx context.Context) error {
 	p.longPoll = push.NewHTTPClient(telegramPollTimeout + 25*time.Second)
 	p.fcm = &push.FCM{Client: p.http}
 	p.hooks = &push.Webhooks{Client: p.http}
+	p.mail = &push.Mailer{Now: s.store.Now}
+	if s.cfg.SMTPHost != "" {
+		c, err := s.smtpFromEnv()
+		if err != nil {
+			return fmt.Errorf("NC_SMTP settings: %w", err)
+		}
+		p.smtpEnv = c
+	}
 	p.tgLimit = push.NewTelegramLimiter(time.Now)
 	p.tgKick = make(chan struct{}, 1)
 	p.hosts = append(slices.Clone(push.DefaultPushHosts), s.cfg.PushHosts...)
@@ -354,6 +365,7 @@ func (s *Server) enqueuePush(ctx context.Context) error {
 				targets = append(targets, sub)
 			}
 		}
+		targets = emailTargets(app.Delivery.Email, targets)
 		if err := s.store.EnqueuePush(ctx, n.ID, targets); err != nil {
 			return err
 		}
@@ -684,6 +696,9 @@ func (s *Server) sendPush(ctx context.Context, app model.App, n model.Notificati
 			return push.Outcome{Result: push.Gone, Err: errors.New("stored webhook settings are unreadable")}
 		}
 		return s.push.hooks.Send(ctx, sub.Address, cfg, s.webhookMessage(ctx, app, n, item, delivery))
+
+	case store.KindEmail:
+		return s.sendEmail(ctx, app, n, item, sub, delivery)
 	}
 	return push.Outcome{Result: push.Gone, Err: errors.New("unknown subscription kind")}
 }

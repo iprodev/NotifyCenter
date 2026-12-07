@@ -245,6 +245,7 @@ func (s *Server) pushSettings(ctx context.Context) map[string]any {
 			"bot":        bot,
 			"error":      errText,
 		},
+		"email": s.emailSettings(ctx),
 	}
 }
 
@@ -258,9 +259,10 @@ func (s *Server) handleUpdatePushSettings(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var req struct {
-		TelegramBotToken *string `json:"telegramBotToken"`
-		WebPushContact   *string `json:"webPushContact"`
-		PublicURL        *string `json:"publicUrl"`
+		TelegramBotToken *string             `json:"telegramBotToken"`
+		WebPushContact   *string             `json:"webPushContact"`
+		PublicURL        *string             `json:"publicUrl"`
+		Email            *emailSettingsInput `json:"email"`
 	}
 	if err := decodeStrict(body, &req); err != nil {
 		badJSON(w, err)
@@ -298,6 +300,9 @@ func (s *Server) handleUpdatePushSettings(w http.ResponseWriter, r *http.Request
 			s.internal(w, err)
 			return
 		}
+	}
+	if req.Email != nil && !s.saveEmailSettings(w, r, *req.Email) {
+		return
 	}
 	if t := req.TelegramBotToken; t != nil {
 		if s.cfg.TelegramBotToken != "" {

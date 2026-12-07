@@ -78,3 +78,21 @@ func TestProxyHeader(t *testing.T) {
 		t.Fatal("unknown header accepted")
 	}
 }
+
+func TestSMTPSettings(t *testing.T) {
+	t.Setenv("NC_SMTP_HOST", "smtp.example.com")
+	if _, err := Parse("serve", nil); err == nil {
+		t.Error("NC_SMTP_HOST without NC_SMTP_FROM was accepted")
+	}
+	t.Setenv("NC_SMTP_FROM", "notify@example.com")
+	t.Setenv("NC_SMTP_PORT", "465")
+	t.Setenv("NC_SMTP_PASSWORD", "secret")
+	c, err := Parse("serve", nil)
+	if err != nil || c.SMTPHost != "smtp.example.com" || c.SMTPPort != 465 || c.SMTPFrom != "notify@example.com" || c.SMTPPassword != "secret" {
+		t.Fatalf("got %+v %v", c, err)
+	}
+	t.Setenv("NC_SMTP_HOST", "")
+	if _, err := Parse("serve", nil); err == nil {
+		t.Error("NC_SMTP_FROM without NC_SMTP_HOST was accepted")
+	}
+}
