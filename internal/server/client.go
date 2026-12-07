@@ -189,7 +189,7 @@ func (s *Server) buildInbox(ctx context.Context, app model.App, c model.ClientCo
 	if err != nil {
 		return nil, 0, err
 	}
-	items, unread := inbox.Build(cands, c, includeDismissed, app.Appearance)
+	items, unread := inbox.Build(cands, c, includeDismissed, app.Appearance, s.candidateProps(ctx, app.ID, c.User, cands))
 	return items, unread, nil
 }
 

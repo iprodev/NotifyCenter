@@ -615,6 +615,20 @@ class NotifyCenterClient extends ChangeNotifier {
     return TelegramLink.fromJson(res);
   }
 
+  /// Tells the server about the user: a name, a plan. Notifications can
+  /// use them in `{{name}}` placeholders and segments can filter by them.
+  /// A null value removes a property. Returns all properties of the user.
+  Future<Map<String, String>> identify(Map<String, Object?> props) async {
+    final res = await _post('/v1/identify', {
+      'user': _user,
+      if (_userHash.isNotEmpty) 'userHash': _userHash,
+      'props': props,
+    });
+    final all = res['props'];
+    if (all is! Map) return const {};
+    return {for (final e in all.entries) '${e.key}': '${e.value}'};
+  }
+
   // ---------------------------------------------------------------------------
   // Context changes
 

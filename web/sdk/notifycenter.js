@@ -626,6 +626,21 @@
     this._reset();
     this._syncPush();
   };
+  /**
+   * Tells the server about the user: {name: 'Sara', plan: 'pro'}. Notifications can use
+   * these in {{name}} placeholders and segments can filter by them; null removes one.
+   * Resolves to all properties of the user.
+   */
+  Client.prototype.identify = function (props) {
+    var self = this;
+    return this._post('/v1/identify', { user: this.user, userHash: this.userHash || undefined, props: props || {} })
+      .then(function (res) {
+        // Placeholders may read differently now.
+        self._etag = '';
+        if (!self._stopped) self.refresh();
+        return res.props || {};
+      });
+  };
   Client.prototype.setLocale = function (locale) { this.locale = locale; this._reset(); };
   Client.prototype.setTags = function (tags) { this.tags = tags || []; this._reset(); };
   Client.prototype.setVersion = function (v) { this.version = v || ''; this._reset(); };
@@ -1419,6 +1434,7 @@
       event: function (name, props, value) { client.event(name, props, value); return api; },
       pageview: function (url) { client.pageview(url); return api; },
       setUser: function (u, hash) { client.setUser(u, hash); },
+      identify: function (props) { return client.identify(props); },
       pushConfig: function () { return client.pushConfig(); },
       pushState: function () { return client.pushState(); },
       subscribePush: function () { return client.subscribePush(); },

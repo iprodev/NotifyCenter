@@ -103,7 +103,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("OPTIONS /v1/push/opened", handlePreflight)
 	mux.Handle("POST /v1/collect", s.clientWith(s.collectLimit, s.handleCollect))
 	mux.HandleFunc("OPTIONS /v1/collect", s.handlePreflight)
-	for _, p := range []string{"/v1/inbox", "/v1/inbox/events", "/v1/inbox/read-all", "/v1/stream",
+	mux.Handle("POST /v1/identify", s.client(s.handleIdentify))
+	for _, p := range []string{"/v1/inbox", "/v1/inbox/events", "/v1/inbox/read-all", "/v1/stream", "/v1/identify",
 		"/v1/push/config", "/v1/push/subscriptions", "/v1/push/unsubscribe", "/v1/push/telegram/link"} {
 		mux.HandleFunc("OPTIONS "+p, s.handlePreflight)
 	}
@@ -125,6 +126,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /v1/users/{user}/devices", s.manage(model.ScopeManage, s.handleDeleteUserDevices))
 	mux.Handle("POST /v1/users/{user}/notifications", s.manage(model.ScopePublish, s.handleNotifyUser))
 	mux.Handle("DELETE /v1/users/{user}/analytics", s.manage(model.ScopeManage, s.handleDeleteUserAnalytics))
+	mux.Handle("GET /v1/users/{user}/properties", s.manage(model.ScopeManage, s.handleUserProps))
+	mux.Handle("PUT /v1/users/{user}/properties", s.manage(model.ScopePublish, s.handleSetUserProps))
 
 	// Site statistics.
 	mux.Handle("GET /v1/analytics", s.manage(model.ScopeManage, s.handleAnalytics))

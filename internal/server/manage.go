@@ -499,6 +499,13 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	if v, err := strconv.Atoi(r.URL.Query().Get("variant")); err == nil {
 		n = n.WithVariant(v)
 	}
+	// ?user=42 fills the placeholders with that user's properties;
+	// without it they show their fallbacks.
+	if user := r.URL.Query().Get("user"); user != "" && in.App != "preview" {
+		n = s.personalized(r.Context(), n, user)
+	} else {
+		n = n.Personalized(nil)
+	}
 	var defaults model.AppAppearance
 	if app, err := s.store.GetApp(r.Context(), in.App); err == nil {
 		defaults = app.Appearance

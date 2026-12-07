@@ -604,6 +604,11 @@ func (s *Server) sendPush(ctx context.Context, app model.App, n model.Notificati
 		// The user's side of an A/B test, the same as in their inbox.
 		n = n.WithVariant(n.VariantOf(sub.User))
 	}
+	user := sub.User
+	if sub.Owner {
+		user = ""
+	}
+	n = s.personalized(ctx, n, user)
 	item := inbox.ToItem(n, model.UserState{}, sub.Locale, nil)
 	ttl := 28 * 24 * time.Hour
 	if n.EndsAt != nil {

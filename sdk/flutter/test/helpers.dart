@@ -59,6 +59,8 @@ class FakeServer {
         return _json({'items': items, 'unread': 0, 'pollAfter': 30, if (analytics) 'analytics': true}, 200, {'etag': etag});
       case '/v1/collect':
         return _json({'accepted': 1}, 202);
+      case '/v1/identify':
+        return _json({'user': 'u1', 'props': {'name': 'Sara', 'age': '31'}}, 200);
       case '/v1/inbox/events':
         return _json({'applied': 1}, 200);
       case '/v1/inbox/read-all':

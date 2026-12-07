@@ -380,7 +380,9 @@ Each browser, app install and Telegram chat is registered with a user ID, so you
 | `POST` | `/v1/users/{user}/notifications` | publish | A notification for this user: their inbox and, unless the body says `"push": false`, every device and chat. The body is a [notification](#the-notification-object); `target.users` is set to this user. Accepts `Idempotency-Key` |
 | `GET` | `/v1/users/{user}/devices` | manage | `{ "app", "user", "items": [<subscription>] }`: the user's browsers, app installs and chats, with platform, language and last success |
 | `DELETE` | `/v1/users/{user}/devices` | manage | Removes them all, for example when the account is deleted. `{ "removed": n }` |
-| `DELETE` | `/v1/users/{user}/analytics` | manage | Removes the user's page views, events and statistics profile. Daily totals keep their numbers. `{ "removed": n }` |
+| `DELETE` | `/v1/users/{user}/analytics` | manage | Removes the user's page views, events, statistics profile and properties. Daily totals keep their numbers. `{ "removed": n }` |
+| `GET` | `/v1/users/{user}/properties` | manage | `{ "user": "42", "props": { "name": "Sara", "plan": "pro" } }` |
+| `PUT` | `/v1/users/{user}/properties` | publish | Sets [properties](#user-properties-and-placeholders): the body is `{ "name": "Sara", "plan": "pro", "trial": null }`. Others stay; `null` removes one |
 
 With the admin token, add `?app=<app ID>`.
 
@@ -389,6 +391,19 @@ curl -X POST https://notify.example.com/v1/users/42/notifications \
   -H "Authorization: Bearer sk_…" \
   -d '{"title": "Your order shipped", "url": "https://shop.example/orders/1042"}'
 ```
+
+### User properties and placeholders
+
+Tell NotifyCenter what you know about a user (a name, a plan, a city) and use it in two ways:
+
+- **Placeholders.** `{{name}}` in a notification's title, text, link or button labels becomes the user's `name`; `{{name|there}}` falls back to "there" for users without one (without a fallback: nothing). It works in the inbox and in pushes, in every language and variant; values put into links are escaped. `POST /v1/preview?user=42` shows it for one user.
+- **Segments.** A [segment](#segments) condition can compare a property: `{ "type": "prop", "key": "plan", "op": "is", "value": "pro" }`.
+
+Set them from your server with `PUT /v1/users/{user}/properties`, or from the site or app with the SDK (`nc.identify({ name: 'Sara' })`, `client.identify({...})` in Flutter), which calls:
+
+`POST /v1/identify` (public key): `{ "user": "42", "userHash": "…", "props": { "name": "Sara", "plan": "pro" } }` → `{ "user": "42", "props": { … } }`. The user ID is proven like for the inbox, so with signed users nobody can change another user's properties.
+
+Names are lowercase letters, digits and `_` (up to 40, starting with a letter); values are text up to 200 characters, numbers or booleans, stored as text. A user can have 50. They live in `analytics.db` and work whether statistics are on or off.
 
 ---
 
@@ -474,6 +489,7 @@ A segment is a saved group of users described by what they did on the site: "sig
 | `notVisited` | did not view `path` in the last `days` days | same |
 | `did` | did `event` at least `min` times (1 by default) in the last `days` days | `event`, `min` |
 | `didNot` | did not do `event` in the last `days` days | `event` |
+| `prop` | has a [property](#user-properties-and-placeholders) that compares as asked. No `days` | `key`, `op`: `is` (default), `isNot`, `contains`, `gt`, `lt` (numbers), `exists`, `notExists`; `value` |
 
 `match` is `all` (every condition) or `any` (at least one). Up to 10 conditions; `days` is 1 to 400, but page views and events older than `NC_ANALYTICS_DAYS` are no longer there to be found, while `active`, `inactive` and `new` use the user's first and last visit and reach back two years.
 

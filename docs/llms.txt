@@ -88,3 +88,7 @@ Add `"variants": [{"title": "…"}, {"title": "…", "body": "…", "url": "…"
 ## Quiet hours and daily cap
 
 `PATCH {base}/v1/apps/{id}` (admin) `{"delivery": {"quietStart": "22:00", "quietEnd": "08:00", "timeZone": "Europe/Stockholm", "maxPerDay": 3}}`: pushes due in the quiet hours wait until they end, and a user gets at most `maxPerDay` pushed notifications (and that many automatic ones) in 24 hours. `"urgent": true` on a notification ignores both.
+
+## User properties and placeholders
+
+Set what you know about a user with `PUT {base}/v1/users/{user}/properties` (scope publish) `{"name": "Sara", "plan": "pro"}` (null removes one), or from the browser SDK `nc.identify({name: "Sara"})` (`POST {base}/v1/identify` with the public key). Then `{{name|there}}` in a notification's title, body, url or button labels is filled per user, and a segment condition `{"type": "prop", "key": "plan", "op": "is", "value": "pro"}` filters by it (ops: is, isNot, contains, gt, lt, exists, notExists).

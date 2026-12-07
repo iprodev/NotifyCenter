@@ -333,6 +333,72 @@
     "description": "Ignored (accepted: 0) when statistics are off for the app, or for bots. Plain text bodies are accepted, for sendBeacon."
    }
   },
+  "/v1/identify": {
+   "post": {
+    "summary": "Tell about the user: name, plan and other properties",
+    "tags": [
+     "Client"
+    ],
+    "responses": {
+     "200": {
+      "description": "All properties of the user",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UserProps"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "publicKey": []
+     },
+     {
+      "publicKeyQuery": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "user": {
+          "type": "string"
+         },
+         "userHash": {
+          "type": "string"
+         },
+         "props": {
+          "type": "object",
+          "description": "Text, numbers or booleans by name; null removes one"
+         }
+        },
+        "required": [
+         "user",
+         "props"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "description": "Notifications use the properties in {{name|fallback}} placeholders and segments filter by them. Up to 50 per user."
+   }
+  },
   "/v1/inbox/read-all": {
    "post": {
     "summary": "Mark every visible inbox notification read",
@@ -1607,6 +1673,112 @@
     "description": "Scope: manage."
    }
   },
+  "/v1/users/{user}/properties": {
+   "parameters": [
+    {
+     "name": "user",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "app",
+     "in": "query",
+     "required": false,
+     "description": "App ID, with the admin token",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "The properties of a user",
+    "tags": [
+     "Users"
+    ],
+    "responses": {
+     "200": {
+      "description": "Properties",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UserProps"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Scope: manage."
+   },
+   "put": {
+    "summary": "Set properties of a user",
+    "tags": [
+     "Users"
+    ],
+    "responses": {
+     "200": {
+      "description": "All properties of the user",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UserProps"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "description": "Text, numbers or booleans by name; null removes one"
+       }
+      }
+     }
+    },
+    "description": "Scope: publish. Properties left out stay."
+   }
+  },
   "/v1/users/{user}/analytics": {
    "parameters": [
     {
@@ -2782,6 +2954,15 @@
       "description": "Which content of an A/B test: 1 is the first variant",
       "schema": {
        "type": "integer"
+      }
+     },
+     {
+      "name": "user",
+      "in": "query",
+      "required": false,
+      "description": "Fill {{placeholders}} with this user's properties",
+      "schema": {
+       "type": "string"
       }
      }
     ],
@@ -4946,13 +5127,15 @@
        "visited",
        "notVisited",
        "did",
-       "didNot"
+       "didNot",
+       "prop"
       ]
      },
      "days": {
       "type": "integer",
       "minimum": 1,
-      "maximum": 400
+      "maximum": 400,
+      "description": "Not for prop"
      },
      "path": {
       "type": "string",
@@ -4973,12 +5156,48 @@
       "type": "integer",
       "minimum": 1,
       "description": "For did: at least this many times"
+     },
+     "key": {
+      "type": "string",
+      "description": "For prop: the user property"
+     },
+     "op": {
+      "type": "string",
+      "enum": [
+       "is",
+       "isNot",
+       "contains",
+       "gt",
+       "lt",
+       "exists",
+       "notExists"
+      ],
+      "default": "is"
+     },
+     "value": {
+      "type": "string",
+      "description": "For prop: what it is compared with"
      }
     },
     "required": [
-     "type",
-     "days"
+     "type"
     ],
+    "additionalProperties": false
+   },
+   "UserProps": {
+    "type": "object",
+    "properties": {
+     "user": {
+      "type": "string"
+     },
+     "props": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "Every property of the user, as text"
+     }
+    },
     "additionalProperties": false
    },
    "SegmentRules": {

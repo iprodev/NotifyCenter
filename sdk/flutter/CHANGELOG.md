@@ -1,3 +1,7 @@
+## Unreleased
+
+- `identify({...})` tells the server about the user (name, plan and so on), for `{{placeholders}}` in notifications and for segments.
+
 ## 1.5.0
 
 - Site statistics: `trackScreen(name)` and `trackEvent(name, props:, value:)`.

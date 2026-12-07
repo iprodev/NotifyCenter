@@ -17,10 +17,11 @@ const (
 	CondNotVisited = "notVisited" // did not view Path in the last Days days
 	CondDid        = "did"        // did Event at least Min times in the last Days days
 	CondDidNot     = "didNot"     // did not do Event in the last Days days
+	CondProp       = "prop"       // has a property: Key Op Value
 )
 
 // Conditions lists the condition kinds.
-var Conditions = []string{CondActive, CondInactive, CondNew, CondVisited, CondNotVisited, CondDid, CondDidNot}
+var Conditions = []string{CondActive, CondInactive, CondNew, CondVisited, CondNotVisited, CondDid, CondDidNot, CondProp}
 
 // EventNameRe matches names of statistics events.
 var EventNameRe = regexp.MustCompile(`^[\p{L}\p{N}_.:\- ]{1,80}$`)
@@ -43,6 +44,10 @@ type Condition struct {
 	Match string `json:"match,omitempty"` // "exact" (default) or "prefix", for paths
 	Event string `json:"event,omitempty"`
 	Min   int    `json:"min,omitempty"` // for did: how many times, at least
+	// For prop: the property, how it is compared (see PropOps) and with what.
+	Key   string `json:"key,omitempty"`
+	Op    string `json:"op,omitempty"`
+	Value string `json:"value,omitempty"`
 }
 
 // SegmentRules combine conditions: all of them, or any.
@@ -103,6 +108,11 @@ func (c *Condition) normalize(field string, ve *ValidationError) {
 		ve.add(field+".type", "must be one of %s", strings.Join(Conditions, ", "))
 		return
 	}
+	if c.Type == CondProp {
+		c.normalizeProp(field, ve)
+		return
+	}
+	c.Key, c.Op, c.Value = "", "", ""
 	if c.Days < 1 || c.Days > MaxConditionDays {
 		ve.add(field+".days", "must be 1 to %d", MaxConditionDays)
 	}
