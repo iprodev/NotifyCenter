@@ -1,0 +1,33 @@
+{
+  "name": "notifycenter-react",
+  "version": "1.8.0",
+  "description": "React provider, hooks and bell for NotifyCenter, a self-hosted in-app and push notification service",
+  "license": "MIT",
+  "author": "Hemin Chawroka Yekshava",
+  "homepage": "https://github.com/iprodev/NotifyCenter/tree/main/sdk/react",
+  "repository": { "type": "git", "url": "git+https://github.com/iprodev/NotifyCenter.git", "directory": "sdk/react" },
+  "keywords": ["notifications", "react", "inbox", "push", "notifycenter"],
+  "type": "module",
+  "main": "./notifycenter-react.js",
+  "types": "./notifycenter-react.d.ts",
+  "exports": {
+    ".": { "types": "./notifycenter-react.d.ts", "default": "./notifycenter-react.js" }
+  },
+  "files": ["notifycenter-react.js", "notifycenter-react.d.ts", "notifycenter.d.cts", "README.md"],
+  "sideEffects": false,
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.0",
+    "jsdom": "^25.0.0",
+    "react": "^18.3.0",
+    "react-dom": "^18.3.0",
+    "typescript": "^5.6.0"
+  },
+  "scripts": {
+    "prepack": "cmp ../../web/sdk/notifycenter.d.ts notifycenter.d.cts",
+    "test": "node --test test/*.test.mjs",
+    "types": "cmp ../../web/sdk/notifycenter.d.ts notifycenter.d.cts && tsc --noEmit --strict --jsx react-jsx --target es2022 --module nodenext --moduleResolution nodenext test/types.tsx"
+  }
+}

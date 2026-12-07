@@ -49,7 +49,7 @@ final class ApiException extends \RuntimeException
  */
 final class Client
 {
-    public const VERSION = '1.5.0';
+    public const VERSION = '1.8.0';
 
     private string $server;
     private float $timeout;
@@ -209,6 +209,298 @@ final class Client
         return $this->request('GET', '/v1/notifications/' . rawurlencode($id) . '/conversions') ?? [];
     }
 
+    /**
+     * What is known about a user, such as ['name' => 'Sara', 'plan' => 'pro'].
+     * With the admin token, pass the app ID.
+     *
+     * @return array<string, string>
+     */
+    public function properties(string|int $user, ?string $app = null): array
+    {
+        $res = $this->request('GET', self::userPath($user, 'properties', $app));
+        return $res['props'] ?? [];
+    }
+
+    /**
+     * Sets properties of a user, for {{placeholders}} in notifications and
+     * for segments. Values are text, numbers or booleans; null removes one.
+     * The others stay. Returns them all.
+     *
+     * @param array<string, string|int|float|bool|null> $props
+     * @return array<string, string>
+     */
+    public function setProperties(string|int $user, array $props, ?string $app = null): array
+    {
+        if ($props === []) {
+            return $this->properties($user, $app);
+        }
+        $res = $this->request('PUT', self::userPath($user, 'properties', $app), $props);
+        return $res['props'] ?? [];
+    }
+
+    /**
+     * The address a user's notifications are emailed to: 'email' (with most
+     * of it hidden, '' when there is none) and 'subscribed'.
+     *
+     * @return array<string, mixed>
+     */
+    public function email(string|int $user, ?string $app = null): array
+    {
+        return $this->request('GET', self::userPath($user, 'email', $app)) ?? [];
+    }
+
+    /**
+     * Sets the address pushed notifications are also emailed to. A user has
+     * one; a new one replaces it. Options: locale, tags, resubscribe.
+     *
+     * @param array{locale?: string, tags?: string[], resubscribe?: bool} $options
+     * @return array<string, mixed>
+     */
+    public function setEmail(string|int $user, string $email, array $options = [], ?string $app = null): array
+    {
+        return $this->request('PUT', self::userPath($user, 'email', $app), ['email' => $email] + $options) ?? [];
+    }
+
+    /** Removes the user's address. Returns how many were removed. */
+    public function deleteEmail(string|int $user, ?string $app = null): int
+    {
+        $res = $this->request('DELETE', self::userPath($user, 'email', $app));
+        return (int) ($res['removed'] ?? 0);
+    }
+
+    /**
+     * Removes the user's page views, events and properties, for example
+     * when the account is deleted. Returns how many page views and events.
+     */
+    public function deleteAnalytics(string|int $user, ?string $app = null): int
+    {
+        $res = $this->request('DELETE', self::userPath($user, 'analytics', $app));
+        return (int) ($res['removed'] ?? 0);
+    }
+
+    /**
+     * How each version of an A/B test did: 'items' (one per version, with
+     * stats, clickRate, conversions and conversionRate), 'leader' (the
+     * version that does best, or null while it is too early) and 'minSeen'.
+     *
+     * @return array<string, mixed>
+     */
+    public function variants(string $id): array
+    {
+        return $this->request('GET', '/v1/notifications/' . rawurlencode($id) . '/variants') ?? [];
+    }
+
+    /**
+     * Ends an A/B test: that version (0 keeps A) becomes the notification
+     * for everyone.
+     *
+     * @return array<string, mixed>
+     */
+    public function pickVariant(string $id, int $variant): array
+    {
+        return $this->request('POST', '/v1/notifications/' . rawurlencode($id) . '/variants/' . $variant . '/pick', null, [], true) ?? [];
+    }
+
+    // ---- Segments, automations and funnels ------------------------------
+
+    /**
+     * The app's segments, each with 'users', how many it has now.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function segments(?string $app = null): array
+    {
+        return $this->request('GET', '/v1/segments' . self::query(['app' => $app, 'count' => 1]))['items'] ?? [];
+    }
+
+    /**
+     * Saves a group of users described by what they did:
+     * ['name' => 'Buyers', 'rules' => ['match' => 'all', 'conditions' => [['type' => 'did', 'event' => 'purchase', 'days' => 30]]]].
+     * To send to it, put its ID in a notification's target.segment.
+     *
+     * @param array<string, mixed> $segment
+     * @return array<string, mixed>
+     */
+    public function createSegment(array $segment): array
+    {
+        return $this->request('POST', '/v1/segments', $segment) ?? [];
+    }
+
+    /**
+     * A segment ('segment', with its number of users) and up to $users of
+     * their IDs ('users').
+     *
+     * @return array<string, mixed>
+     */
+    public function segment(string $id, int $users = 0): array
+    {
+        return $this->request('GET', '/v1/segments/' . rawurlencode($id) . self::query(['users' => $users ?: null])) ?? [];
+    }
+
+    /**
+     * @param array<string, mixed> $changes name, rules or both
+     * @return array<string, mixed>
+     */
+    public function updateSegment(string $id, array $changes): array
+    {
+        return $this->request('PATCH', '/v1/segments/' . rawurlencode($id), $changes) ?? [];
+    }
+
+    public function deleteSegment(string $id): void
+    {
+        $this->request('DELETE', '/v1/segments/' . rawurlencode($id));
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    public function automations(?string $app = null): array
+    {
+        return $this->request('GET', '/v1/automations' . self::query(['app' => $app]))['items'] ?? [];
+    }
+
+    /**
+     * Sends a notification to one user after something they did:
+     * ['name' => 'Welcome', 'trigger' => ['type' => 'event', 'event' => 'signup'],
+     *  'delayMinutes' => 5, 'notification' => ['title' => 'Welcome {{name|}}']].
+     *
+     * @param array<string, mixed> $automation
+     * @return array<string, mixed>
+     */
+    public function createAutomation(array $automation): array
+    {
+        return $this->request('POST', '/v1/automations', $automation) ?? [];
+    }
+
+    /** @return array<string, mixed> */
+    public function automation(string $id): array
+    {
+        return $this->request('GET', '/v1/automations/' . rawurlencode($id)) ?? [];
+    }
+
+    /**
+     * @param array<string, mixed> $changes such as ['enabled' => false]
+     * @return array<string, mixed>
+     */
+    public function updateAutomation(string $id, array $changes): array
+    {
+        return $this->request('PATCH', '/v1/automations/' . rawurlencode($id), $changes) ?? [];
+    }
+
+    public function deleteAutomation(string $id): void
+    {
+        $this->request('DELETE', '/v1/automations/' . rawurlencode($id));
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    public function funnels(?string $app = null): array
+    {
+        return $this->request('GET', '/v1/funnels' . self::query(['app' => $app]))['items'] ?? [];
+    }
+
+    /**
+     * Saves the steps visitors take in order, two to six:
+     * ['name' => 'Buying', 'steps' => [['type' => 'page', 'path' => '/pricing'], ['type' => 'event', 'event' => 'purchase']]].
+     *
+     * @param array<string, mixed> $funnel
+     * @return array<string, mixed>
+     */
+    public function createFunnel(array $funnel): array
+    {
+        return $this->request('POST', '/v1/funnels', $funnel) ?? [];
+    }
+
+    /**
+     * A funnel with its numbers for the last $days days: result.visitors[i]
+     * took steps 1 to i+1 in order.
+     *
+     * @return array<string, mixed>
+     */
+    public function funnel(string $id, int $days = 30): array
+    {
+        return $this->request('GET', '/v1/funnels/' . rawurlencode($id) . self::query(['days' => $days])) ?? [];
+    }
+
+    /**
+     * @param array<string, mixed> $changes name and steps
+     * @return array<string, mixed>
+     */
+    public function updateFunnel(string $id, array $changes): array
+    {
+        return $this->request('PATCH', '/v1/funnels/' . rawurlencode($id), $changes) ?? [];
+    }
+
+    public function deleteFunnel(string $id): void
+    {
+        $this->request('DELETE', '/v1/funnels/' . rawurlencode($id));
+    }
+
+    // ---- Statistics ------------------------------------------------------
+
+    /**
+     * The statistics report. Query: days, or from and to (YYYY-MM-DD),
+     * limit, and app with the admin token.
+     *
+     * @param array<string, string|int> $query
+     * @return array<string, mixed>
+     */
+    public function analytics(array $query = []): array
+    {
+        return $this->request('GET', '/v1/analytics' . self::query($query)) ?? [];
+    }
+
+    /**
+     * Weekly cohorts: of the users first seen in a week, how many came back
+     * in each week after. Each has 'start', 'users' and 'returned'.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function retention(int $weeks = 8, ?string $app = null): array
+    {
+        return $this->request('GET', '/v1/analytics/retention' . self::query(['app' => $app, 'weeks' => $weeks]))['weeks'] ?? [];
+    }
+
+    /**
+     * A CSV file as a string, for Excel or Google Sheets. $what is days,
+     * notifications, or a list of the report: page, entry, source, medium,
+     * campaign, device, browser, os, country, event, conversion. Query:
+     * days, or from and to, and app with the admin token.
+     *
+     * @param array<string, string|int> $query
+     */
+    public function exportCsv(string $what = 'days', array $query = []): string
+    {
+        [$status, $raw] = $this->exchange('GET', '/v1/export' . self::query(['what' => $what] + $query), null, [], true);
+        if ($status >= 400) {
+            self::fail($status, $raw);
+        }
+        return $raw;
+    }
+
+    /**
+     * Calls the API directly, for anything this client has no method for:
+     * $nc->call('GET', '/v1/apps'). Returns the decoded answer, or null
+     * when there is none.
+     *
+     * @param array<string, mixed>|null $body
+     * @param array<string, string|int|bool|null> $query
+     * @return array<string, mixed>|null
+     */
+    public function call(string $method, string $path, ?array $body = null, array $query = []): ?array
+    {
+        return $this->request(strtoupper($method), $path . self::query($query), $body);
+    }
+
+    private static function userPath(string|int $user, string $what, ?string $app): string
+    {
+        return '/v1/users/' . rawurlencode((string) $user) . '/' . $what . self::appQuery($app);
+    }
+
+    /** @param array<string, mixed> $query */
+    private static function query(array $query): string
+    {
+        $query = array_filter($query, static fn ($v) => $v !== null && $v !== '');
+        return $query === [] ? '' : '?' . http_build_query($query);
+    }
+
     private static function appQuery(?string $app): string
     {
         return $app !== null && $app !== '' ? '?app=' . rawurlencode($app) : '';
@@ -346,14 +638,18 @@ final class Client
         return $body;
     }
 
-    /** @return array<string, mixed>|null */
-    private function request(string $method, string $path, ?array $body = null, array $headers = [], bool $retrySafe = false): ?array
+    /**
+     * Sends a request, trying again where that is safe.
+     *
+     * @return array{0: int, 1: string} status and body
+     */
+    private function exchange(string $method, string $path, ?array $body, array $headers, bool $retrySafe): array
     {
         $payload = null;
         if ($body !== null) {
             $payload = json_encode(self::prepare($body), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         }
-        $canRetry = $retrySafe || in_array($method, ['GET', 'DELETE', 'PATCH'], true);
+        $canRetry = $retrySafe || in_array($method, ['GET', 'DELETE', 'PATCH', 'PUT'], true);
         $attempt = 0;
         while (true) {
             try {
@@ -373,22 +669,41 @@ final class Client
             }
             break;
         }
+        if ($status >= 300 && $status < 400) {
+            // Following it would send the key somewhere else or turn a POST into a GET.
+            $to = $responseHeaders['location'] ?? 'another address';
+            throw new ApiException("The server redirects to $to; use the address it redirects to.", $status, 'redirect');
+        }
+        return [$status, $raw];
+    }
+
+    /** Throws what an error answer says. */
+    private static function fail(int $status, string $raw): never
+    {
+        $data = json_decode($raw, true);
+        $err = is_array($data) ? ($data['error'] ?? []) : [];
+        throw new ApiException(
+            (string) ($err['message'] ?? "HTTP $status"),
+            $status,
+            (string) ($err['code'] ?? 'error'),
+            is_array($err['fields'] ?? null) ? $err['fields'] : [],
+        );
+    }
+
+    /** @return array<string, mixed>|null */
+    private function request(string $method, string $path, ?array $body = null, array $headers = [], bool $retrySafe = false): ?array
+    {
+        [$status, $raw] = $this->exchange($method, $path, $body, $headers, $retrySafe);
         if ($status === 204 || $raw === '') {
             if ($status >= 400) {
                 throw new ApiException("HTTP $status", $status);
             }
             return null;
         }
-        $data = json_decode($raw, true);
         if ($status >= 400) {
-            $err = is_array($data) ? ($data['error'] ?? []) : [];
-            throw new ApiException(
-                (string) ($err['message'] ?? "HTTP $status"),
-                $status,
-                (string) ($err['code'] ?? 'error'),
-                is_array($err['fields'] ?? null) ? $err['fields'] : [],
-            );
+            self::fail($status, $raw);
         }
+        $data = json_decode($raw, true);
         if (!is_array($data)) {
             throw new ApiException('The server answered with something that is not JSON.', $status, 'bad_response');
         }

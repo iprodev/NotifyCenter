@@ -57,6 +57,61 @@ When the app requires signed users, give each browser or app a hash next to the 
 hash := notifycenter.UserHash(os.Getenv("NOTIFYCENTER_SIGNING_SECRET"), userID)
 ```
 
+## Users, A/B tests and statistics
+
+```go
+// What you know about a user, for {{name}} in notifications and for segments; nil removes one
+nc.SetProperties(ctx, "42", "", map[string]any{"name": "Sara", "plan": "pro", "trial": nil})
+
+// An address, so pushes can go out as email too
+nc.SetEmail(ctx, "42", "", "sara@example.com", notifycenter.EmailOptions{Locale: "fa"})
+
+// An A/B test: the notification's own content is A
+n, _ := nc.Publish(ctx, notifycenter.Notification{
+	Title:    "20% off until Friday",
+	Variants: []notifycenter.Variant{{Title: "Until Friday only: pay 20% less"}},
+})
+rep, _ := nc.Variants(ctx, n.ID)
+if rep.Leader != nil {
+	nc.PickVariant(ctx, n.ID, *rep.Leader)
+}
+
+// Segments, automations and funnels
+seg, _ := nc.CreateSegment(ctx, notifycenter.Segment{
+	Name: "Saw pricing, did not buy",
+	Rules: notifycenter.Rules{Match: "all", Conditions: []notifycenter.Condition{
+		{Type: "visited", Path: "/pricing", Days: 7},
+		{Type: "didNot", Event: "purchase", Days: 7},
+	}},
+})
+nc.Publish(ctx, notifycenter.Notification{Title: "Need help choosing a plan?", Target: notifycenter.Target{Segment: seg.ID}})
+
+nc.CreateAutomation(ctx, notifycenter.Automation{
+	Name:         "Welcome",
+	Trigger:      notifycenter.Trigger{Type: "event", Event: "signup"},
+	Notification: notifycenter.Message{Title: "Welcome {{name|}}", Push: true},
+	Steps:        []notifycenter.Step{{DelayMinutes: 1440, Notification: notifycenter.Message{Title: "A tip for your first day"}}},
+	Unless:       "purchase",
+})
+
+f, _ := nc.CreateFunnel(ctx, notifycenter.Funnel{Name: "Buying", Steps: []notifycenter.FunnelStep{
+	{Type: "page", Path: "/pricing"}, {Type: "event", Event: "purchase"},
+}})
+report, _ := nc.FunnelReport(ctx, f.ID, 30) // report.Result.Visitors: [964 148]
+
+weeks, _ := nc.Retention(ctx, "", 8)
+csv, _ := nc.ExportCSV(ctx, "", "days", 30)
+```
+
+The empty string is the app, which only the admin token needs. `Email`, `DeleteEmail`, `Properties`, `DeleteAnalytics`, and `Segments`, `Segment`, `UpdateSegment`, `DeleteSegment` with their likes for automations and funnels complete the set.
+
+For anything else in the [API](../../docs/API.md), `Do` sends a request with the client's key, retries and errors:
+
+```go
+var apps struct{ Items []struct{ ID, Name string } }
+err := nc.Do(ctx, http.MethodGet, "/v1/apps", nil, &apps)
+```
+
 ## Tests
 
 ```bash

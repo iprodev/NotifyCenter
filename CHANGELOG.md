@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### SDKs
+- **Node.js** ([sdk/node](sdk/node)): a client for the management API in one file without dependencies, with TypeScript types. Runs on Node.js 18+, Deno, Bun and Cloudflare Workers.
+- **Python** ([sdk/python](sdk/python)): the same in one file on the standard library, for Python 3.9+.
+- **React** ([sdk/react](sdk/react)): `NotifyCenterProvider`, `useNotifications`, `usePush`, `useNotifyCenter` and `NotificationBell` around the browser widget, for React 18+.
+- **Go and PHP 1.8.0**: users' properties and email addresses, A/B tests (`variants`, picking a winner), `urgent`, segments, automations, funnels, retention, CSV export, removing a user's statistics, and a way to call anything else in the API (`Do` in Go, `call()` in PHP).
+- All four server clients time out, retry what is safe to retry, and refuse redirects instead of sending the key along.
+
+### Fixes
+- `DELETE /v1/users/{user}/analytics` also removes the events that came in during the last second and were not written yet; before, they were written afterwards.
+
 ### Backups
 - **Automatic backups.** The server copies both databases into one file while it keeps working, on a schedule from every hour to every week, and keeps the newest ones (7 unless you choose otherwise). Settings → Backups also makes one right away and lists them to download or delete.
 - **A copy in S3-compatible storage** (Amazon S3, Cloudflare R2, Backblaze B2, MinIO…): tried with a test file when you save it, then every backup goes there too.
