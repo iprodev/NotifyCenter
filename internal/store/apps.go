@@ -37,6 +37,9 @@ func scanApp(row interface{ Scan(...any) error }) (model.App, error) {
 	}
 	_ = json.Unmarshal([]byte(analytics), &a.Analytics)
 	_ = json.Unmarshal([]byte(delivery), &a.Delivery)
+	if a.Delivery.Email == "" {
+		a.Delivery.Email = model.EmailFallback
+	}
 	if a.Analytics.AttributionHours == 0 {
 		a.Analytics.AttributionHours = model.DefaultAttributionHours
 	}

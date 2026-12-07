@@ -10,6 +10,13 @@ import (
 // MaxPerDayLimit is the largest daily cap an app can set.
 const MaxPerDayLimit = 1000
 
+// Who gets a pushed notification as email.
+const (
+	EmailFallback = "fallback" // users whose address is known and who have no device or chat for it
+	EmailAlways   = "always"   // every user whose address is known
+	EmailOff      = "off"      // nobody
+)
+
 // AppDelivery limits when and how often an app's users are pushed.
 type AppDelivery struct {
 	// QuietStart and QuietEnd are a daily window, "22:00" to "08:00", in
@@ -21,6 +28,9 @@ type AppDelivery struct {
 	// MaxPerDay caps, per user and 24 hours, the notifications pushed and
 	// the automatic notifications sent. 0 means no cap.
 	MaxPerDay int `json:"maxPerDay"`
+	// Email is who gets pushed notifications as email: fallback (the
+	// default), always or off.
+	Email string `json:"email"`
 }
 
 var clockRe = regexp.MustCompile(`^([01][0-9]|2[0-3]):([0-5][0-9])$`)
@@ -60,6 +70,13 @@ func (d *AppDelivery) normalize(ve *ValidationError) {
 	}
 	if d.MaxPerDay < 0 || d.MaxPerDay > MaxPerDayLimit {
 		ve.add("delivery.maxPerDay", "must be between 0 and %d", MaxPerDayLimit)
+	}
+	switch d.Email = strings.ToLower(strings.TrimSpace(d.Email)); d.Email {
+	case "":
+		d.Email = EmailFallback
+	case EmailFallback, EmailAlways, EmailOff:
+	default:
+		ve.add("delivery.email", "must be fallback, always or off")
 	}
 }
 

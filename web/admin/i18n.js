@@ -226,6 +226,18 @@ const en = {
   // automation follow-ups
   followUps: 'Follow-ups', followUpsHint: 'More notifications for the users who got the one before, each some time later. They stop when the user does the "unless" event, and look and last like the first one.',
   followUpN: 'Follow-up {n}', addFollowUp: 'Add a follow-up', afterPrevious: 'after the one before', stepsN: '{n} steps',
+  email: 'Email', emailServer: 'Email (SMTP)', addressesN: '{n} addresses', emailNoServerShort: 'No mail server yet', offShort: 'Off',
+  'emailMode-fallback': 'Only users with no device or chat', 'emailMode-always': 'Every user with an address', 'emailMode-off': 'Nobody',
+  emailNoServer: 'Emails need a mail server first.', emailWho: 'Who gets pushes as email',
+  emailWhoHint: 'A notification sent as push also goes out as email to these users. Quiet hours and the daily limit apply to email too.',
+  emailAddressesHint: 'Addresses come from your server, not from the site or app, so nobody can make it write to a stranger. Every email has an unsubscribe link, and an address that unsubscribed is not added again.',
+  addOwnerEmail: 'Add your email address', ownerEmailAdded: 'Address added', ownerEmailHint: 'A first message is sent to check it.', add: 'Add',
+  smtpAuto: 'Automatic', smtpNone: 'None (not encrypted)', smtpPasswordKept: 'unchanged', smtpFromNamePlaceholder: 'The name of the app',
+  emailSaved: 'Mail server connected', emailRemove: 'Remove the mail server', emailRemoveConfirm: 'No emails go out until you set one again. The addresses stay.',
+  emailTestSent: 'Sent to {to}. Check the inbox.', emailTest: 'Try it',
+  emailServerHint: 'The SMTP account that notifications are emailed through. Your mail provider gives you these values. The connection is tried before it is saved.',
+  smtpHost: 'Server', smtpPort: 'Port', smtpSecurity: 'Encryption', smtpUser: 'User name', smtpPassword: 'Password', smtpFrom: 'From address', smtpFromName: 'Sender name',
+  needsAddressShort: 'Needs the address', emailNeedsAddress: 'Users get no email yet: the server does not know its public address, which the unsubscribe link needs. Set it under',
 };
 
 const fa = {
@@ -435,6 +447,18 @@ const fa = {
   // automation follow-ups
   followUps: 'اعلان‌های بعدی', followUpsHint: 'اعلان‌های بیشتر برای کاربرانی که قبلی را گرفته‌اند، هر کدام با فاصله‌ای بعد از قبلی. اگر کاربر رویداد «مگر اینکه» را انجام دهد دنباله متوقف می‌شود. نوع نمایش و مدت ماندنشان مثل اعلان اول است.',
   followUpN: 'اعلان بعدی {n}', addFollowUp: 'افزودن اعلان بعدی', afterPrevious: 'بعد از قبلی', stepsN: '{n} مرحله',
+  email: 'ایمیل', emailServer: 'ایمیل (SMTP)', addressesN: '{n} آدرس', emailNoServerShort: 'سرور ایمیل تنظیم نشده', offShort: 'خاموش',
+  'emailMode-fallback': 'فقط کاربرانی که دستگاه یا چتی ندارند', 'emailMode-always': 'همه‌ی کاربرانی که آدرس دارند', 'emailMode-off': 'هیچ‌کس',
+  emailNoServer: 'برای ایمیل اول باید سرور ایمیل تنظیم شود.', emailWho: 'چه کسانی پوش را ایمیلی می‌گیرند',
+  emailWhoHint: 'اعلانی که به‌صورت پوش فرستاده می‌شود برای این کاربران ایمیل هم می‌شود. ساعت‌های سکوت و سقف روزانه برای ایمیل هم اعمال می‌شود.',
+  emailAddressesHint: 'آدرس‌ها را سرور شما می‌دهد، نه سایت یا اپ؛ پس کسی نمی‌تواند کاری کند که به غریبه‌ها ایمیل برود. هر ایمیل پیوند لغو اشتراک دارد و آدرسی که لغو کرده دوباره اضافه نمی‌شود.',
+  addOwnerEmail: 'افزودن ایمیل خودتان', ownerEmailAdded: 'آدرس اضافه شد', ownerEmailHint: 'یک پیام اول برای امتحان فرستاده می‌شود.', add: 'افزودن',
+  smtpAuto: 'خودکار', smtpNone: 'بدون رمزنگاری', smtpPasswordKept: 'بدون تغییر', smtpFromNamePlaceholder: 'نام اپ',
+  emailSaved: 'سرور ایمیل وصل شد', emailRemove: 'حذف سرور ایمیل', emailRemoveConfirm: 'تا وقتی دوباره تنظیم نشود ایمیلی فرستاده نمی‌شود. آدرس‌ها می‌مانند.',
+  emailTestSent: 'به {to} فرستاده شد. صندوق ایمیل را ببینید.', emailTest: 'امتحان',
+  emailServerHint: 'حساب SMTP که اعلان‌ها با آن ایمیل می‌شوند. این مقدارها را سرویس ایمیل شما می‌دهد. پیش از ذخیره، اتصال امتحان می‌شود.',
+  smtpHost: 'سرور', smtpPort: 'پورت', smtpSecurity: 'رمزنگاری', smtpUser: 'نام کاربری', smtpPassword: 'رمز عبور', smtpFrom: 'آدرس فرستنده', smtpFromName: 'نام فرستنده',
+  needsAddressShort: 'آدرس سرور لازم است', emailNeedsAddress: 'هنوز برای کاربران ایمیلی نمی‌رود: سرور آدرس عمومی خودش را نمی‌داند و پیوند لغو اشتراک به آن نیاز دارد. آن را اینجا تنظیم کنید:',
 };
 
 const dicts = { en, fa };

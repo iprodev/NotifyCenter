@@ -482,6 +482,16 @@ CREATE INDEX idx_push_deliveries_user ON push_deliveries(app_id, user_id, delive
 ALTER TABLE automations ADD COLUMN steps TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE automation_jobs ADD COLUMN step INTEGER NOT NULL DEFAULT 0;
 `,
+	// 9: email. Addresses that unsubscribed, kept as hashes so they are not
+	// added again by accident.
+	`
+CREATE TABLE email_optouts (
+  app_id     TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  address    TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (app_id, address)
+) WITHOUT ROWID;
+`,
 }
 
 // ErrOldSchema means the database was made by a development build whose

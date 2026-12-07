@@ -874,6 +874,66 @@
     "security": []
    }
   },
+  "/v1/email/unsubscribe/{token}": {
+   "parameters": [
+    {
+     "name": "token",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "Unsubscribe page of an email",
+    "tags": [
+     "Push"
+    ],
+    "responses": {
+     "200": {
+      "description": "A page that asks before removing the address"
+     },
+     "404": {
+      "description": "The link is not valid"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": []
+   },
+   "post": {
+    "summary": "Remove an address from email",
+    "tags": [
+     "Push"
+    ],
+    "responses": {
+     "200": {
+      "description": "Removed; it is not added again until the user asks"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [],
+    "description": "No key: the signed token from the email is the proof. Mail programs call it for their own unsubscribe button (RFC 8058)."
+   }
+  },
   "/v1/push/telegram/link": {
    "post": {
     "summary": "One-time t.me link that connects the user's Telegram",
@@ -1432,7 +1492,7 @@
       "name": "kind",
       "in": "query",
       "required": false,
-      "description": "webpush, fcm, telegram or webhook",
+      "description": "webpush, fcm, telegram, webhook or email",
       "schema": {
        "type": "string"
       }
@@ -1578,7 +1638,7 @@
     }
    ],
    "get": {
-    "summary": "A user's browsers, app installs and Telegram chats",
+    "summary": "A user's browsers, app installs, Telegram chats and email address",
     "tags": [
      "Users"
     ],
@@ -1777,6 +1837,178 @@
      }
     },
     "description": "Scope: publish. Properties left out stay."
+   }
+  },
+  "/v1/users/{user}/email": {
+   "parameters": [
+    {
+     "name": "user",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "app",
+     "in": "query",
+     "required": false,
+     "description": "App ID, with the admin token",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "Whether a user has an email address",
+    "tags": [
+     "Users"
+    ],
+    "responses": {
+     "200": {
+      "description": "Address",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UserEmail"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Scope: manage."
+   },
+   "put": {
+    "summary": "Set the email address of a user",
+    "tags": [
+     "Users"
+    ],
+    "responses": {
+     "200": {
+      "description": "Address",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UserEmail"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "email": {
+          "type": "string",
+          "format": "email"
+         },
+         "locale": {
+          "type": "string",
+          "description": "Language of the emails"
+         },
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "resubscribe": {
+          "type": "boolean",
+          "description": "The user asked for email again after unsubscribing"
+         }
+        },
+        "required": [
+         "email"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "description": "Scope: publish. Only servers can set addresses. A user has one address; a new one replaces it. An address that unsubscribed stays out (subscribed: false) unless resubscribe is true."
+   },
+   "delete": {
+    "summary": "Remove the email address of a user",
+    "tags": [
+     "Users"
+    ],
+    "responses": {
+     "200": {
+      "description": "Removed",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "removed": {
+           "type": "integer"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Scope: publish."
    }
   },
   "/v1/users/{user}/analytics": {
@@ -3631,7 +3863,7 @@
     ]
    },
    "patch": {
-    "summary": "Change the Telegram bot or Web Push contact",
+    "summary": "Change the Telegram bot, the mail server or the Web Push contact",
     "tags": [
      "Push administration"
     ],
@@ -3680,8 +3912,80 @@
          },
          "publicUrl": {
           "type": "string"
+         },
+         "email": {
+          "$ref": "#/components/schemas/EmailSettingsInput"
          }
         },
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "description": "The mail server is tried before it is saved."
+   }
+  },
+  "/v1/push/settings/email/test": {
+   "post": {
+    "summary": "Send a test email through the mail server",
+    "tags": [
+     "Push administration"
+    ],
+    "responses": {
+     "200": {
+      "description": "Result",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "result": {
+           "type": "string",
+           "description": "delivered, or what went wrong"
+          },
+          "error": {
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "to": {
+          "type": "string",
+          "format": "email"
+         }
+        },
+        "required": [
+         "to"
+        ],
         "additionalProperties": false
        }
       }
@@ -4094,6 +4398,81 @@
       }
      }
     }
+   }
+  },
+  "/v1/apps/{id}/push/email": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "summary": "Add an address of yours that gets every push of the app as email",
+    "tags": [
+     "Push administration"
+    ],
+    "responses": {
+     "201": {
+      "description": "Subscription",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PushSubscription"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "email": {
+          "type": "string",
+          "format": "email"
+         },
+         "label": {
+          "type": "string"
+         },
+         "locale": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "email"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "description": "A first message is sent; the address is only added when the mail server takes it."
    }
   },
   "/v1/apps/{id}/push/subscriptions/{sub}": {
@@ -4838,7 +5217,8 @@
        "webpush",
        "fcm",
        "telegram",
-       "webhook"
+       "webhook",
+       "email"
       ]
      },
      "user": {
@@ -5467,6 +5847,16 @@
       "minimum": 0,
       "maximum": 1000,
       "description": "Pushes, and automatic notifications, per user in 24 hours; 0 is no cap"
+     },
+     "email": {
+      "type": "string",
+      "enum": [
+       "fallback",
+       "always",
+       "off"
+      ],
+      "default": "fallback",
+      "description": "Who gets pushed notifications as email: users without a device or chat for it, every user with an address, or nobody"
      }
     },
     "additionalProperties": false
@@ -6078,7 +6468,8 @@
        "webpush",
        "fcm",
        "telegram",
-       "webhook"
+       "webhook",
+       "email"
       ]
      },
      "user": {
@@ -6148,6 +6539,9 @@
      "webhook": {
       "type": "integer"
      },
+     "email": {
+      "type": "integer"
+     },
      "owner": {
       "type": "integer"
      },
@@ -6156,6 +6550,105 @@
      },
      "pending": {
       "type": "integer"
+     }
+    },
+    "additionalProperties": false
+   },
+   "EmailSettings": {
+    "type": "object",
+    "properties": {
+     "configured": {
+      "type": "boolean"
+     },
+     "managed": {
+      "type": "boolean",
+      "description": "Set with NC_SMTP_HOST on the server"
+     },
+     "host": {
+      "type": "string"
+     },
+     "port": {
+      "type": "integer"
+     },
+     "security": {
+      "type": "string",
+      "enum": [
+       "",
+       "tls",
+       "starttls",
+       "none"
+      ]
+     },
+     "username": {
+      "type": "string"
+     },
+     "hasPassword": {
+      "type": "boolean"
+     },
+     "from": {
+      "type": "string"
+     },
+     "fromName": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false
+   },
+   "EmailSettingsInput": {
+    "type": "object",
+    "properties": {
+     "host": {
+      "type": "string",
+      "description": "Mail server; empty removes it"
+     },
+     "port": {
+      "type": "integer",
+      "description": "587, or 465 with tls, when left out"
+     },
+     "security": {
+      "type": "string",
+      "enum": [
+       "",
+       "tls",
+       "starttls",
+       "none"
+      ],
+      "description": "Empty: TLS on port 465, STARTTLS elsewhere when offered"
+     },
+     "username": {
+      "type": "string"
+     },
+     "password": {
+      "type": "string",
+      "description": "Left out: the saved one stays"
+     },
+     "from": {
+      "type": "string",
+      "description": "Address emails are sent from"
+     },
+     "fromName": {
+      "type": "string",
+      "description": "Sender name; the app's name when empty"
+     }
+    },
+    "additionalProperties": false
+   },
+   "UserEmail": {
+    "type": "object",
+    "properties": {
+     "user": {
+      "type": "string"
+     },
+     "email": {
+      "type": "string",
+      "description": "The address with most of it hidden, like a…e@example.com; empty when there is none"
+     },
+     "subscribed": {
+      "type": "boolean"
+     },
+     "reason": {
+      "type": "string",
+      "description": "unsubscribed, when the address asked for no more email"
      }
     },
     "additionalProperties": false
@@ -6210,6 +6703,9 @@
        }
       },
       "additionalProperties": false
+     },
+     "email": {
+      "$ref": "#/components/schemas/EmailSettings"
      }
     },
     "additionalProperties": false

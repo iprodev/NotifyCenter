@@ -82,6 +82,10 @@ NC_DATA_DIR=$DATA_DIR
 # NC_TLS_CERT=/path/fullchain.pem
 # NC_TLS_KEY=/path/privkey.pem
 # NC_TELEGRAM_BOT_TOKEN=      # or connect the bot in the admin panel
+# NC_SMTP_HOST=smtp.example.com   # mail server for notifications by email; or set it in the admin panel
+# NC_SMTP_USERNAME=
+# NC_SMTP_PASSWORD=
+# NC_SMTP_FROM=notify@example.com
 # NC_WEBPUSH_CONTACT=mailto:you@example.com
 EOF
   chmod 0640 "$ENV_FILE"

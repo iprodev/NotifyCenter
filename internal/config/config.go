@@ -40,6 +40,15 @@ type Config struct {
 	WebPushContact   string   // overrides the contact set in the admin panel
 	PushHosts        []string // extra Web Push service hosts to allow
 	PublicURL        string   // address people reach the server at, for open links
+
+	// Email. A host here overrides the mail server set in the admin panel.
+	SMTPHost     string
+	SMTPPort     int
+	SMTPSecurity string // tls, starttls or none; empty picks by port
+	SMTPUsername string
+	SMTPPassword string
+	SMTPFrom     string
+	SMTPFromName string
 }
 
 // DBPath is the location of the SQLite database.
@@ -100,6 +109,12 @@ func Parse(name string, args []string) (Config, error) {
 	fs.StringVar(&c.TelegramBotToken, "telegram-bot-token", env("NC_TELEGRAM_BOT_TOKEN", ""), "Telegram bot token; overrides the admin panel setting (NC_TELEGRAM_BOT_TOKEN)")
 	fs.StringVar(&c.WebPushContact, "webpush-contact", env("NC_WEBPUSH_CONTACT", ""), "mailto: or https: contact sent to Web Push services (NC_WEBPUSH_CONTACT)")
 	fs.StringVar(&c.PublicURL, "public-url", env("NC_PUBLIC_URL", ""), "public address of this server, e.g. https://notify.example.com, for links in Telegram and webhooks (NC_PUBLIC_URL)")
+	fs.StringVar(&c.SMTPHost, "smtp-host", env("NC_SMTP_HOST", ""), "mail server for notifications by email; overrides the admin panel setting (NC_SMTP_HOST)")
+	fs.IntVar(&c.SMTPPort, "smtp-port", envInt("NC_SMTP_PORT", 0), "mail server port; 587, or 465 with tls (NC_SMTP_PORT)")
+	fs.StringVar(&c.SMTPSecurity, "smtp-security", env("NC_SMTP_SECURITY", ""), "tls, starttls or none; empty uses TLS on port 465 and STARTTLS elsewhere when offered (NC_SMTP_SECURITY)")
+	fs.StringVar(&c.SMTPUsername, "smtp-username", env("NC_SMTP_USERNAME", ""), "mail server user name (NC_SMTP_USERNAME)")
+	fs.StringVar(&c.SMTPFrom, "smtp-from", env("NC_SMTP_FROM", ""), "address emails are sent from (NC_SMTP_FROM)")
+	fs.StringVar(&c.SMTPFromName, "smtp-from-name", env("NC_SMTP_FROM_NAME", ""), "sender name; the app's name when empty (NC_SMTP_FROM_NAME)")
 	pushHosts := fs.String("push-hosts", env("NC_PUSH_ALLOWED_HOSTS", ""), "extra Web Push service hosts to allow, comma separated (NC_PUSH_ALLOWED_HOSTS)")
 	if err := fs.Parse(args); err != nil {
 		return c, err
@@ -114,6 +129,14 @@ func Parse(name string, args []string) (Config, error) {
 			return c, fmt.Errorf("NC_ADMIN_TOKEN_FILE: %w", err)
 		}
 		c.AdminToken = strings.TrimSpace(string(b))
+	}
+	c.SMTPPassword = env("NC_SMTP_PASSWORD", "")
+	if file := env("NC_SMTP_PASSWORD_FILE", ""); file != "" && c.SMTPPassword == "" {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return c, fmt.Errorf("NC_SMTP_PASSWORD_FILE: %w", err)
+		}
+		c.SMTPPassword = strings.TrimSpace(string(b))
 	}
 	for _, h := range strings.Split(*pushHosts, ",") {
 		if h = strings.TrimSpace(h); h != "" {
@@ -165,6 +188,12 @@ func (c *Config) validate() error {
 	c.PublicURL = strings.TrimRight(strings.TrimSpace(c.PublicURL), "/")
 	if c.PublicURL != "" && !strings.HasPrefix(c.PublicURL, "https://") && !strings.HasPrefix(c.PublicURL, "http://") {
 		errs = append(errs, errors.New("NC_PUBLIC_URL must start with https:// or http://"))
+	}
+	if c.SMTPHost != "" && c.SMTPFrom == "" {
+		errs = append(errs, errors.New("NC_SMTP_FROM is required with NC_SMTP_HOST"))
+	}
+	if c.SMTPHost == "" && (c.SMTPFrom != "" || c.SMTPUsername != "" || c.SMTPPassword != "") {
+		errs = append(errs, errors.New("NC_SMTP_HOST is required with the other NC_SMTP_ settings"))
 	}
 	if c.MaxStreams < 1 {
 		errs = append(errs, errors.New("NC_MAX_STREAMS must be at least 1"))

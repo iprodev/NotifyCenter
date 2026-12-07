@@ -155,7 +155,7 @@ A comment line is sent every 25 seconds to keep proxies from closing the connect
 
 ## Push for clients
 
-Notifications created with `"push": true` are also sent as push notifications when they start, once, to every subscription of the app whose user and device match the target. Three channels exist:
+Notifications created with `"push": true` are also sent as push notifications when they start, once, to every subscription of the app whose user and device match the target. These channels exist:
 
 | Channel | For | Needs |
 |---|---|---|
@@ -163,6 +163,7 @@ Notifications created with `"push": true` are also sent as push notifications wh
 | FCM | Android and iOS apps | The service account JSON of the app's Firebase project, set in the panel under Settings → Push |
 | Telegram | Anyone with Telegram | A bot token in the settings. The bot uses long polling, so the server needs no public address |
 | Webhooks | Discord, Slack, your own services | A webhook URL, added in the panel under Settings → Push. See [Webhooks](#webhooks) |
+| Email | Users without a device or chat, or everyone | A mail server (SMTP) in the settings, and the users' addresses from your server. See [Email](#email) |
 
 Every device is registered with the user ID it belongs to, so one user can have many browsers, phones and chats, and a notification aimed at that user reaches all of them. Subscriptions of the app's owner (your own browser, a Telegram chat, group or channel) get every push of the app, whatever its target. Telegram messages go through their own queue that keeps within Telegram's limits: about 25 messages a second in total, one a second per private chat and one every three seconds per group or channel. When Telegram still answers `429`, all Telegram sending pauses for its `retry_after` and the messages wait without using up attempts, so a push to 10,000 chats takes about seven minutes and shows as `pending` in the delivery report meanwhile. The other channels do not wait for it. Temporary failures are retried with backoff, up to six attempts over about 15 minutes. Subscriptions that the push service reports as gone are deleted, and so are ones it rejects five times.
 
@@ -205,6 +206,20 @@ For FCM, send `"type": "fcm"` and `"token": "<registration token>"` instead of `
 ### `GET /v1/push/open/{token}`
 
 An open link: it counts the open and forwards (`302`) to the notification's link, or with `?a=N` to the link of button `N`. Telegram buttons and webhook links use it when the server knows its public address (`NC_PUBLIC_URL`, the setting in the panel, or learned from the first admin sign-in); Telegram only when that address is HTTPS. Without one, they link straight to the target and opens are not counted.
+
+### Email
+
+A notification sent as push can also go out as email: an HTML message with the title, text, image and buttons in the level's colour, plus a plain-text copy. Three things make it work:
+
+1. **A mail server.** Set an SMTP account in the panel (Settings → Email), with `PATCH /v1/push/settings`, or with `NC_SMTP_HOST` and friends. The connection is tried before it is saved.
+2. **Addresses, from your server.** `PUT /v1/users/{user}/email` with `{ "email": "sara@example.com", "locale": "fa" }` (scope publish). A user has one address; a new one replaces it. Sites and apps cannot set addresses, so nobody can make the server write to an address that is not theirs. Lists and answers show addresses with most of it hidden (`s…a@example.com`).
+3. **Who gets email**, per app, in `delivery.email` (Settings → Push → Email): `fallback` (the default) sends it to users whose address is known and who have no browser, app install or chat that gets the notification; `always` to every user with an address; `off` to nobody. `delivery` is set as a whole, so send it together with the quiet hours and the cap.
+
+Links in an email go through [the open link](#get-v1pushopentoken), so opens are counted like for the other channels, and [quiet hours and the daily cap](#quiet-hours-and-the-daily-cap) apply. The sender name is the app's name unless the mail server settings give one.
+
+Every email to a user has an unsubscribe link and the `List-Unsubscribe` headers that mail programs use for their own button (RFC 8058). The link needs the server's public address, so without one users get no email. An address that unsubscribed is removed and remembered (as a hash, not the address): setting it again answers `{ "subscribed": false, "reason": "unsubscribed" }` and changes nothing, until you send `"resubscribe": true` because the user asked for email again.
+
+A recipient the mail server refuses counts against that address, which is removed after five refusals in a row; a wrong password, a refused sender or refused content fails the delivery without blaming the address. Your own addresses (Settings → Push → Your devices, or `POST /v1/apps/{id}/push/email`) get every push of the app.
 
 ### Quiet hours and the daily cap
 
@@ -378,11 +393,14 @@ Each browser, app install and Telegram chat is registered with a user ID, so you
 | Method | Path | Scope | |
 |---|---|---|---|
 | `POST` | `/v1/users/{user}/notifications` | publish | A notification for this user: their inbox and, unless the body says `"push": false`, every device and chat. The body is a [notification](#the-notification-object); `target.users` is set to this user. Accepts `Idempotency-Key` |
-| `GET` | `/v1/users/{user}/devices` | manage | `{ "app", "user", "items": [<subscription>] }`: the user's browsers, app installs and chats, with platform, language and last success |
-| `DELETE` | `/v1/users/{user}/devices` | manage | Removes them all, for example when the account is deleted. `{ "removed": n }` |
+| `GET` | `/v1/users/{user}/devices` | manage | `{ "app", "user", "items": [<subscription>] }`: the user's browsers, app installs, chats and email address, with platform, language and last success |
+| `DELETE` | `/v1/users/{user}/devices` | manage | Removes them all, the email address too, for example when the account is deleted. `{ "removed": n }` |
 | `DELETE` | `/v1/users/{user}/analytics` | manage | Removes the user's page views, events, statistics profile and properties. Daily totals keep their numbers. `{ "removed": n }` |
 | `GET` | `/v1/users/{user}/properties` | manage | `{ "user": "42", "props": { "name": "Sara", "plan": "pro" } }` |
 | `PUT` | `/v1/users/{user}/properties` | publish | Sets [properties](#user-properties-and-placeholders): the body is `{ "name": "Sara", "plan": "pro", "trial": null }`. Others stay; `null` removes one |
+| `GET` | `/v1/users/{user}/email` | manage | `{ "user": "42", "email": "s…a@example.com", "subscribed": true }`; `email` is empty when there is none |
+| `PUT` | `/v1/users/{user}/email` | publish | Sets the address for [email](#email): `{ "email": "sara@example.com", "locale": "fa", "tags": [], "resubscribe": false }` → `{ "user", "email", "subscribed" }` |
+| `DELETE` | `/v1/users/{user}/email` | publish | Removes the address. `{ "removed": n }` |
 
 With the admin token, add `?app=<app ID>`.
 
@@ -571,14 +589,16 @@ Admin token or session only.
 
 | Method | Path | |
 |---|---|---|
-| `GET` | `/v1/push/settings` | `{ "webPush": { "publicKey", "contact", "managed" }, "publicUrl": { "value", "managed" }, "telegram": { "configured", "managed", "running", "bot", "error" } }` |
-| `PATCH` | `/v1/push/settings` | `{ "telegramBotToken": "123:ABC…", "webPushContact": "mailto:you@example.com", "publicUrl": "https://notify.example.com" }`. The token is checked with Telegram first; `""` disconnects the bot. `409 managed` when set with `NC_TELEGRAM_BOT_TOKEN`, `NC_WEBPUSH_CONTACT` or `NC_PUBLIC_URL` |
-| `GET` | `/v1/apps/{id}/push` | `{ "fcm", "counts": { "webpush", "fcm", "telegram", "owner", "users", "pending" }, "subscriptions": [...] }` (latest 200) |
+| `GET` | `/v1/push/settings` | `{ "webPush": { "publicKey", "contact", "managed" }, "publicUrl": { "value", "managed" }, "telegram": { "configured", "managed", "running", "bot", "error" }, "email": { "configured", "managed", "host", "port", "security", "username", "hasPassword", "from", "fromName" } }` |
+| `PATCH` | `/v1/push/settings` | `{ "telegramBotToken": "123:ABC…", "webPushContact": "mailto:you@example.com", "publicUrl": "https://notify.example.com" }`. The token is checked with Telegram first; `""` disconnects the bot. `409 managed` when set with `NC_TELEGRAM_BOT_TOKEN`, `NC_WEBPUSH_CONTACT` or `NC_PUBLIC_URL`. `"email": { "host", "port", "security", "username", "password", "from", "fromName" }` sets the mail server for [email](#email): `security` is `tls`, `starttls`, `none` or empty (TLS on port 465, STARTTLS elsewhere when offered); the port defaults to 587, or 465 with `tls`; a password left out keeps the saved one; an empty `host` removes the server. It is tried first, and refused with `422` when the server does not accept it; `409 managed` when set with `NC_SMTP_HOST` |
+| `POST` | `/v1/push/settings/email/test` | `{ "to": "you@example.com" }` sends a test email. `{ "result": "delivered" }`, or the `error` |
+| `GET` | `/v1/apps/{id}/push` | `{ "fcm", "counts": { "webpush", "fcm", "telegram", "webhook", "email", "owner", "users", "pending" }, "subscriptions": [...] }` (latest 200) |
 | `PUT` | `/v1/apps/{id}/push/fcm` | `{ "credentials": <service account JSON, as an object or a string> }`. Checked by fetching an access token |
 | `DELETE` | `/v1/apps/{id}/push/fcm` | Removes the Firebase credentials |
 | `POST` | `/v1/apps/{id}/push/owner` | `{ "subscription": <PushSubscription>, "label" }` registers your own browser for every push of the app |
 | `POST` | `/v1/apps/{id}/push/webhooks` | Adds a [webhook](#webhooks) |
 | `POST` | `/v1/apps/{id}/push/telegram` | `{ "chatId": "-100…" or "@channel", "label" }` connects a chat, group or channel that gets every push of the app. The bot must be in it; a confirmation message is sent first |
+| `POST` | `/v1/apps/{id}/push/email` | `{ "email": "you@example.com", "label", "locale" }` adds an address of yours that gets every push of the app as email. A first message is sent; the address is only added when the mail server takes it |
 | `DELETE` | `/v1/apps/{id}/push/subscriptions/{sub}` | Removes a subscription |
 | `POST` | `/v1/apps/{id}/push/test` | Sends a test right away to the owner subscriptions, or to `{ "subscription": "<id>" }`. Returns `{ "results": [{ "id", "kind", "label", "result", "error" }] }` |
 

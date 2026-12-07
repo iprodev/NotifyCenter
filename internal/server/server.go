@@ -98,6 +98,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/push/subscriptions", s.client(s.handlePushSubscribe))
 	mux.Handle("POST /v1/push/unsubscribe", s.client(s.handlePushUnsubscribe))
 	mux.Handle("POST /v1/push/telegram/link", s.client(s.handleTelegramLink))
+	mux.HandleFunc("GET /v1/email/unsubscribe/{token}", s.handleUnsubscribe)
+	mux.HandleFunc("POST /v1/email/unsubscribe/{token}", s.handleUnsubscribe)
 	mux.HandleFunc("GET /v1/push/open/{token}", s.handlePushOpen)
 	mux.HandleFunc("POST /v1/push/opened", s.handlePushOpened)
 	mux.HandleFunc("OPTIONS /v1/push/opened", handlePreflight)
@@ -128,6 +130,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /v1/users/{user}/analytics", s.manage(model.ScopeManage, s.handleDeleteUserAnalytics))
 	mux.Handle("GET /v1/users/{user}/properties", s.manage(model.ScopeManage, s.handleUserProps))
 	mux.Handle("PUT /v1/users/{user}/properties", s.manage(model.ScopePublish, s.handleSetUserProps))
+	mux.Handle("GET /v1/users/{user}/email", s.manage(model.ScopeManage, s.handleUserEmail))
+	mux.Handle("PUT /v1/users/{user}/email", s.manage(model.ScopePublish, s.handleSetUserEmail))
+	mux.Handle("DELETE /v1/users/{user}/email", s.manage(model.ScopePublish, s.handleDeleteUserEmail))
 
 	// Site statistics.
 	mux.Handle("GET /v1/analytics", s.manage(model.ScopeManage, s.handleAnalytics))
@@ -169,7 +174,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/apps/{id}/push", s.admin(s.handleAppPush))
 	mux.Handle("PUT /v1/apps/{id}/push/fcm", s.admin(s.handleSetFCM))
 	mux.Handle("DELETE /v1/apps/{id}/push/fcm", s.admin(s.handleDeleteFCM))
+	mux.Handle("POST /v1/push/settings/email/test", s.admin(s.handleEmailTest))
 	mux.Handle("POST /v1/apps/{id}/push/telegram", s.admin(s.handleOwnerTelegram))
+	mux.Handle("POST /v1/apps/{id}/push/email", s.admin(s.handleOwnerEmail))
 	mux.Handle("POST /v1/apps/{id}/push/owner", s.admin(s.handleOwnerWebPush))
 	mux.Handle("POST /v1/apps/{id}/push/webhooks", s.admin(s.handleCreateWebhook))
 	mux.Handle("DELETE /v1/apps/{id}/push/subscriptions/{sub}", s.admin(s.handleDeleteSubscription))
