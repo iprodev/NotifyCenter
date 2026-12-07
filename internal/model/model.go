@@ -45,6 +45,8 @@ type App struct {
 	RequireSignedUsers bool   `json:"requireSignedUsers"`
 	SigningSecret      string `json:"signingSecret"`
 	FCM                AppFCM `json:"fcm"`
+	// SMTP is the app's own mail server, when it has one.
+	SMTP AppSMTP `json:"smtp"`
 	// Appearance holds default display settings per display type.
 	Appearance AppAppearance `json:"appearance"`
 	// Analytics holds the site statistics settings.
@@ -61,6 +63,19 @@ type AppFCM struct {
 	Configured  bool   `json:"configured"`
 	ProjectID   string `json:"projectId,omitempty"`
 	ClientEmail string `json:"clientEmail,omitempty"`
+}
+
+// AppSMTP describes the mail server an app sends its emails through. The
+// password is never part of it.
+type AppSMTP struct {
+	Configured  bool   `json:"configured"`
+	Host        string `json:"host,omitempty"`
+	Port        int    `json:"port,omitempty"`
+	Security    string `json:"security,omitempty"`
+	Username    string `json:"username,omitempty"`
+	HasPassword bool   `json:"hasPassword,omitempty"`
+	From        string `json:"from,omitempty"`
+	FromName    string `json:"fromName,omitempty"`
 }
 
 // Roles of the people who use the admin panel.

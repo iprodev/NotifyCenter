@@ -353,7 +353,9 @@ func (s *Server) handleAppPush(w http.ResponseWriter, r *http.Request) {
 	if len(subs) > 200 {
 		subs = subs[:200]
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"fcm": app.FCM, "counts": counts, "subscriptions": subs})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"fcm": app.FCM, "smtp": app.SMTP, "email": s.appEmailStatus(r.Context(), app.ID), "counts": counts, "subscriptions": subs,
+	})
 }
 
 func (s *Server) handleSetFCM(w http.ResponseWriter, r *http.Request) {

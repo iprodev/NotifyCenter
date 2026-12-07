@@ -58,6 +58,43 @@ func (s *Server) emailSettings(ctx context.Context) map[string]any {
 	}
 }
 
+// appSMTP returns the mail server an app has of its own.
+func (s *Server) appSMTP(ctx context.Context, app string) (push.SMTPConfig, bool) {
+	raw, err := s.store.AppSMTP(ctx, app)
+	if err != nil || raw == "" {
+		return push.SMTPConfig{}, false
+	}
+	var c push.SMTPConfig
+	if json.Unmarshal([]byte(raw), &c) != nil || c.Host == "" {
+		return push.SMTPConfig{}, false
+	}
+	return c, true
+}
+
+// Where the mail server of an app comes from.
+const (
+	smtpOfApp    = "app"    // its own
+	smtpOfServer = "server" // the server's, for apps without one
+)
+
+// smtpFor returns the mail server the emails of an app go through: its
+// own, or else the server's. source says which, and is empty with none.
+func (s *Server) smtpFor(ctx context.Context, app string) (cfg push.SMTPConfig, source string) {
+	if c, ok := s.appSMTP(ctx, app); ok {
+		return c, smtpOfApp
+	}
+	if c, ok := s.smtpConfig(ctx); ok {
+		return c, smtpOfServer
+	}
+	return push.SMTPConfig{}, ""
+}
+
+// appEmailStatus tells the panel what an app's emails are sent with.
+func (s *Server) appEmailStatus(ctx context.Context, app string) map[string]any {
+	c, source := s.smtpFor(ctx, app)
+	return map[string]any{"configured": source != "", "source": source, "from": c.From, "fromName": c.FromName}
+}
+
 // emailSettingsInput is the "email" part of a push settings update. An
 // empty host removes the mail server; a missing password keeps the saved
 // one.
@@ -87,25 +124,10 @@ func (s *Server) saveEmailSettings(w http.ResponseWriter, r *http.Request, in em
 		s.push.mail.Close()
 		return true
 	}
-	c := push.SMTPConfig{Host: in.Host, Port: in.Port, Security: in.Security, Username: in.Username, From: in.From, FromName: in.FromName}
-	if in.Password != nil {
-		c.Password = *in.Password
-	} else if old, ok := s.smtpConfig(ctx); ok {
-		c.Password = old.Password
-	}
-	invalid := func(field, msg string) bool {
-		writeValidation(w, &model.ValidationError{Fields: []model.FieldError{{Field: field, Message: msg}}})
+	old, _ := s.smtpConfig(ctx)
+	c, ok := s.checkSMTP(w, r, in, old, "email")
+	if !ok {
 		return false
-	}
-	if err := c.Normalize(); err != nil {
-		field, msg, _ := strings.Cut(err.Error(), ": ")
-		return invalid("email."+field, msg)
-	}
-	cctx, cancel := context.WithTimeout(ctx, 25*time.Second)
-	err := s.push.mail.Check(cctx, c)
-	cancel()
-	if err != nil {
-		return invalid("email", "The mail server did not accept these settings ("+err.Error()+")")
 	}
 	raw, _ := json.Marshal(c)
 	if err := s.store.SetMeta(ctx, metaSMTP, string(raw)); err != nil {
@@ -117,8 +139,85 @@ func (s *Server) saveEmailSettings(w http.ResponseWriter, r *http.Request, in em
 	return true
 }
 
-// handleEmailTest sends a test message through the mail server.
-func (s *Server) handleEmailTest(w http.ResponseWriter, r *http.Request) {
+// checkSMTP makes mail server settings out of what was sent, and tries
+// them by signing in to the mail server. A missing password keeps the one
+// of old. field is the name the errors are reported under. It reports
+// false after writing an error.
+func (s *Server) checkSMTP(w http.ResponseWriter, r *http.Request, in emailSettingsInput, old push.SMTPConfig, field string) (push.SMTPConfig, bool) {
+	c := push.SMTPConfig{Host: in.Host, Port: in.Port, Security: in.Security, Username: in.Username, From: in.From, FromName: in.FromName}
+	if in.Password != nil {
+		c.Password = *in.Password
+	} else {
+		c.Password = old.Password
+	}
+	invalid := func(field, msg string) (push.SMTPConfig, bool) {
+		writeValidation(w, &model.ValidationError{Fields: []model.FieldError{{Field: field, Message: msg}}})
+		return push.SMTPConfig{}, false
+	}
+	if err := c.Normalize(); err != nil {
+		name, msg, _ := strings.Cut(err.Error(), ": ")
+		if field != "" {
+			name = field + "." + name
+		}
+		return invalid(name, msg)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	err := s.push.mail.Check(ctx, c)
+	cancel()
+	if err != nil {
+		if field == "" {
+			field = "host"
+		}
+		return invalid(field, "The mail server did not accept these settings ("+err.Error()+")")
+	}
+	return c, true
+}
+
+// handleSetAppSMTP gives an app a mail server of its own: its emails go
+// out through it, from its address. The settings are tried first.
+func (s *Server) handleSetAppSMTP(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := s.store.GetApp(r.Context(), id); s.appError(w, err) {
+		return
+	}
+	body, ok := readBody(w, r)
+	if !ok {
+		return
+	}
+	var in emailSettingsInput
+	if err := decodeStrict(body, &in); err != nil {
+		badJSON(w, err)
+		return
+	}
+	old, _ := s.appSMTP(r.Context(), id)
+	c, ok := s.checkSMTP(w, r, in, old, "")
+	if !ok {
+		return
+	}
+	raw, _ := json.Marshal(c)
+	app, err := s.store.SetAppSMTP(r.Context(), id, string(raw))
+	if s.appError(w, err) {
+		return
+	}
+	s.push.mail.Close()
+	s.noteTarget(r, c.From, c.Host)
+	s.log.Info("mail server set", "app", id, "host", c.Host, "port", c.Port)
+	writeJSON(w, http.StatusOK, app)
+}
+
+// handleDeleteAppSMTP removes an app's own mail server. Its emails go
+// through the server's again, if that has one.
+func (s *Server) handleDeleteAppSMTP(w http.ResponseWriter, r *http.Request) {
+	app, err := s.store.SetAppSMTP(r.Context(), r.PathValue("id"), "")
+	if s.appError(w, err) {
+		return
+	}
+	s.push.mail.Close()
+	writeJSON(w, http.StatusOK, app)
+}
+
+// testEmail sends a message that says email works, and reports how it went.
+func (s *Server) testEmail(w http.ResponseWriter, r *http.Request, cfg push.SMTPConfig, name string) {
 	body, ok := readBody(w, r)
 	if !ok {
 		return
@@ -135,25 +234,45 @@ func (s *Server) handleEmailTest(w http.ResponseWriter, r *http.Request) {
 		writeValidation(w, &model.ValidationError{Fields: []model.FieldError{{Field: "to", Message: "must be an email address"}}})
 		return
 	}
-	cfg, ok := s.smtpConfig(r.Context())
-	if !ok {
-		writeError(w, http.StatusConflict, "email_not_configured", "Set up a mail server in Settings first.")
-		return
-	}
 	htmlBody, text := push.EmailContent{
-		AppName: "NotifyCenter", Title: "Email works", Level: "success", Lang: "en",
+		AppName: name, Title: "Email works", Level: "success", Lang: "en",
 		BodyHTML: "<p>This is a test from your NotifyCenter server. Notifications can now go out as email.</p>",
 		BodyText: "This is a test from your NotifyCenter server. Notifications can now go out as email.",
 		Footer:   "Sent because someone pressed “Send a test” in the admin panel.",
 	}.Render()
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
-	o := s.push.mail.Send(ctx, cfg, push.Email{To: to, FromName: "NotifyCenter", Subject: "NotifyCenter: email works", Text: text, HTML: htmlBody})
+	o := s.push.mail.Send(ctx, cfg, push.Email{To: to, FromName: name, Subject: name + ": email works", Text: text, HTML: htmlBody})
 	res := map[string]any{"result": o.Result.String()}
 	if o.Err != nil {
 		res["error"] = o.Err.Error()
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// handleEmailTest sends a test message through the server's mail server.
+func (s *Server) handleEmailTest(w http.ResponseWriter, r *http.Request) {
+	cfg, ok := s.smtpConfig(r.Context())
+	if !ok {
+		writeError(w, http.StatusConflict, "email_not_configured", "Set up a mail server in Settings first.")
+		return
+	}
+	s.testEmail(w, r, cfg, "NotifyCenter")
+}
+
+// handleAppEmailTest sends a test message the way the app's emails go out:
+// through its own mail server, or the server's when it has none.
+func (s *Server) handleAppEmailTest(w http.ResponseWriter, r *http.Request) {
+	app, err := s.store.GetApp(r.Context(), r.PathValue("id"))
+	if s.appError(w, err) {
+		return
+	}
+	cfg, source := s.smtpFor(r.Context(), app.ID)
+	if source == "" {
+		writeError(w, http.StatusConflict, "email_not_configured", "Set up a mail server for this app first.")
+		return
+	}
+	s.testEmail(w, r, cfg, app.Name)
 }
 
 // ---------------------------------------------------------------------------
@@ -285,9 +404,9 @@ func (s *Server) emailFor(ctx context.Context, app model.App, n model.Notificati
 
 // sendEmail delivers a notification to an email subscription.
 func (s *Server) sendEmail(ctx context.Context, app model.App, n model.Notification, item inbox.Item, sub store.Subscription, delivery int64) push.Outcome {
-	cfg, ok := s.smtpConfig(ctx)
-	if !ok {
-		return push.Outcome{Result: push.ConfigError, Err: errors.New("no mail server is set up")}
+	cfg, source := s.smtpFor(ctx, app.ID)
+	if source == "" {
+		return push.Outcome{Result: push.ConfigError, Err: errors.New("no mail server is set up for this app")}
 	}
 	e := s.emailFor(ctx, app, n, item, sub, delivery)
 	if e.Unsubscribe == "" && !sub.Owner {
@@ -517,9 +636,9 @@ func (s *Server) handleOwnerEmail(w http.ResponseWriter, r *http.Request) {
 		emailField(w, "locale", err.Error())
 		return
 	}
-	cfg, ok := s.smtpConfig(r.Context())
-	if !ok {
-		writeError(w, http.StatusConflict, "email_not_configured", "Set up a mail server in Settings first.")
+	cfg, source := s.smtpFor(r.Context(), app.ID)
+	if source == "" {
+		writeError(w, http.StatusConflict, "email_not_configured", "Set up a mail server for this app first.")
 		return
 	}
 	text := "This address now receives the push notifications of " + app.Name + "."

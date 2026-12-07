@@ -537,6 +537,10 @@ CREATE TABLE funnels (
 );
 CREATE INDEX idx_funnels_app ON funnels(app_id, name);
 `,
+	// 12: a mail server per app. Apps without one use the server's.
+	`
+ALTER TABLE apps ADD COLUMN smtp TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // ErrOldSchema means the database was made by a development build whose
