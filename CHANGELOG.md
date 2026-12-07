@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Panel
+- **Segments and automations moved to the Dashboard**, next to the recent notifications, each with its first few entries and a button for a new one. They are tools for sending, not reports, so they no longer sit under Statistics. Old links still work.
+
 ### Email
 - A new channel: notifications sent as push can also go out as **email**, through your own mail server (SMTP). HTML with the title, text, image and buttons, and a plain-text copy; right-to-left for Persian, Kurdish and Arabic.
 - Per app you choose who gets it: only users **no device or chat reaches** (the default), every user with an address, or nobody. Quiet hours and the daily cap apply.
