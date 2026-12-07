@@ -35,6 +35,7 @@ type Server struct {
 	collectLimit *limiter
 	guard        *loginGuard
 	steps        usedSteps // two-step codes that were used
+	backups      backupState
 	px           proxies
 
 	keyTouchMu sync.Mutex
@@ -208,6 +209,13 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/members/{id}/2fa/reset", s.admin(s.handleResetMemberTwoFactor))
 	mux.Handle("GET /v1/audit", s.admin(s.handleAudit))
 
+	// Backups.
+	mux.Handle("GET /v1/backup", s.admin(s.handleGetBackup))
+	mux.Handle("PATCH /v1/backup", s.admin(s.handleUpdateBackup))
+	mux.Handle("POST /v1/backup/run", s.admin(s.handleRunBackup))
+	mux.Handle("GET /v1/backup/files/{name}", s.admin(s.handleDownloadBackup))
+	mux.Handle("DELETE /v1/backup/files/{name}", s.admin(s.handleDeleteBackup))
+
 	mux.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "There is no such API endpoint.")
 	})
@@ -323,6 +331,7 @@ func (s *Server) Run(ctx context.Context) {
 		close(s.collectorDone)
 	}()
 	go s.runAutomations(ctx)
+	go s.runBackups(ctx)
 
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()

@@ -51,6 +51,8 @@ const PATHS = {
   trash: '<path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
   edit: '<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/>',
   archive: '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/>',
+  database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>',
+  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11"/>',
   toast: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
@@ -2663,12 +2665,13 @@ async function settingsHome() {
   setTop({ title: t('settings'), nav: 'settings' });
   const app = currentApp();
   const admin = isAdmin();
-  const [full, push, ps, session, team] = await Promise.all([
+  const [full, push, ps, session, team, bk] = await Promise.all([
     admin && app ? api('GET', '/v1/apps/' + encodeURIComponent(app.id)).catch(() => null) : null,
     admin && app ? api('GET', `/v1/apps/${encodeURIComponent(app.id)}/push`).catch(() => null) : null,
     admin ? api('GET', '/v1/push/settings').catch(() => null) : null,
     api('GET', '/v1/auth/session'),
     admin ? api('GET', '/v1/members').catch(() => null) : null,
+    admin ? api('GET', '/v1/backup').catch(() => null) : null,
   ]);
   const out = h('div', { class: 'set-page' });
   if (admin && app && full) {
@@ -2699,6 +2702,8 @@ async function settingsHome() {
       setRow('server', 'globe', t('addressAndWebPush'), ps?.publicUrl?.value || t('notSetShort')),
       setRow('telegram', 'send', t('telegramBot'), ps?.telegram?.bot ? '@' + ps.telegram.bot : t('botNotSet')),
       setRow('email', 'mail', t('emailServer'), ps?.email?.configured ? ps.email.from : t('notSetShort')),
+      setRow('backups', 'archive', t('backups'), !bk || !bk.status.at ? t('backupNeverShort') : t('backupLast', { t: relTime(bk.status.at) }),
+        bk && bk.status.at && !bk.status.ok ? warnBadge(t('backupFailedShort')) : bk && bk.settings.enabled ? okBadge(t('backupAutoShort')) : null),
       setRow('about', 'info', t('about'), version),
     ]));
   }
@@ -3470,7 +3475,7 @@ function settingsActivity() {
   const more = h('div', { style: 'display:flex;justify-content:center;margin-top:12px' });
   const filter = h('select', { class: 'select', 'aria-label': t('activityBy'), onchange: () => load(true) }, h('option', { value: '', text: t('everyoneShort') }));
   let cursor = '';
-  const ICON = { notification: 'bell', app: 'apps', key: 'key', push: 'ring', settings: 'settings', member: 'users', auth: 'lock', segment: 'users', automation: 'send', user: 'users' };
+  const ICON = { notification: 'bell', app: 'apps', key: 'key', push: 'ring', settings: 'settings', member: 'users', auth: 'lock', segment: 'users', automation: 'send', user: 'users', backup: 'archive', funnel: 'chart' };
   const actionText = (a) => { const k = 'act-' + a; const v = t(k); return v === k ? a : v; };
   // What an entry was about: a title or a name; for people, who and what changed.
   const about = (e) => {
@@ -3512,6 +3517,138 @@ function settingsActivity() {
   return h('div', { class: 'set-page' }, filter, h('div', { class: 'card' }, list), more, hint);
 }
 
+/** A file's size in words. */
+function fileSize(n) {
+  if (n >= 1073741824) return t('sizeGB', { n: num(Math.round(n / 107374182.4) / 10) });
+  if (n >= 1048576) return t('sizeMB', { n: num(Math.round(n / 104857.6) / 10) });
+  return t('sizeKB', { n: num(Math.max(1, Math.round(n / 1024))) });
+}
+
+const BACKUP_EVERY = [1, 6, 12, 24, 72, 168];
+
+/** Backups: one now, the schedule, a copy in S3 storage, and the files on the server. */
+function settingsBackups() {
+  subTop(t('backups'));
+  const box = h('div', { class: 'set-page' }, loading());
+  const draw = (bk) => {
+    const set = bk.settings;
+    const st = bk.status;
+    const s3 = set.s3;
+    const patch = async (body, done) => {
+      try { draw(await api('PATCH', '/v1/backup', body)); snack(t(done || 'updated')); } catch (err) { showError(err); load(); }
+    };
+
+    // How the last one went, and one now.
+    const runBtn = h('button', { type: 'button', class: 'btn primary' }, icon('archive', 15), t('backupNow'));
+    runBtn.onclick = async () => {
+      runBtn.disabled = true;
+      runBtn.lastChild.textContent = t('backupWorking');
+      try { draw(await api('POST', '/v1/backup/run')); snack(t('backupMade')); } catch (err) { showError(err); load(); }
+    };
+    const line = (ok, ...kids) => h('div', { class: ok ? 'hint' : 'err-text', style: 'display:flex;gap:6px;align-items:flex-start' }, icon(ok ? 'check' : 'error', 15), h('span', { style: 'min-width:0;overflow-wrap:anywhere' }, kids));
+    const last = !st.at ? h('div', { class: 'hint', text: t('backupNever') })
+      : st.ok ? line(true, t('backupLast', { t: relTime(st.at) }), ' · ', fileSize(st.size))
+        : line(false, t('backupFailed', { t: relTime(st.at) }), ' ', h('bdi', { text: st.error }));
+    const remote = !st.at || !st.ok || !st.remote ? null
+      : st.remote === 'ok' ? line(true, t('backupRemoteOk')) : line(false, t('backupRemoteFailed'), ' ', h('bdi', { text: st.remote }));
+
+    // The schedule saves as it is changed.
+    const every = h('select', { class: 'select', 'aria-label': t('backupEvery'), disabled: !set.enabled, onchange: (e) => patch({ everyHours: Number(e.target.value) }) },
+      [...new Set([...BACKUP_EVERY, set.everyHours])].sort((a, b) => a - b).map((n) => h('option', { value: n, selected: n === set.everyHours,
+        text: BACKUP_EVERY.includes(n) ? t('backupEvery-' + n) : t('backupEveryHours', { n: num(n) }) })));
+    const keep = h('input', { class: 'input', type: 'number', min: 1, max: 365, inputmode: 'numeric', value: set.keep, style: 'max-width:120px',
+      onchange: (e) => { const n = Number(e.target.value); if (n >= 1 && n <= 365 && n !== set.keep) patch({ keep: n }); else e.target.value = set.keep; } });
+
+    // Storage: tried by the server before it is saved.
+    const input = (attrs) => h('input', { class: 'input mono', dir: 'ltr', autocapitalize: 'off', spellcheck: 'false', ...attrs });
+    const endpoint = input({ value: s3.endpoint || '', placeholder: 'https://s3.example.com', inputmode: 'url' });
+    const region = input({ value: s3.bucket ? s3.region : '', placeholder: 'us-east-1' });
+    const bucket = input({ value: s3.bucket || '', required: true });
+    const prefix = input({ value: s3.prefix || '', placeholder: 'notifycenter' });
+    const accessKey = input({ value: s3.accessKey || '', autocomplete: 'off', required: true });
+    const secretKey = input({ type: 'password', autocomplete: 'new-password', placeholder: s3.hasSecret ? t('storageSecretKept') : '', required: !s3.hasSecret });
+    const errEl = h('div', { class: 'err-text', hidden: true, style: 'overflow-wrap:anywhere' });
+    const saveStorage = async (e) => {
+      e.preventDefault();
+      errEl.hidden = true;
+      const btn = e.currentTarget.querySelector('[type=submit]');
+      btn.disabled = true;
+      const body = { endpoint: endpoint.value.trim(), region: region.value.trim(), bucket: bucket.value.trim(), prefix: prefix.value.trim(), accessKey: accessKey.value.trim() };
+      if (secretKey.value) body.secretKey = secretKey.value;
+      try { draw(await api('PATCH', '/v1/backup', { s3: body })); snack(t('storageConnected')); }
+      catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; btn.disabled = false; }
+    };
+    const removeStorage = async () => {
+      if (!(await confirmDialog({ title: t('storageRemove'), text: t('storageRemoveConfirm'), confirm: t('remove'), danger: true }))) return;
+      patch({ s3: { bucket: '' } });
+    };
+
+    const del = async (f) => {
+      if (!(await confirmDialog({ title: t('backupDelete'), text: t('backupDeleteConfirm', { t: dateTime(f.createdAt) }), confirm: t('delete'), danger: true }))) return;
+      try { await api('DELETE', '/v1/backup/files/' + encodeURIComponent(f.name)); snack(t('deleted')); } catch (err) { showError(err); }
+      load();
+    };
+    const fileRow = (f) => h('div', { class: 'list-item static' },
+      h('div', { class: 'kind', style: 'background:var(--accent-soft);color:var(--accent)' }, icon('archive', 18)),
+      h('div', { class: 'grow' },
+        h('div', { class: 'ttl', text: dateTime(f.createdAt) }),
+        h('div', { class: 'meta' }, h('span', { class: 'm', text: fileSize(f.size) }), h('span', { class: 'm', text: relTime(f.createdAt) }))),
+      h('a', { class: 'icon-btn', href: '/v1/backup/files/' + encodeURIComponent(f.name), download: f.name, title: t('download'), 'aria-label': t('download') }, icon('download', 18)),
+      h('button', { type: 'button', class: 'icon-btn', title: t('delete'), 'aria-label': t('delete'), onclick: () => del(f) }, icon('trash', 18)));
+
+    const restoreCmd = 'notifycenter restore ' + (bk.items[0] ? bk.items[0].name : 'notifycenter-….tar.gz');
+    clear(box);
+    append(box, [
+      h('div', { class: 'card' },
+        h('div', { class: 'card-head' }, icon('archive', 18), h('h2', { text: t('backups') }),
+          st.at && !st.ok ? warnBadge(t('backupFailedShort')) : set.enabled ? okBadge(t('backupAutoShort')) : null),
+        h('div', { class: 'card-body' },
+          h('div', { class: 'hint', style: 'margin-bottom:12px', text: t('backupsHint') }),
+          h('div', { class: 'stack', style: 'gap:6px' }, last, remote),
+          h('div', { style: 'margin-top:14px;display:flex;justify-content:flex-end' }, runBtn))),
+      h('div', { class: 'card' },
+        h('div', { class: 'card-head' }, icon('clock', 18), h('h2', { text: t('backupSchedule') })),
+        h('div', { class: 'card-body' },
+          h('div', { class: 'field' }, sw(t('backupAuto'), set.enabled, (v) => patch({ enabled: v }))),
+          h('div', { class: 'row stack-sm' },
+            h('div', { class: 'field', style: 'flex:2' }, h('label', { class: 'label', text: t('backupEvery') }), every),
+            h('div', { class: 'field' }, h('label', { class: 'label', text: t('backupKeep') }), keep)),
+          h('div', { class: 'hint', text: t('backupKeepHint') }))),
+      h('form', { class: 'card', onsubmit: saveStorage },
+        h('div', { class: 'card-head' }, icon('cloud', 18), h('h2', { text: t('storage') }), s3.bucket ? okBadge(t('connectedShort')) : null),
+        h('div', { class: 'card-body' },
+          h('div', { class: 'hint', style: 'margin-bottom:12px', text: t('storageHint') }),
+          h('div', { class: 'field' }, h('label', { class: 'label', text: t('storageEndpoint') }), endpoint, h('div', { class: 'hint', text: t('storageEndpointHint') })),
+          h('div', { class: 'row stack-sm' },
+            h('div', { class: 'field' }, h('label', { class: 'label', text: t('storageBucket') }), bucket),
+            h('div', { class: 'field' }, h('label', { class: 'label', text: t('storageRegion') }), region)),
+          h('div', { class: 'field' }, h('label', { class: 'label', text: t('storagePrefix') }), prefix),
+          h('div', { class: 'row stack-sm' },
+            h('div', { class: 'field' }, h('label', { class: 'label', text: t('storageAccessKey') }), accessKey),
+            h('div', { class: 'field' }, h('label', { class: 'label', text: t('storageSecretKey') }), secretKey)),
+          errEl,
+          h('div', { style: 'margin-top:14px;display:flex;gap:8px;justify-content:flex-end' },
+            s3.bucket ? h('button', { type: 'button', class: 'btn danger', onclick: removeStorage }, t('remove')) : null,
+            h('button', { type: 'submit', class: 'btn primary' }, t('storageSave'))))),
+      h('div', { class: 'card' },
+        h('div', { class: 'card-head' }, icon('database', 18), h('h2', { text: t('backupFiles') }), bk.items.length ? h('span', { class: 'badge plain', text: num(bk.items.length) }) : null),
+        bk.items.length ? h('div', { class: 'list' }, bk.items.map(fileRow)) : h('div', { class: 'empty' }, h('p', { text: t('backupNone') }))),
+      h('div', { class: 'card' },
+        h('div', { class: 'card-head' }, icon('undo', 18), h('h2', { text: t('backupRestore') })),
+        h('div', { class: 'card-body' },
+          h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('backupRestoreHint') }),
+          h('div', { class: 'keybox' }, h('code', { style: 'white-space:normal;overflow-wrap:anywhere', text: restoreCmd }), copyBtn(restoreCmd)),
+          h('div', { class: 'hint', style: 'margin-top:10px' }, t('backupFolder'), ' ', h('code', { class: 'ltr', style: 'overflow-wrap:anywhere', text: bk.dir })))),
+    ]);
+  };
+  const load = async () => {
+    try { draw(await api('GET', '/v1/backup')); }
+    catch (err) { clear(box).appendChild(errorBox(err, load)); }
+  };
+  load();
+  return box;
+}
+
 async function settingsAbout() {
   subTop(t('about'));
   const session = await api('GET', '/v1/auth/session');
@@ -3535,7 +3672,7 @@ async function viewSettings(parts = []) {
   const page = parts[0] || '';
   const appPages = { connect: settingsConnect, push: settingsPush, display: settingsDisplay, advanced: settingsAdvanced };
   const ownPages = { general: settingsGeneral, security: settingsSecurity, password: settingsSecurity, about: settingsAbout };
-  const serverPages = { server: settingsServer, telegram: settingsTelegram, email: settingsEmail, team: settingsTeam, activity: settingsActivity };
+  const serverPages = { server: settingsServer, telegram: settingsTelegram, email: settingsEmail, team: settingsTeam, activity: settingsActivity, backups: settingsBackups };
   if (ownPages[page]) return ownPages[page]();
   // The rest is for the owner and admins.
   if ((appPages[page] || serverPages[page]) && !isAdmin()) { go('settings'); return null; }

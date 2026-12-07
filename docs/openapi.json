@@ -5937,6 +5937,210 @@
     "description": "Changes made by panel users and the admin token; what app keys do is not logged."
    }
   },
+  "/v1/backup": {
+   "get": {
+    "summary": "Backup settings, the last result and the backups on the server",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "200": {
+      "description": "Backups",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Backup"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   },
+   "patch": {
+    "summary": "Change the backup schedule and the storage",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "200": {
+      "description": "Backups",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Backup"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BackupInput"
+       }
+      }
+     }
+    },
+    "description": "Send only what changes. A storage is tried with a small test file first and is not saved when that fails."
+   }
+  },
+  "/v1/backup/run": {
+   "post": {
+    "summary": "Make a backup now",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "200": {
+      "description": "Backups, with the new one",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Backup"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Copies both databases while the server keeps working, and sends the copy to the storage when one is set."
+   }
+  },
+  "/v1/backup/files/{name}": {
+   "parameters": [
+    {
+     "name": "name",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "Download a backup",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "200": {
+      "description": "A .tar.gz archive",
+      "content": {
+       "application/gzip": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "A backup holds everything, keys and password hashes included. Downloads are written to the activity log."
+   },
+   "delete": {
+    "summary": "Delete a backup from the server",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "204": {
+      "description": "Deleted"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "A copy in the storage stays."
+   }
+  },
   "/healthz": {
    "get": {
     "summary": "Health check",
@@ -7666,6 +7870,166 @@
      },
      "ip": {
       "type": "string"
+     }
+    },
+    "additionalProperties": false
+   },
+   "BackupStorage": {
+    "type": "object",
+    "properties": {
+     "endpoint": {
+      "type": "string",
+      "description": "Address of the storage service; empty for Amazon S3"
+     },
+     "region": {
+      "type": "string",
+      "description": "us-east-1 when left out"
+     },
+     "bucket": {
+      "type": "string"
+     },
+     "prefix": {
+      "type": "string",
+      "description": "Folder inside the bucket"
+     },
+     "accessKey": {
+      "type": "string"
+     },
+     "hasSecret": {
+      "type": "boolean"
+     }
+    },
+    "additionalProperties": false,
+    "description": "S3-compatible storage that gets a copy of every backup."
+   },
+   "BackupFile": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "examples": [
+       "notifycenter-20261207-030000.tar.gz"
+      ]
+     },
+     "size": {
+      "type": "integer",
+      "description": "Bytes"
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "additionalProperties": false
+   },
+   "Backup": {
+    "type": "object",
+    "properties": {
+     "settings": {
+      "type": "object",
+      "properties": {
+       "enabled": {
+        "type": "boolean"
+       },
+       "everyHours": {
+        "type": "integer"
+       },
+       "keep": {
+        "type": "integer"
+       },
+       "s3": {
+        "$ref": "#/components/schemas/BackupStorage"
+       }
+      },
+      "additionalProperties": false
+     },
+     "status": {
+      "type": "object",
+      "properties": {
+       "at": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "date-time"
+       },
+       "ok": {
+        "type": "boolean"
+       },
+       "error": {
+        "type": "string"
+       },
+       "file": {
+        "type": "string"
+       },
+       "size": {
+        "type": "integer"
+       },
+       "remote": {
+        "type": "string",
+        "description": "ok when the copy reached the storage, the problem when it did not, empty without storage"
+       }
+      },
+      "additionalProperties": false,
+      "description": "How the last backup went"
+     },
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/BackupFile"
+      },
+      "description": "Backups on the server, newest first"
+     },
+     "dir": {
+      "type": "string",
+      "description": "The folder they are in"
+     }
+    },
+    "additionalProperties": false
+   },
+   "BackupInput": {
+    "type": "object",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "description": "Make backups on a schedule"
+     },
+     "everyHours": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 720
+     },
+     "keep": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 365,
+      "description": "How many backups stay, on the server and in the storage"
+     },
+     "s3": {
+      "type": "object",
+      "properties": {
+       "endpoint": {
+        "type": "string"
+       },
+       "region": {
+        "type": "string"
+       },
+       "bucket": {
+        "type": "string",
+        "description": "Empty turns the storage off"
+       },
+       "prefix": {
+        "type": "string"
+       },
+       "accessKey": {
+        "type": "string"
+       },
+       "secretKey": {
+        "type": "string",
+        "description": "Leave out to keep the saved one"
+       }
+      },
+      "additionalProperties": false
      }
     },
     "additionalProperties": false

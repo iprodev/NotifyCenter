@@ -42,6 +42,10 @@ type Config struct {
 	PushHosts        []string // extra Web Push service hosts to allow
 	PublicURL        string   // address people reach the server at, for open links
 
+	// BackupDir is where backups are written; the "backups" folder in the
+	// data directory when empty.
+	BackupDir string
+
 	// Email. A host here overrides the mail server set in the admin panel.
 	SMTPHost     string
 	SMTPPort     int
@@ -111,6 +115,7 @@ func Parse(name string, args []string) (Config, error) {
 	fs.StringVar(&c.TelegramBotToken, "telegram-bot-token", env("NC_TELEGRAM_BOT_TOKEN", ""), "Telegram bot token; overrides the admin panel setting (NC_TELEGRAM_BOT_TOKEN)")
 	fs.StringVar(&c.WebPushContact, "webpush-contact", env("NC_WEBPUSH_CONTACT", ""), "mailto: or https: contact sent to Web Push services (NC_WEBPUSH_CONTACT)")
 	fs.StringVar(&c.PublicURL, "public-url", env("NC_PUBLIC_URL", ""), "public address of this server, e.g. https://notify.example.com, for links in Telegram and webhooks (NC_PUBLIC_URL)")
+	fs.StringVar(&c.BackupDir, "backup-dir", env("NC_BACKUP_DIR", ""), "folder for backups; the backups folder in the data directory when empty (NC_BACKUP_DIR)")
 	fs.StringVar(&c.SMTPHost, "smtp-host", env("NC_SMTP_HOST", ""), "mail server for notifications by email; overrides the admin panel setting (NC_SMTP_HOST)")
 	fs.IntVar(&c.SMTPPort, "smtp-port", envInt("NC_SMTP_PORT", 0), "mail server port; 587, or 465 with tls (NC_SMTP_PORT)")
 	fs.StringVar(&c.SMTPSecurity, "smtp-security", env("NC_SMTP_SECURITY", ""), "tls, starttls or none; empty uses TLS on port 465 and STARTTLS elsewhere when offered (NC_SMTP_SECURITY)")

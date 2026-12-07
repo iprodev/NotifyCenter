@@ -683,6 +683,26 @@ These need the admin token, the owner or an admin. An owner who lost both the ph
 
 Sign-ins and every change made by a panel user or with the admin token are logged. What app keys do (your backend publishing notifications) is not, and neither are reads, previews and tests. Entries are kept for `NC_AUDIT_DAYS` (365).
 
+### Backups
+
+A backup is one `.tar.gz` file with both databases, made while the server keeps working. These need the admin token, the owner or an admin.
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/v1/backup` | `{ "settings", "status", "items", "dir" }`: the schedule and the storage, how the last backup went, and the backups on the server, newest first |
+| `PATCH` | `/v1/backup` | `{ "enabled", "everyHours", "keep", "s3" }`, any of them |
+| `POST` | `/v1/backup/run` | Makes a backup now and answers like `GET /v1/backup`; `500 backup_failed` with the reason when it could not |
+| `GET` | `/v1/backup/files/{name}` | Downloads a backup. It holds every key and password hash; downloads are written to the activity log |
+| `DELETE` | `/v1/backup/files/{name}` | Deletes it from the server; a copy in the storage stays |
+
+`everyHours` is 1 to 720 (24 at first) and `keep`, the number of backups that stay, 1 to 365 (7). With `enabled` the server makes one whenever the last good backup is older than `everyHours`, and tries again half an hour after a failure.
+
+`s3` is S3-compatible storage that gets a copy of each backup: `{ "endpoint", "region", "bucket", "prefix", "accessKey", "secretKey" }`. `endpoint` is the service's address (empty for Amazon S3), `region` defaults to `us-east-1` and `prefix` is a folder in the bucket. Before it is saved the server writes and removes a small test file there, and answers `422` with what the storage said when that fails. Leave `secretKey` out to keep the saved one; it never comes back, only `"hasSecret": true`. An empty `bucket` turns the storage off. The storage keeps the newest `keep` backups too; other files in the bucket are left alone.
+
+`status` is `{ "at", "ok", "error", "file", "size", "remote" }`; `remote` is `"ok"` when the copy reached the storage, the problem when it did not (the backup on the server is still good then), and empty without storage.
+
+On the server, `notifycenter backup [folder]` writes a backup and `notifycenter restore <file>` puts one back while the server is stopped. Backups are in `NC_BACKUP_DIR`, by default `backups` in the data directory.
+
 ## Documentation
 
 `GET /docs` (this reference as a page), `GET /openapi.json`, `GET /llms.txt` (a short guide for AI assistants) and `GET /llms-full.txt` (the guide with this whole reference). They need no key.
