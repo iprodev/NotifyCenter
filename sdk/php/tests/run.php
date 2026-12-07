@@ -164,6 +164,68 @@ if ($admin !== '') {
     $viaAdmin = $root->sendToUser('u1', 'From the admin', '', ['app' => $apps[0]]);
     check($viaAdmin['app'] === $apps[0], 'sendToUser with the admin token and an app');
     check($root->devices('u1', $apps[0]) === [], 'devices with the admin token');
+    check(is_array($root->call('GET', '/v1/apps', null, ['nothing' => null])['items'] ?? null), 'call() reaches the rest of the API');
+
+    // Users, A/B tests, segments, automations, funnels and exports, with
+    // statistics turned on for the app meanwhile.
+    $appId = $sent['app'];
+    $root->call('PATCH', '/v1/apps/' . $appId, ['analytics' => ['enabled' => true]]);
+    try {
+        $u = 'php-more-' . bin2hex(random_bytes(4));
+        check($nc->setProperties($u, ['name' => 'سارا', 'seats' => 3, 'old' => 'x']) === ['name' => 'سارا', 'old' => 'x', 'seats' => '3'], 'setProperties stores values as text');
+        check($nc->setProperties($u, ['old' => null]) === ['name' => 'سارا', 'seats' => '3'], 'null removes a property');
+        check($nc->setProperties($u, []) === $nc->properties($u), 'no properties changes nothing');
+        check(($root->properties($u, $appId)['name'] ?? '') === 'سارا', 'properties with the admin token');
+
+        $mail = $nc->setEmail($u, 'Sara@Example.com', ['locale' => 'fa']);
+        check(($mail['subscribed'] ?? false) === true && $mail['email'] !== 'sara@example.com' && str_ends_with($mail['email'], '@example.com'), 'setEmail hides the address');
+        check($nc->email($u)['email'] === $mail['email'], 'email');
+        check($nc->deleteEmail($u) === 1 && $nc->email($u)['email'] === '', 'deleteEmail');
+
+        $ab = $nc->publish(['title' => 'A title', 'urgent' => true, 'variants' => [['title' => 'B title']]]);
+        $rep = $nc->variants($ab['id']);
+        check(array_column($rep['items'], 'name') === ['A', 'B'] && $rep['leader'] === null, 'variants of an A/B test');
+        $picked = $nc->pickVariant($ab['id'], 1);
+        check($picked['title'] === 'B title' && ($picked['variants'] ?? []) === [], 'pickVariant ends the test');
+        $nc->delete($ab['id']);
+
+        check(($nc->track($u, 'purchase', [], 29.0)['accepted'] ?? 0) === 1, 'track while statistics are on');
+        $rules = ['match' => 'all', 'conditions' => [['type' => 'did', 'event' => 'purchase', 'days' => 30]]];
+        $seg = $nc->createSegment(['name' => "Buyers $u", 'rules' => $rules]);
+        check(($nc->updateSegment($seg['id'], ['name' => "Customers $u"])['name'] ?? '') === "Customers $u", 'updateSegment');
+        $got = $nc->segment($seg['id'], 5);
+        check($got['segment']['id'] === $seg['id'] && is_array($got['users']), 'segment with its users');
+        check(in_array($seg['id'], array_column($nc->segments(), 'id'), true) && isset($nc->segments()[0]['users']), 'segments with counts');
+        $nc->deleteSegment($seg['id']);
+        check(!in_array($seg['id'], array_column($nc->segments(), 'id'), true), 'deleteSegment');
+
+        $auto = $nc->createAutomation(['name' => "Welcome $u", 'trigger' => ['type' => 'event', 'event' => 'signup'], 'delayMinutes' => 5,
+            'notification' => ['title' => 'Welcome {{name|}}'], 'steps' => [['delayMinutes' => 1440, 'notification' => ['title' => 'A tip']]]]);
+        check(count($auto['steps']) === 1 && $auto['enabled'] === true, 'createAutomation with a follow-up');
+        check($nc->updateAutomation($auto['id'], ['enabled' => false])['enabled'] === false, 'updateAutomation');
+        check($nc->automation($auto['id'])['name'] === "Welcome $u" && in_array($auto['id'], array_column($nc->automations(), 'id'), true), 'automation and automations');
+        $nc->deleteAutomation($auto['id']);
+
+        $steps = [['type' => 'page', 'path' => '/pricing'], ['type' => 'event', 'event' => 'purchase']];
+        $funnel = $nc->createFunnel(['name' => "Buying $u", 'steps' => $steps]);
+        check(count($nc->funnel($funnel['id'], 7)['result']['visitors']) === 2, 'funnel with its numbers');
+        check($nc->updateFunnel($funnel['id'], ['name' => "Checkout $u", 'steps' => $steps])['name'] === "Checkout $u", 'updateFunnel');
+        check(in_array($funnel['id'], array_column($nc->funnels(), 'id'), true), 'funnels');
+        $nc->deleteFunnel($funnel['id']);
+
+        check(($nc->analytics(['days' => 7])['app'] ?? '') === $appId, 'analytics');
+        check(is_array($nc->retention(4)), 'retention');
+        check(str_contains(strtolower($nc->exportCsv('days', ['days' => 7])), 'day,'), 'exportCsv returns the file');
+        try {
+            $nc->exportCsv('nope');
+            check(false, 'exportCsv with an unknown list should fail');
+        } catch (ApiException $e) {
+            check($e->status >= 400 && $e->status < 500, 'exportCsv reports an error answer');
+        }
+        check($nc->deleteAnalytics($u) >= 1 && $nc->properties($u) === [], 'deleteAnalytics takes events and properties');
+    } finally {
+        $root->call('PATCH', '/v1/apps/' . $appId, ['analytics' => ['enabled' => false]]);
+    }
 }
 
 echo "passed: $passed, failed: $failures\n";

@@ -1,0 +1,22 @@
+{
+  "name": "notifycenter-node",
+  "version": "1.8.0",
+  "description": "Node.js client for NotifyCenter, a self-hosted in-app and push notification service",
+  "license": "MIT",
+  "author": "Hemin Chawroka Yekshava",
+  "homepage": "https://github.com/iprodev/NotifyCenter/tree/main/sdk/node",
+  "repository": { "type": "git", "url": "git+https://github.com/iprodev/NotifyCenter.git", "directory": "sdk/node" },
+  "keywords": ["notifications", "push", "in-app", "inbox", "notifycenter"],
+  "type": "module",
+  "main": "./notifycenter.mjs",
+  "types": "./notifycenter.d.mts",
+  "exports": {
+    ".": { "types": "./notifycenter.d.mts", "default": "./notifycenter.mjs" }
+  },
+  "files": ["notifycenter.mjs", "notifycenter.d.mts", "README.md"],
+  "engines": { "node": ">=18" },
+  "sideEffects": false,
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

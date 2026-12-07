@@ -253,3 +253,223 @@ func TestTrackBody(t *testing.T) {
 		t.Fatalf("%s %v", path, got)
 	}
 }
+
+func TestNewCallsSendWhatTheServerWants(t *testing.T) {
+	type call struct {
+		method, uri string
+		body        map[string]any
+	}
+	var calls []call
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c := call{method: r.Method, uri: r.URL.RequestURI()}
+		json.NewDecoder(r.Body).Decode(&c.body)
+		calls = append(calls, c)
+		if strings.HasPrefix(r.URL.Path, "/v1/export") {
+			io.WriteString(w, "day,visitors\n2026-12-01,5\n")
+			return
+		}
+		io.WriteString(w, `{"props":{"plan":"pro"},"email":"s…a@example.com","subscribed":true,"removed":2,"items":[],"weeks":[{"start":"2026-12-01","users":3,"returned":[3,1]}],"leader":1,"segment":{"id":"s1","users":4},"users":["42"]}`)
+	}))
+	defer srv.Close()
+	nc := New(srv.URL, "admin-token")
+	ctx := context.Background()
+
+	if p, err := nc.SetProperties(ctx, "u 1", "shop", map[string]any{"plan": "pro", "trial": nil}); err != nil || p["plan"] != "pro" {
+		t.Fatalf("set properties: %v %v", p, err)
+	}
+	if e, err := nc.SetEmail(ctx, "42", "", "sara@example.com", EmailOptions{Locale: "fa"}); err != nil || !e.Subscribed {
+		t.Fatalf("set email: %+v %v", e, err)
+	}
+	if n, err := nc.DeleteAnalytics(ctx, "42", "shop"); err != nil || n != 2 {
+		t.Fatalf("delete analytics: %v %v", n, err)
+	}
+	if rep, err := nc.Variants(ctx, "n1"); err != nil || rep.Leader == nil || *rep.Leader != 1 {
+		t.Fatalf("variants: %+v %v", rep, err)
+	}
+	if _, err := nc.PickVariant(ctx, "n1", 2); err != nil {
+		t.Fatal(err)
+	}
+	if s, users, err := nc.Segment(ctx, "s1", 5); err != nil || s.ID != "s1" || *s.Users != 4 || len(users) != 1 {
+		t.Fatalf("segment: %+v %v %v", s, users, err)
+	}
+	if w, err := nc.Retention(ctx, "shop", 4); err != nil || len(w) != 1 || w[0].Returned[1] != 1 {
+		t.Fatalf("retention: %+v %v", w, err)
+	}
+	if csv, err := nc.ExportCSV(ctx, "shop", "days", 7); err != nil || !strings.HasPrefix(string(csv), "day,visitors") {
+		t.Fatalf("export: %q %v", csv, err)
+	}
+	if _, err := nc.Publish(ctx, Notification{Title: "A", Urgent: true, Variants: []Variant{{Title: "B"}}}); err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]any
+	if err := nc.Do(ctx, http.MethodGet, "/v1/apps", nil, &raw); err != nil || raw["removed"] != float64(2) {
+		t.Fatalf("do: %v %v", raw, err)
+	}
+
+	want := []string{
+		"PUT /v1/users/u%201/properties?app=shop", "PUT /v1/users/42/email", "DELETE /v1/users/42/analytics?app=shop",
+		"GET /v1/notifications/n1/variants", "POST /v1/notifications/n1/variants/2/pick", "GET /v1/segments/s1?users=5",
+		"GET /v1/analytics/retention?app=shop&weeks=4", "GET /v1/export?app=shop&days=7&what=days", "POST /v1/notifications", "GET /v1/apps",
+	}
+	if len(calls) != len(want) {
+		t.Fatalf("%d calls", len(calls))
+	}
+	for i, w := range want {
+		if got := calls[i].method + " " + calls[i].uri; got != w {
+			t.Errorf("call %d: %s, want %s", i, got, w)
+		}
+	}
+	if b := calls[0].body; b["plan"] != "pro" || b["trial"] != nil || len(b) != 2 {
+		t.Errorf("properties body: %v", b)
+	}
+	if b := calls[1].body; b["email"] != "sara@example.com" || b["locale"] != "fa" || len(b) != 2 {
+		t.Errorf("email body: %v", b)
+	}
+	if b := calls[8].body; b["urgent"] != true || b["variants"].([]any)[0].(map[string]any)["title"] != "B" {
+		t.Errorf("publish body: %v", b)
+	}
+}
+
+// TestServerAudience runs the calls about users and statistics against a
+// real server; it needs NC_E2E_ADMIN too, to turn statistics on for the app.
+func TestServerAudience(t *testing.T) {
+	server, secret, admin := os.Getenv("NC_E2E_SERVER"), os.Getenv("NC_E2E_SECRET"), os.Getenv("NC_E2E_ADMIN")
+	if server == "" || secret == "" || admin == "" {
+		t.Skip("set NC_E2E_SERVER, NC_E2E_SECRET and NC_E2E_ADMIN to run against a server")
+	}
+	ctx := context.Background()
+	nc := New(server, secret)
+	user := "go-" + time.Now().Format("150405.000000")
+
+	// A/B test.
+	n, err := nc.Publish(ctx, Notification{Title: "A title", Variants: []Variant{{Title: "B title"}}})
+	if err != nil || len(n.Variants) != 1 {
+		t.Fatalf("publish with variants: %+v %v", n, err)
+	}
+	if err := New(server, admin).Do(ctx, http.MethodPatch, "/v1/apps/"+n.App, map[string]any{"analytics": map[string]any{"enabled": true}}, nil); err != nil {
+		t.Fatalf("turn statistics on: %v", err)
+	}
+	rep, err := nc.Variants(ctx, n.ID)
+	if err != nil || len(rep.Items) != 2 || rep.Items[1].Name != "B" || rep.Leader != nil {
+		t.Fatalf("variants: %+v %v", rep, err)
+	}
+	if p, err := nc.PickVariant(ctx, n.ID, 1); err != nil || p.Title != "B title" || len(p.Variants) != 0 {
+		t.Fatalf("pick: %+v %v", p, err)
+	}
+	defer nc.Delete(ctx, n.ID)
+
+	// Properties and the address.
+	if p, err := nc.SetProperties(ctx, user, "", map[string]any{"name": "Sara", "seats": 3, "old": "x"}); err != nil || p["seats"] != "3" {
+		t.Fatalf("set properties: %v %v", p, err)
+	}
+	if p, err := nc.SetProperties(ctx, user, "", map[string]any{"old": nil}); err != nil || len(p) != 2 {
+		t.Fatalf("remove a property: %v %v", p, err)
+	}
+	if p, err := nc.Properties(ctx, user, ""); err != nil || p["name"] != "Sara" {
+		t.Fatalf("properties: %v %v", p, err)
+	}
+	e, err := nc.SetEmail(ctx, user, "", "Sara@Example.com", EmailOptions{Locale: "fa"})
+	if err != nil || !e.Subscribed || e.Email == "sara@example.com" || !strings.HasSuffix(e.Email, "@example.com") {
+		t.Fatalf("set email: %+v %v", e, err)
+	}
+	if got, err := nc.Email(ctx, user, ""); err != nil || got.Email != e.Email {
+		t.Fatalf("email: %+v %v", got, err)
+	}
+	if n, err := nc.DeleteEmail(ctx, user, ""); err != nil || n != 1 {
+		t.Fatalf("delete email: %v %v", n, err)
+	}
+
+	// Segments.
+	if _, err := nc.Track(ctx, "", user, Event{Name: "purchase", Value: Float(29)}); err != nil {
+		t.Fatal(err)
+	}
+	seg, err := nc.CreateSegment(ctx, Segment{Name: "Go buyers " + user, Rules: Rules{Match: "all", Conditions: []Condition{{Type: "did", Event: "purchase", Days: 30}}}})
+	if err != nil || seg.ID == "" {
+		t.Fatalf("create segment: %+v %v", seg, err)
+	}
+	if s, err := nc.UpdateSegment(ctx, seg.ID, map[string]any{"name": "Go customers " + user}); err != nil || s.Name != "Go customers "+user {
+		t.Fatalf("update segment: %+v %v", s, err)
+	}
+	if s, users, err := nc.Segment(ctx, seg.ID, 10); err != nil || s.Users == nil || users == nil {
+		t.Fatalf("segment: %+v %v %v", s, users, err)
+	}
+	if list, err := nc.Segments(ctx, ""); err != nil || len(list) == 0 || list[0].Users == nil {
+		t.Fatalf("segments: %+v %v", list, err)
+	}
+	if err := nc.DeleteSegment(ctx, seg.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Automations.
+	auto, err := nc.CreateAutomation(ctx, Automation{
+		Name: "Go welcome " + user, Trigger: Trigger{Type: "event", Event: "signup"}, DelayMinutes: 5, Unless: "purchase", CooldownDays: Int(0),
+		Notification: Message{Title: "Welcome {{name|}}", Display: DisplayToast, TTL: 3600},
+		Steps:        []Step{{DelayMinutes: 1440, Notification: Message{Title: "A tip"}}},
+	})
+	if err != nil || auto.ID == "" || len(auto.Steps) != 1 || auto.Enabled == nil || !*auto.Enabled || *auto.CooldownDays != 0 {
+		t.Fatalf("create automation: %+v %v", auto, err)
+	}
+	if a, err := nc.UpdateAutomation(ctx, auto.ID, map[string]any{"enabled": false}); err != nil || *a.Enabled {
+		t.Fatalf("update automation: %+v %v", a, err)
+	}
+	if a, err := nc.Automation(ctx, auto.ID); err != nil || a.Notification.Title != "Welcome {{name|}}" || a.Trigger.Event != "signup" {
+		t.Fatalf("automation: %+v %v", a, err)
+	}
+	if list, err := nc.Automations(ctx, ""); err != nil || len(list) == 0 {
+		t.Fatalf("automations: %v %v", list, err)
+	}
+	if err := nc.DeleteAutomation(ctx, auto.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Funnels, retention and export.
+	steps := []FunnelStep{{Type: "page", Path: "/pricing", Match: "prefix"}, {Type: "event", Event: "purchase"}}
+	f, err := nc.CreateFunnel(ctx, Funnel{Name: "Go buying " + user, Steps: steps})
+	if err != nil || f.ID == "" {
+		t.Fatalf("create funnel: %+v %v", f, err)
+	}
+	if r, err := nc.FunnelReport(ctx, f.ID, 7); err != nil || len(r.Result.Visitors) != 2 || r.Name != f.Name {
+		t.Fatalf("funnel report: %+v %v", r, err)
+	}
+	if u, err := nc.UpdateFunnel(ctx, f.ID, Funnel{Name: "Go checkout " + user, Steps: steps}); err != nil || u.Name != "Go checkout "+user {
+		t.Fatalf("update funnel: %+v %v", u, err)
+	}
+	if list, err := nc.Funnels(ctx, ""); err != nil || len(list) == 0 {
+		t.Fatalf("funnels: %v %v", list, err)
+	}
+	if err := nc.DeleteFunnel(ctx, f.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nc.Retention(ctx, "", 4); err != nil {
+		t.Fatalf("retention: %v", err)
+	}
+	if csv, err := nc.ExportCSV(ctx, "", "days", 7); err != nil || !strings.Contains(strings.ToLower(string(csv)), "day,") {
+		t.Fatalf("export: %q %v", csv, err)
+	}
+	if n, err := nc.DeleteAnalytics(ctx, user, ""); err != nil || n < 1 {
+		t.Fatalf("delete analytics: %v %v", n, err)
+	}
+	if p, err := nc.Properties(ctx, user, ""); err != nil || len(p) != 0 {
+		t.Fatalf("properties after deleting: %v %v", p, err)
+	}
+}
+
+func TestRedirectsAreNotFollowed(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.URL.Path == "/elsewhere" {
+			t.Errorf("the redirect was followed, with the key %q", r.Header.Get("Authorization"))
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusMovedPermanently)
+	}))
+	defer srv.Close()
+	_, err := New(srv.URL, "sk_x").Get(context.Background(), "n1")
+	var e *Error
+	if !errors.As(err, &e) || e.Status != 301 || e.Code != "redirect" || !strings.Contains(e.Message, "/elsewhere") {
+		t.Fatalf("error: %v", err)
+	}
+	if hits.Load() != 1 {
+		t.Errorf("%d requests", hits.Load())
+	}
+}

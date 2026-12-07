@@ -36,7 +36,7 @@ NotifyCenter سرویسی شخصی و خودمیزبان برای مدیریت �
 - به‌روزرسانی زنده با SSE؛ بدون SSE، پولینگ با ETag که برای صندوق بدون تغییر فقط `304` برمی‌گرداند
 - فقط یک فایل اجرایی با SQLite؛ بدون نیاز به دیتابیس جداگانه
 - مستندات روی خود سرور: `‎/docs` (مرجع API)، `‎/openapi.json` و `‎/llms.txt` (راهنمای کوتاه برای دستیارهای هوش مصنوعی)
-- SDK برای مرورگر، [Flutter](../sdk/flutter)، [PHP](../sdk/php)، [Go](../sdk/go) و [افزونه‌ی وردپرس](../sdk/wordpress/notifycenter)
+- SDK برای مرورگر، [React](../sdk/react)، [Flutter](../sdk/flutter)، [Node.js](../sdk/node)، [Python](../sdk/python)، [PHP](../sdk/php)، [Go](../sdk/go) و [افزونه‌ی وردپرس](../sdk/wordpress/notifycenter)
 
 ## نصب روی سرور (از گوشی هم می‌شود)
 

@@ -10,7 +10,7 @@ You write a notification once in the admin panel, or send it from your backend, 
 |---|---|---|
 | ![Dashboard](docs/screenshots/admin-dashboard.png) | ![Composer](docs/screenshots/admin-mobile-fa.png) | ![Widget](docs/screenshots/widget-inbox.png) ![Modal](docs/screenshots/widget-modal.png) |
 
-[راهنمای فارسی](docs/README.fa.md) · [API reference](docs/API.md) · SDKs: [browser](web/sdk) · [Flutter](sdk/flutter) · [PHP](sdk/php) · [Go](sdk/go) · [WordPress](sdk/wordpress/notifycenter)
+[راهنمای فارسی](docs/README.fa.md) · [API reference](docs/API.md) · SDKs: [browser](web/sdk) · [React](sdk/react) · [Flutter](sdk/flutter) · [Node.js](sdk/node) · [Python](sdk/python) · [PHP](sdk/php) · [Go](sdk/go) · [WordPress](sdk/wordpress/notifycenter)
 
 ## Features
 
@@ -161,6 +161,8 @@ With statistics on, `nc.event('purchase', { plan: 'pro' }, 29)` records an event
 
 The object it returns has `items` and `unread`, plus `open()`, `close()`, `toggle()`, `refresh()`, `markRead(id)`, `markUnread(id)`, `dismiss(id)`, `markAllRead()`, `setUser(id, hash)`, `setLocale(l)`, `setTags(t)`, `setVersion(v)`, `subscribePush()`, `unsubscribePush()`, `pushState()`, `openTelegram()`, `on(event, fn)` and `destroy()`. The events are `change`, `notification` (a new one arrived), `action`, `click`, `push`, `open`, `close` and `error`. TypeScript types are at `/sdk/notifycenter.d.ts`.
 
+In a React app, the [React wrapper](sdk/react) starts the widget with your app and gives it to components: `<NotifyCenterProvider options={{ key, server, user }}>`, a `<NotificationBell />` where the bell goes, and `useNotifications()` for a list of your own.
+
 On WordPress, the [plugin](sdk/wordpress/notifycenter) does all of this from a settings page, signs user IDs, serves the service worker and can announce new posts.
 
 ## Send notifications from your backend
@@ -188,7 +190,17 @@ The `Idempotency-Key` header makes retries safe: the same key returns the same n
 
 To reach one user on every device they have, post to `/v1/users/{user}/notifications`; push is on unless you send `"push": false`. `GET /v1/notifications/{id}/deliveries` then tells you, per channel, what was delivered, what failed and why, and what was opened. With the admin token, `POST /v1/notifications/broadcast` with `"apps": ["shop", "blog"]` or `"allApps": true` publishes to several apps.
 
-Client libraries: [PHP](sdk/php) (one file, no dependencies) and [Go](sdk/go):
+Client libraries, each one file without dependencies: [Node.js](sdk/node) (with TypeScript types; also Deno, Bun and Cloudflare Workers), [Python](sdk/python), [PHP](sdk/php) and [Go](sdk/go). Besides publishing they cover users' properties and addresses, events, A/B tests, segments, automations, funnels and exports.
+
+```js
+const nc = new NotifyCenter('https://YOUR-SERVER', process.env.NOTIFYCENTER_SECRET);
+await nc.sendToUser(userId, { title: 'New order', body: `Order #${orderId} was placed`, url: orderUrl }, { idempotencyKey: `order-${orderId}` });
+```
+
+```python
+nc = NotifyCenter("https://YOUR-SERVER", os.environ["NOTIFYCENTER_SECRET"])
+nc.send_to_user(user_id, {"title": "New order", "body": f"Order #{order_id} was placed", "url": order_url})
+```
 
 ```php
 $nc = new NotifyCenter\Client('https://YOUR-SERVER', getenv('NOTIFYCENTER_SECRET'));

@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "notifycenter"
+version = "1.8.0"
+description = "Python client for NotifyCenter, a self-hosted in-app and push notification service"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Hemin Chawroka Yekshava" }]
+requires-python = ">=3.9"
+keywords = ["notifications", "push", "in-app", "inbox", "notifycenter"]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+]
+
+[project.urls]
+Homepage = "https://github.com/iprodev/NotifyCenter/tree/main/sdk/python"
+Source = "https://github.com/iprodev/NotifyCenter"
+
+[tool.setuptools]
+py-modules = ["notifycenter"]

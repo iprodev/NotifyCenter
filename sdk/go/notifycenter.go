@@ -32,7 +32,7 @@ import (
 )
 
 // Version of this client.
-const Version = "1.5.0"
+const Version = "1.8.0"
 
 // Display types.
 const (
@@ -76,9 +76,13 @@ func WithUserAgent(ua string) Option { return func(c *Client) { c.userAgent = ua
 // New returns a client for server, e.g. "https://notify.example.com".
 func New(server, key string, opts ...Option) *Client {
 	c := &Client{
-		server:    strings.TrimRight(server, "/"),
-		key:       key,
-		http:      &http.Client{Timeout: 15 * time.Second},
+		server: strings.TrimRight(server, "/"),
+		key:    key,
+		// A redirect is not followed: it would send the key somewhere else
+		// or turn a POST into a GET. The answer says where it pointed.
+		http: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}},
 		retries:   2,
 		userAgent: "notifycenter-go/" + Version,
 	}
@@ -195,6 +199,11 @@ type Notification struct {
 	// TTL is a shortcut for EndsAt, in seconds after StartsAt.
 	TTL   int  `json:"ttl,omitempty"`
 	Draft bool `json:"draft,omitempty"`
+	// Urgent makes the push ignore the app's quiet hours and daily cap.
+	Urgent bool `json:"urgent,omitempty"`
+	// Variants makes it an A/B test: up to three other versions next to
+	// the notification's own content.
+	Variants []Variant `json:"variants,omitempty"`
 
 	ID     string `json:"id,omitempty"`
 	Status string `json:"status,omitempty"`
@@ -205,6 +214,16 @@ type Notification struct {
 	CreatedAt  *time.Time `json:"createdAt,omitempty"`
 	UpdatedAt  *time.Time `json:"updatedAt,omitempty"`
 	Stats      *Stats     `json:"stats,omitempty"`
+}
+
+// Variant is another version of a notification in an A/B test. Fields
+// left empty stay as in the notification itself.
+type Variant struct {
+	Title        string                 `json:"title,omitempty"`
+	Body         string                 `json:"body,omitempty"`
+	URL          string                 `json:"url,omitempty"`
+	ImageURL     string                 `json:"imageUrl,omitempty"`
+	Translations map[string]Translation `json:"translations,omitempty"`
 }
 
 // input strips the fields the server sets.
@@ -607,6 +626,17 @@ func (c *Client) Delete(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/notifications/"+url.PathEscape(id), nil, nil, "", true)
 }
 
+// Do calls the API directly, for anything this client has no method for:
+//
+//	var apps struct{ Items []struct{ ID string } }
+//	err := nc.Do(ctx, http.MethodGet, "/v1/apps", nil, &apps)
+//
+// in is sent as JSON when not nil, and the answer is decoded into out when
+// not nil. Calls other than POST are tried again after a network error.
+func (c *Client) Do(ctx context.Context, method, path string, in, out any) error {
+	return c.do(ctx, method, path, in, out, "", method != http.MethodPost)
+}
+
 func (c *Client) do(ctx context.Context, method, path string, in, out any, idempotencyKey string, safe bool) error {
 	var payload []byte
 	if in != nil {
@@ -672,6 +702,9 @@ func (c *Client) once(ctx context.Context, method, path string, payload []byte, 
 		}
 		_ = json.Unmarshal(raw, &env)
 		e := &Error{Status: res.StatusCode, Code: env.Error.Code, Message: env.Error.Message, Fields: env.Error.Fields}
+		if loc := res.Header.Get("Location"); res.StatusCode < 400 && loc != "" {
+			e.Code, e.Message = "redirect", "the server redirects to "+loc+"; use the address it redirects to"
+		}
 		if e.Message == "" {
 			e.Message = http.StatusText(res.StatusCode)
 		}
@@ -680,6 +713,10 @@ func (c *Client) once(ctx context.Context, method, path string, payload []byte, 
 		return retry, e
 	}
 	if out == nil || len(raw) == 0 {
+		return false, nil
+	}
+	if b, ok := out.(*[]byte); ok {
+		*b = raw
 		return false, nil
 	}
 	if err := json.Unmarshal(raw, out); err != nil {

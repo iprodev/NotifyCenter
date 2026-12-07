@@ -99,6 +99,47 @@ $report = $nc->deliveries($notificationId);
 $failed = $nc->deliveries($notificationId, ['status' => 'failed']);
 ```
 
+## Users, A/B tests and statistics
+
+```php
+// What you know about a user, for {{name}} in notifications and for segments; null removes one
+$nc->setProperties($userId, ['name' => 'Sara', 'plan' => 'pro', 'trial' => null]);
+
+// An address, so pushes can go out as email too
+$nc->setEmail($userId, 'sara@example.com', ['locale' => 'fa']);
+
+// An A/B test: the notification's own content is A
+$n = $nc->publish(['title' => '20% off until Friday', 'variants' => [['title' => 'Until Friday only: pay 20% less']]]);
+$report = $nc->variants($n['id']);
+if ($report['leader'] !== null) {
+    $nc->pickVariant($n['id'], $report['leader']);
+}
+
+// Segments, automations and funnels
+$segment = $nc->createSegment(['name' => 'Saw pricing, did not buy', 'rules' => ['match' => 'all', 'conditions' => [
+    ['type' => 'visited', 'path' => '/pricing', 'days' => 7],
+    ['type' => 'didNot', 'event' => 'purchase', 'days' => 7],
+]]]);
+$nc->publish(['title' => 'Need help choosing a plan?', 'target' => ['segment' => $segment['id']]]);
+
+$nc->createAutomation([
+    'name' => 'Welcome',
+    'trigger' => ['type' => 'event', 'event' => 'signup'],
+    'notification' => ['title' => 'Welcome {{name|}}', 'push' => true],
+    'steps' => [['delayMinutes' => 1440, 'notification' => ['title' => 'A tip for your first day']]],
+    'unless' => 'purchase',
+]);
+
+$funnel = $nc->createFunnel(['name' => 'Buying', 'steps' => [['type' => 'page', 'path' => '/pricing'], ['type' => 'event', 'event' => 'purchase']]]);
+$nc->funnel($funnel['id'], 30)['result']['visitors'];   // [964, 148]
+
+$nc->analytics(['days' => 30]);
+$nc->retention(8);
+file_put_contents('days.csv', $nc->exportCsv('days', ['days' => 30]));
+```
+
+There are also `properties`, `email`, `deleteEmail`, `deleteAnalytics`, and `segments`, `segment`, `updateSegment`, `deleteSegment` with their likes for automations and funnels. For anything else in the [API](../../docs/API.md), `$nc->call('GET', '/v1/apps')` sends a request with the client's key, retries and errors.
+
 ## Several apps
 
 With the admin token instead of an app's secret key, one call publishes to several apps, or to all of them with `'*'`:

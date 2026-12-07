@@ -213,3 +213,21 @@ func TestConversions(t *testing.T) {
 		t.Errorf("admin without app: %d", r.code)
 	}
 }
+
+// Events that are still waiting to be written when a user's statistics
+// are removed go too, and do not come back with the next write.
+func TestDeleteUserAnalyticsTakesWaitingEvents(t *testing.T) {
+	e := newStatsEnv(t)
+	e.hit("42", view("/pricing"), map[string]any{"type": "event", "name": "purchase"})
+	e.hit("43", view("/"))
+	// Nothing was written yet.
+	r := e.admin("DELETE", "/v1/users/42/analytics?app=shop", nil)
+	if r.code != http.StatusOK || r.json(t)["removed"] != float64(2) {
+		t.Fatalf("delete: %d %s", r.code, r.body)
+	}
+	e.flush()
+	seg := e.admin("POST", "/v1/segments/preview", map[string]any{"app": "shop", "rules": map[string]any{"match": "all", "conditions": []any{map[string]any{"type": "active", "days": 7}}}})
+	if seg.code != http.StatusOK || seg.json(t)["users"] != float64(1) || seg.json(t)["sample"].([]any)[0] != "43" {
+		t.Fatalf("who is left: %d %s", seg.code, seg.body)
+	}
+}
