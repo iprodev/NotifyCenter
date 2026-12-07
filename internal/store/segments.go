@@ -103,16 +103,16 @@ func (s *Store) DeleteSegment(ctx context.Context, id string) error {
 
 const automationCols = `a.id, a.app_id, a.name, a.enabled, a.trigger, a.delay_minutes, a.unless_event, a.cooldown_days,
   a.template, a.sent, a.last_sent_at, a.created_at, a.updated_at,
-  (SELECT COUNT(*) FROM automation_jobs j WHERE j.automation_id = a.id)`
+  (SELECT COUNT(*) FROM automation_jobs j WHERE j.automation_id = a.id), a.steps`
 
 func scanAutomation(row interface{ Scan(...any) error }) (model.Automation, error) {
 	var a model.Automation
-	var trigger, template string
+	var trigger, template, steps string
 	var enabled int
 	var last sql.NullInt64
 	var created, updated int64
 	if err := row.Scan(&a.ID, &a.App, &a.Name, &enabled, &trigger, &a.DelayMinutes, &a.Unless, &a.CooldownDays,
-		&template, &a.Sent, &last, &created, &updated, &a.Pending); err != nil {
+		&template, &a.Sent, &last, &created, &updated, &a.Pending, &steps); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return a, ErrNotFound
 		}
@@ -121,6 +121,10 @@ func scanAutomation(row interface{ Scan(...any) error }) (model.Automation, erro
 	a.Enabled = enabled == 1
 	_ = json.Unmarshal([]byte(trigger), &a.Trigger)
 	_ = json.Unmarshal([]byte(template), &a.Notification)
+	_ = json.Unmarshal([]byte(steps), &a.Steps)
+	if a.Steps == nil {
+		a.Steps = []model.AutomationStep{}
+	}
 	a.LastSentAt = fromNullMS(last)
 	a.CreatedAt, a.UpdatedAt = fromMS(created), fromMS(updated)
 	return a, nil
@@ -131,9 +135,9 @@ func (s *Store) CreateAutomation(ctx context.Context, in model.AutomationInput) 
 	id := "aut_" + ids.New()
 	now := ms(s.Now())
 	_, err := s.db.ExecContext(ctx, `INSERT INTO automations(id, app_id, name, enabled, trigger, delay_minutes, unless_event,
-  cooldown_days, template, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  cooldown_days, template, steps, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, in.App, in.Name, boolInt(*in.Enabled), mustJSON(in.Trigger), in.DelayMinutes, in.Unless, *in.CooldownDays,
-		mustJSON(templateOf(in.Notification)), now, now)
+		mustJSON(templateOf(in.Notification)), stepsJSON(in.Steps), now, now)
 	if err != nil {
 		if isForeignKey(err) {
 			return model.Automation{}, &model.ValidationError{Fields: []model.FieldError{{Field: "app", Message: "app does not exist"}}}
@@ -141,6 +145,14 @@ func (s *Store) CreateAutomation(ctx context.Context, in model.AutomationInput) 
 		return model.Automation{}, err
 	}
 	return s.GetAutomation(ctx, id)
+}
+
+func stepsJSON(steps []model.AutomationStep) string {
+	out := make([]model.AutomationStep, len(steps))
+	for i, st := range steps {
+		out[i] = model.AutomationStep{DelayMinutes: st.DelayMinutes, Notification: templateOf(st.Notification)}
+	}
+	return mustJSON(out)
 }
 
 // templateOf keeps what is sent, without the app and schedule.
@@ -183,9 +195,9 @@ func (s *Store) UpdateAutomation(ctx context.Context, id string, in model.Automa
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx, `UPDATE automations SET name = ?, enabled = ?, trigger = ?, delay_minutes = ?, unless_event = ?,
-  cooldown_days = ?, template = ?, updated_at = ? WHERE id = ?`,
+  cooldown_days = ?, template = ?, steps = ?, updated_at = ? WHERE id = ?`,
 		in.Name, boolInt(*in.Enabled), mustJSON(in.Trigger), in.DelayMinutes, in.Unless, *in.CooldownDays,
-		mustJSON(templateOf(in.Notification)), ms(s.Now()), id)
+		mustJSON(templateOf(in.Notification)), stepsJSON(in.Steps), ms(s.Now()), id)
 	if err != nil {
 		return model.Automation{}, err
 	}
@@ -220,6 +232,9 @@ type AutomationJob struct {
 	Automation string
 	User       string
 	TriggerAt  time.Time
+	// Step is 0 for the automation's first notification, 1 for its first
+	// follow-up and so on.
+	Step int
 }
 
 // QueueAutomation schedules a send of automation to user at due. A user
@@ -232,7 +247,7 @@ ON CONFLICT(automation_id, user_id) DO NOTHING`, automation, user, ms(triggerAt)
 
 // DueAutomationJobs returns sends whose time has come.
 func (s *Store) DueAutomationJobs(ctx context.Context, limit int) ([]AutomationJob, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT automation_id, user_id, trigger_at FROM automation_jobs INDEXED BY idx_automation_jobs_due
+	rows, err := s.db.QueryContext(ctx, `SELECT automation_id, user_id, trigger_at, step FROM automation_jobs INDEXED BY idx_automation_jobs_due
 WHERE due_at <= ? ORDER BY due_at LIMIT ?`, ms(s.Now()), limit)
 	if err != nil {
 		return nil, err
@@ -242,7 +257,7 @@ WHERE due_at <= ? ORDER BY due_at LIMIT ?`, ms(s.Now()), limit)
 	for rows.Next() {
 		var j AutomationJob
 		var at int64
-		if err := rows.Scan(&j.Automation, &j.User, &at); err != nil {
+		if err := rows.Scan(&j.Automation, &j.User, &at, &j.Step); err != nil {
 			return nil, err
 		}
 		j.TriggerAt = fromMS(at)
@@ -318,8 +333,10 @@ WHERE a.app_id = ? AND s.sent_at >= ? AND s.user_id IN (`+placeholders(len(chunk
 }
 
 // FinishAutomationJobs removes handled sends, records who got the
-// notification, and counts it on the automation.
-func (s *Store) FinishAutomationJobs(ctx context.Context, automation string, handled, sent []string) error {
+// notification, and counts it on the automation. When the automation has
+// a follow-up, nextStep > 0, the users who got this one wait for it until
+// nextDue instead.
+func (s *Store) FinishAutomationJobs(ctx context.Context, automation string, handled, sent []string, nextStep int, nextDue time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -329,6 +346,15 @@ func (s *Store) FinishAutomationJobs(ctx context.Context, automation string, han
 	for _, u := range handled {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM automation_jobs WHERE automation_id = ? AND user_id = ?`, automation, u); err != nil {
 			return err
+		}
+	}
+	if nextStep > 0 {
+		for _, u := range sent {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO automation_jobs(automation_id, user_id, trigger_at, due_at, step)
+SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM automation_jobs WHERE automation_id = ? AND user_id = ?)`,
+				automation, u, now, ms(nextDue), nextStep, automation, u); err != nil {
+				return err
+			}
 		}
 	}
 	for _, u := range sent {

@@ -703,6 +703,7 @@ function triggerText(a) {
   let s = tr.type === 'event' ? t('trig-event', { e: iso(tr.event) }) : tr.type === 'pageview' ? t('trig-pageview', { p: iso(tr.path + (tr.match === 'prefix' ? '*' : '')) }) : t('trig-inactive', { n: num(tr.days) });
   if (a.delayMinutes) s += ' · ' + t('afterDelay', { d: delayText(a.delayMinutes) });
   if (a.unless) s += ' · ' + t('unlessText', { e: iso(a.unless) });
+  if ((a.steps || []).length) s += ' · ' + t('stepsN', { n: num(a.steps.length + 1) });
   return s;
 }
 
@@ -778,6 +779,33 @@ async function automationEditor(id, apps, query) {
   const body = h('textarea', { class: 'textarea', rows: 3, dir: 'auto', oninput: (e) => { n.body = e.target.value; } });
   body.value = n.body || '';
   const ttl = { days: n.ttl ? Math.round(n.ttl / 864) / 100 : 0 };
+  // Follow-ups: each waits some time after the notification before it.
+  const unitOf = (m) => (m % 1440 === 0 && m ? 1440 : m % 60 === 0 && m ? 60 : 1);
+  const steps = (a.steps || []).map((st) => ({ unit: unitOf(st.delayMinutes), v: st.delayMinutes / unitOf(st.delayMinutes), n: { ...st.notification } }));
+  const stepsBox = h('div', { class: 'stack', style: 'gap:10px' });
+  const drawSteps = () => {
+    clear(stepsBox);
+    steps.forEach((st, i) => {
+      const text = h('textarea', { class: 'textarea', rows: 2, dir: 'auto', placeholder: t('body'), 'aria-label': t('body'), oninput: (e) => { st.n.body = e.target.value; } });
+      text.value = st.n.body || '';
+      stepsBox.appendChild(h('div', { class: 'ab-variant' },
+        h('div', { class: 'ab-head' }, h('span', { class: 'ab-letter', text: num(i + 2) }), h('b', { class: 'grow', text: t('followUpN', { n: num(i + 1) }) }),
+          h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('delete'), onclick: () => { steps.splice(i, 1); drawSteps(); } }, icon('x', 18))),
+        h('div', { class: 'inline-field' }, input(st, 'v', { type: 'number', min: 1, dir: 'ltr', style: 'max-width:90px', 'aria-label': t('waitBefore') }),
+          h('select', { class: 'select', style: 'width:auto', 'aria-label': t('waitBefore'), onchange: (e) => { st.unit = Number(e.target.value); } },
+            [[1, t('minutes')], [60, t('hours')], [1440, t('daysWord')]].map(([v, l]) => h('option', { value: v, text: l, selected: st.unit === v }))),
+          t('afterPrevious')),
+        input(st.n, 'title', { maxlength: 200, dir: 'auto', required: true, placeholder: t('title'), 'aria-label': t('title') }),
+        text,
+        input(st.n, 'url', { dir: 'ltr', inputmode: 'url', placeholder: 'https://…', 'aria-label': t('link') })));
+    });
+    if (steps.length < 5) {
+      stepsBox.appendChild(h('button', { type: 'button', class: 'btn sm', style: 'align-self:flex-start', onclick: () => {
+        steps.push({ unit: 1440, v: 1, n: { display: n.display, level: n.level, title: '', body: '', url: '', push: !!n.push } }); drawSteps();
+      } }, icon('plus', 14), t('addFollowUp')));
+    }
+  };
+  drawSteps();
   const save = async (e) => {
     e.preventDefault();
     errEl.hidden = true;
@@ -786,6 +814,10 @@ async function automationEditor(id, apps, query) {
       cooldownDays: Number(a.cooldownDays) || 0,
       notification: { ...a.notification, display: n.display, level: n.level, title: n.title, body: n.body, url: (n.url || '').trim(), push: !!n.push,
         ttl: Math.round((Number(ttl.days) || 0) * 86400) },
+      // Follow-ups look and last like the first notification.
+      steps: steps.map((st) => ({ delayMinutes: Math.max(1, Math.round((Number(st.v) || 0) * st.unit)),
+        notification: { ...st.n, display: n.display, level: n.level, title: st.n.title, body: st.n.body || '', url: (st.n.url || '').trim(), push: !!n.push,
+          ttl: Math.round((Number(ttl.days) || 0) * 86400) } })),
     };
     try {
       const saved = isNew ? await api('POST', '/v1/automations', { app: a.app, ...payload }) : await api('PATCH', '/v1/automations/' + encodeURIComponent(id), payload);
@@ -817,6 +849,9 @@ async function automationEditor(id, apps, query) {
         h('div', { class: 'hint', text: t('ttlHint') })),
       sw(t('sendPush'), !!n.push, (v) => { n.push = v; }),
       h('div', { class: 'hint', style: 'margin-top:8px', text: t('automationKnownHint') }))),
+    h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('clock', 18), h('h2', { text: t('followUps') })), h('div', { class: 'card-body' },
+      h('div', { class: 'hint', style: 'margin:-4px 0 12px', text: t('followUpsHint') }),
+      stepsBox)),
     errEl,
     h('div', { class: 'actions-row', style: 'justify-content:space-between' },
       isNew ? h('span') : h('button', { type: 'button', class: 'btn danger sm', onclick: del }, icon('trash', 15), t('delete')),

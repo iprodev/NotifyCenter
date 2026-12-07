@@ -524,14 +524,18 @@ An automation sends a notification to one user after something they did, or did 
 | `enabled` | `true` by default. Turning it off also drops the sends that are waiting |
 | `notification` | What is sent: a [notification](#the-notification-object) without `app`, `target`, `startsAt`, `endsAt` or `draft`. `ttl` ends each one that long after it is sent. With `"push": true` it also goes to the user's devices |
 
-Read-only: `sent` (users it reached), `pending` (sends waiting for their time), `lastSentAt`, `createdAt`, `updatedAt`.
+| `steps` | Follow-ups, up to 5: `[{ "delayMinutes": 1440, "notification": { "title": "…" } }, …]`. Each is sent `delayMinutes` after the one before it, to the users who got that one. `unless` stops the rest for a user who does the event; `cooldownDays` and the app's daily cap count the automation once. Triggering again while a user is in the sequence does not restart it |
+
+Read-only: `sent` (notifications it sent, counted per user), `pending` (users waiting for a send), `lastSentAt`, `createdAt`, `updatedAt`.
+
+A welcome series is one automation: the trigger is `signup`, the notification is the welcome, and `steps` are the tip a day later and the offer three days after that, with `"unless": "purchase"`.
 
 | Method | Path | |
 |---|---|---|
 | `GET` | `/v1/automations?app=shop` | `{ "items": [<automation>] }` |
 | `POST` | `/v1/automations` | Create. Returns `201` |
 | `GET` | `/v1/automations/{id}` | |
-| `PATCH` | `/v1/automations/{id}` | Fields you send change; `notification` fields merge one by one |
+| `PATCH` | `/v1/automations/{id}` | Fields you send change; `notification` fields merge one by one, `steps` are replaced as a whole |
 | `DELETE` | `/v1/automations/{id}` | `204` |
 
 All with scope manage. Like segments, triggers only see known users. Each send is an ordinary notification for those users, with `automation` set to the automation's ID, so it has stats, a delivery report and [conversions](#conversions) like any other. Users whose sends fall due together get one notification between them.
