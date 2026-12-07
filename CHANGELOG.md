@@ -1,11 +1,27 @@
 # Changelog
 
-## Unreleased
+## 1.8.0 — 2026-12-07
 
-### Kurdish
-- The admin panel is in **Kurdish (Sorani)** too: every page, right to left, with the panel's own font. A browser set to Kurdish starts in it; otherwise choose it on the sign-in page or under Settings → Language and theme.
-- Numbers use Arabic-Indic digits, and dates the month names of the Kurdistan Region (کانوونی دووەم … کانوونی یەکەم) with the Gregorian calendar. Browsers have no formatting data for Sorani, so the panel does this itself; country names in the statistics stay in English for the same reason.
-- The dashboard's read and click percentages use the language's digits in Persian as well.
+A team with roles and two-step sign-in, an activity log, funnels and retention, automatic backups, clients for Node.js, Python and React, and the panel in Kurdish. Upgrading migrates the database by itself; nothing changes for existing API calls.
+
+### Team, two-step sign-in and an activity log
+- **Panel users with roles.** Next to the owner you can add people who sign in with a user name of their own: **admins** do everything, **editors** send and manage notifications, segments and automations, **viewers** only look. Settings → Team.
+- **Two-step sign-in** for any account, with an authenticator app (a QR code to scan) and eight one-time recovery codes. Admins can reset a member's; `notifycenter 2fa-off` on the server is the way back in for an owner who lost the phone.
+- **Activity log**: who signed in and who changed what, with the app, a few words such as the notification's title, the time and the address. Settings → Activity. Kept for `NC_AUDIT_DAYS` (365).
+- The sign-in page has a user name field (empty for the owner). Nothing changes for a server with only its owner.
+- API: `username` and `code` on `POST /v1/auth/login`, `user` in the session, `/v1/auth/2fa/*`, `/v1/members`, `/v1/audit`.
+
+### Funnels, retention and CSV export
+- **Funnels**: two to six steps (a page viewed, an event done), how many visitors take each in order, and how many drop out where. Saved per app; the numbers follow the steps as you edit them.
+- **Retention**: weekly cohorts of known users. Of those who came first in a week, how many came back in each week after.
+- **CSV export** of the daily numbers, every list of the report (pages, sources, countries, events and so on) and the notifications with what they reached.
+- Panel: the Statistics tab has Overview, Funnels and Retention, and a download button. API: `/v1/funnels`, `GET /v1/analytics/retention`, `GET /v1/export`.
+
+### Backups
+- **Automatic backups.** The server copies both databases into one file while it keeps working, on a schedule from every hour to every week, and keeps the newest ones (7 unless you choose otherwise). Settings → Backups also makes one right away and lists them to download or delete.
+- **A copy in S3-compatible storage** (Amazon S3, Cloudflare R2, Backblaze B2, MinIO…): tried with a test file when you save it, then every backup goes there too.
+- **`notifycenter backup`** writes one from a shell and **`notifycenter restore <file>`** puts one back: it keeps the databases that were there under another name, changes nothing when the file is damaged, and refuses while a server has the data open.
+- Only the owner and admins reach backups; making, deleting and downloading one are in the activity log. API: `/v1/backup`, `/v1/backup/run`, `/v1/backup/files/{name}`. `NC_BACKUP_DIR` moves the folder.
 
 ### SDKs
 - **Node.js** ([sdk/node](sdk/node)): a client for the management API in one file without dependencies, with TypeScript types. Runs on Node.js 18+, Deno, Bun and Cloudflare Workers.
@@ -14,27 +30,13 @@
 - **Go and PHP 1.8.0**: users' properties and email addresses, A/B tests (`variants`, picking a winner), `urgent`, segments, automations, funnels, retention, CSV export, removing a user's statistics, and a way to call anything else in the API (`Do` in Go, `call()` in PHP).
 - All four server clients time out, retry what is safe to retry, and refuse redirects instead of sending the key along.
 
+### Kurdish
+- The admin panel is in **Kurdish (Sorani)** too: every page, right to left, with the panel's own font. A browser set to Kurdish starts in it; otherwise choose it on the sign-in page or under Settings → Language and theme.
+- Numbers use Arabic-Indic digits, and dates the month names of the Kurdistan Region (کانوونی دووەم … کانوونی یەکەم) with the Gregorian calendar. Browsers have no formatting data for Sorani, so the panel does this itself; country names in the statistics stay in English for the same reason.
+- The dashboard's read and click percentages use the language's digits in Persian as well.
+
 ### Fixes
 - `DELETE /v1/users/{user}/analytics` also removes the events that came in during the last second and were not written yet; before, they were written afterwards.
-
-### Backups
-- **Automatic backups.** The server copies both databases into one file while it keeps working, on a schedule from every hour to every week, and keeps the newest ones (7 unless you choose otherwise). Settings → Backups also makes one right away and lists them to download or delete.
-- **A copy in S3-compatible storage** (Amazon S3, Cloudflare R2, Backblaze B2, MinIO…): tried with a test file when you save it, then every backup goes there too.
-- **`notifycenter backup`** writes one from a shell and **`notifycenter restore <file>`** puts one back: it keeps the databases that were there under another name, changes nothing when the file is damaged, and refuses while a server has the data open.
-- Only the owner and admins reach backups; making, deleting and downloading one are in the activity log. API: `/v1/backup`, `/v1/backup/run`, `/v1/backup/files/{name}`. `NC_BACKUP_DIR` moves the folder.
-
-### Funnels, retention and CSV export
-- **Funnels**: two to six steps (a page viewed, an event done), how many visitors take each in order, and how many drop out where. Saved per app; the numbers follow the steps as you edit them.
-- **Retention**: weekly cohorts of known users. Of those who came first in a week, how many came back in each week after.
-- **CSV export** of the daily numbers, every list of the report (pages, sources, countries, events and so on) and the notifications with what they reached.
-- Panel: the Statistics tab has Overview, Funnels and Retention, and a download button. API: `/v1/funnels`, `GET /v1/analytics/retention`, `GET /v1/export`.
-
-### Team, two-step sign-in and an activity log
-- **Panel users with roles.** Next to the owner you can add people who sign in with a user name of their own: **admins** do everything, **editors** send and manage notifications, segments and automations, **viewers** only look. Settings → Team.
-- **Two-step sign-in** for any account, with an authenticator app (a QR code to scan) and eight one-time recovery codes. Admins can reset a member's; `notifycenter 2fa-off` on the server is the way back in for an owner who lost the phone.
-- **Activity log**: who signed in and who changed what, with the app, a few words such as the notification's title, the time and the address. Settings → Activity. Kept for `NC_AUDIT_DAYS` (365).
-- The sign-in page has a user name field (empty for the owner). Nothing changes for a server with only its owner.
-- API: `username` and `code` on `POST /v1/auth/login`, `user` in the session, `/v1/auth/2fa/*`, `/v1/members`, `/v1/audit`.
 
 ## 1.7.0 — 2026-12-07
 

@@ -469,7 +469,7 @@ paths = {
 
 doc = {
  "openapi": "3.1.0",
- "info": {"title": "NotifyCenter API", "version": "1.7.0",
+ "info": {"title": "NotifyCenter API", "version": "1.8.0",
           "description": "Self-hosted in-app and push notifications. See /docs for the full reference and /llms.txt for a short guide.",
           "license": {"name": "MIT", "identifier": "MIT"}},
  "servers": [{"url": "/"}],
