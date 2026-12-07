@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- **Push could not be turned on in Chrome and Firefox**: these browsers send an `expirationTime` with a push subscription, and the server refused it with `unknown field "expirationTime"`. It is accepted now, in the panel ("Get pushes here") and for the users of your sites. Safari was not affected.
+
 ### Panel
 - **Segments and automations moved to the Dashboard**, next to the recent notifications, each with its first few entries and a button for a new one. They are tools for sending, not reports, so they no longer sit under Statistics. Old links still work.
 
