@@ -161,8 +161,10 @@ func TestExportCSV(t *testing.T) {
 		t.Fatalf("notifications: %v", ns)
 	}
 	// Commas and quotes survive; a title that looks like a formula is defused.
-	if ns[1][1] != "تخفیف, «ویژه»" || ns[2][1] != "'=HYPERLINK(\"http://evil\")" || ns[2][7] != "true" {
-		t.Errorf("titles: %q %q", ns[1][1], ns[2][1])
+	// The two were published in the same instant, so either can come first.
+	pushed := map[string]string{ns[1][1]: ns[1][7], ns[2][1]: ns[2][7]}
+	if pushed["تخفیف, «ویژه»"] != "false" || pushed["'=HYPERLINK(\"http://evil\")"] != "true" {
+		t.Errorf("titles: %q", pushed)
 	}
 	if r := e.admin("GET", "/v1/export?app=shop&what=passwords", nil); r.code != http.StatusBadRequest {
 		t.Errorf("unknown export: %d", r.code)
