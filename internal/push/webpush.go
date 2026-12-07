@@ -120,10 +120,14 @@ func signES256(key *ecdsa.PrivateKey, data []byte) ([]byte, error) {
 	return out, nil
 }
 
-// Subscription is a browser's PushSubscription.
+// Subscription is a browser's PushSubscription, as its toJSON() gives it.
 type Subscription struct {
 	Endpoint string `json:"endpoint"`
-	Keys     struct {
+	// ExpirationTime is part of what Chrome and Firefox send (usually
+	// null). It is accepted and not used: a subscription that ended is
+	// found out when a push to it fails.
+	ExpirationTime json.RawMessage `json:"expirationTime,omitempty"`
+	Keys           struct {
 		P256dh string `json:"p256dh"`
 		Auth   string `json:"auth"`
 	} `json:"keys"`

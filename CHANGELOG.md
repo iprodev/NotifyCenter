@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.1 — 2026-12-07
+
+### Fixed
+- **Push could not be turned on in Chrome and Firefox**: these browsers send an `expirationTime` with a push subscription, and the server refused it with `unknown field "expirationTime"`. It is accepted now, in the panel ("Get pushes here") and for the users of your sites. Safari was not affected.
+
 ## 1.6.0 — 2026-12-06
 
 A simpler admin panel. Nothing changes in the API, the database or the SDKs.

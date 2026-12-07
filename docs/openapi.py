@@ -117,7 +117,9 @@ schemas = {
  "APIKey": obj({"id": S(), "app": S(), "name": S(), "hint": S(), "scopes": arr(S(enum=["publish", "manage"])),
                 "createdAt": T, "expiresAt": TN, "lastUsedAt": TN, "revokedAt": TN}),
  "KeyInput": obj({"name": S(maxLength=80), "scopes": arr(S(enum=["publish", "manage"])), "expiresInDays": I(minimum=0, maximum=3650)}, ["name", "scopes"]),
- "WebPushSubscription": obj({"endpoint": S(format="uri"), "keys": obj({"p256dh": S(), "auth": S()}, ["p256dh", "auth"])}, ["endpoint", "keys"], extra=True),
+ "WebPushSubscription": obj({"endpoint": S(format="uri"), "expirationTime": {"description": "As the browser gives it, usually null; accepted and not used"},
+                              "keys": obj({"p256dh": S(), "auth": S()}, ["p256dh", "auth"])}, ["endpoint", "keys"],
+                             desc="What PushSubscription.toJSON() gives in the browser"),
  "PushSubscription": obj({"id": S(), "app": S(), "kind": S(enum=["webpush", "fcm", "telegram", "webhook"]), "user": S(), "owner": B,
                           "platform": S(description="Device platform, or the format of a webhook"), "locale": S(), "version": S(), "tags": arr(S()), "label": S(), "createdAt": T,
                           "updatedAt": T, "lastSuccessAt": TN, "failures": I(), "lastError": S(), "allNotifications": B}),
@@ -322,7 +324,7 @@ paths = {
 
 doc = {
  "openapi": "3.1.0",
- "info": {"title": "NotifyCenter API", "version": "1.6.0",
+ "info": {"title": "NotifyCenter API", "version": "1.6.1",
           "description": "Self-hosted in-app and push notifications. See /docs for the full reference and /llms.txt for a short guide.",
           "license": {"name": "MIT", "identifier": "MIT"}},
  "servers": [{"url": "/"}],

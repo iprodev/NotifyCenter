@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NotifyCenter API",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Self-hosted in-app and push notifications. See /docs for the full reference and /llms.txt for a short guide.",
   "license": {
    "name": "MIT",
@@ -5515,6 +5515,9 @@
       "type": "string",
       "format": "uri"
      },
+     "expirationTime": {
+      "description": "As the browser gives it, usually null; accepted and not used"
+     },
      "keys": {
       "type": "object",
       "properties": {
@@ -5535,7 +5538,9 @@
     "required": [
      "endpoint",
      "keys"
-    ]
+    ],
+    "additionalProperties": false,
+    "description": "What PushSubscription.toJSON() gives in the browser"
    },
    "PushSubscription": {
     "type": "object",
