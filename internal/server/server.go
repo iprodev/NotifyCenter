@@ -34,6 +34,7 @@ type Server struct {
 	deviceLimit  *limiter
 	collectLimit *limiter
 	guard        *loginGuard
+	steps        usedSteps // two-step codes that were used
 	px           proxies
 
 	keyTouchMu sync.Mutex
@@ -114,13 +115,13 @@ func (s *Server) Handler() http.Handler {
 	// Management API: app secret key, scoped keys, admin token or admin session.
 	mux.Handle("GET /v1/notifications", s.manage(model.ScopeManage, s.handleListNotifications))
 	mux.Handle("POST /v1/notifications", s.manage(model.ScopePublish, s.handleCreateNotification))
-	mux.Handle("POST /v1/notifications/broadcast", s.admin(s.handleBroadcast))
+	mux.Handle("POST /v1/notifications/broadcast", s.panel(s.handleBroadcast))
 	mux.Handle("GET /v1/notifications/{id}", s.manage(model.ScopeManage, s.handleGetNotification))
 	mux.Handle("PATCH /v1/notifications/{id}", s.manage(model.ScopeManage, s.handleUpdateNotification))
 	mux.Handle("DELETE /v1/notifications/{id}", s.manage(model.ScopeManage, s.handleDeleteNotification))
 	mux.Handle("POST /v1/notifications/{id}/archive", s.manage(model.ScopeManage, s.handleArchive(true)))
 	mux.Handle("POST /v1/notifications/{id}/unarchive", s.manage(model.ScopeManage, s.handleArchive(false)))
-	mux.Handle("POST /v1/preview", s.manage(model.ScopePublish, s.handlePreview))
+	mux.Handle("POST /v1/preview", s.look(model.ScopePublish, s.handlePreview))
 	mux.Handle("GET /v1/notifications/{id}/deliveries", s.manage(model.ScopeManage, s.handleDeliveries))
 
 	// One user: their devices, and notifications to all of them.
@@ -144,7 +145,7 @@ func (s *Server) Handler() http.Handler {
 	// Segments and automations.
 	mux.Handle("GET /v1/segments", s.manage(model.ScopeManage, s.handleListSegments))
 	mux.Handle("POST /v1/segments", s.manage(model.ScopeManage, s.handleCreateSegment))
-	mux.Handle("POST /v1/segments/preview", s.manage(model.ScopeManage, s.handlePreviewSegment))
+	mux.Handle("POST /v1/segments/preview", s.look(model.ScopeManage, s.handlePreviewSegment))
 	mux.Handle("GET /v1/segments/{id}", s.manage(model.ScopeManage, s.handleGetSegment))
 	mux.Handle("PATCH /v1/segments/{id}", s.manage(model.ScopeManage, s.handleUpdateSegment))
 	mux.Handle("DELETE /v1/segments/{id}", s.manage(model.ScopeManage, s.handleDeleteSegment))
@@ -155,9 +156,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /v1/automations/{id}", s.manage(model.ScopeManage, s.handleDeleteAutomation))
 
 	// Admin API: admin token or admin session only.
-	mux.Handle("GET /v1/apps", s.admin(s.handleListApps))
+	mux.Handle("GET /v1/apps", s.panel(s.handleListApps))
 	mux.Handle("POST /v1/apps", s.admin(s.handleCreateApp))
-	mux.Handle("GET /v1/apps/{id}", s.admin(s.handleGetApp))
+	mux.Handle("GET /v1/apps/{id}", s.panel(s.handleGetApp))
 	mux.Handle("PATCH /v1/apps/{id}", s.admin(s.handleUpdateApp))
 	mux.Handle("DELETE /v1/apps/{id}", s.admin(s.handleDeleteApp))
 	mux.Handle("POST /v1/apps/{id}/rotate-secret", s.admin(s.handleRotateSecret))
@@ -166,7 +167,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/apps/{id}/keys", s.admin(s.handleListKeys))
 	mux.Handle("POST /v1/apps/{id}/keys", s.admin(s.handleCreateKey))
 	mux.Handle("DELETE /v1/apps/{id}/keys/{key}", s.admin(s.handleRevokeKey))
-	mux.Handle("GET /v1/overview", s.admin(s.handleOverview))
+	mux.Handle("GET /v1/overview", s.panel(s.handleOverview))
 
 	// Push administration.
 	mux.Handle("GET /v1/push/settings", s.admin(s.handleGetPushSettings))
@@ -186,7 +187,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /v1/auth/logout", s.handleLogout)
 	mux.HandleFunc("GET /v1/auth/session", s.handleSession)
-	mux.Handle("POST /v1/auth/password", s.admin(s.handlePassword))
+	mux.Handle("POST /v1/auth/password", s.panel(s.handlePassword))
+	mux.Handle("POST /v1/auth/2fa/setup", s.panel(s.handleTwoFactorSetup))
+	mux.Handle("POST /v1/auth/2fa/enable", s.panel(s.handleTwoFactorEnable))
+	mux.Handle("POST /v1/auth/2fa/disable", s.panel(s.handleTwoFactorDisable))
+
+	// Panel members and the activity log.
+	mux.Handle("GET /v1/members", s.admin(s.handleListMembers))
+	mux.Handle("POST /v1/members", s.admin(s.handleCreateMember))
+	mux.Handle("PATCH /v1/members/{id}", s.admin(s.handleUpdateMember))
+	mux.Handle("DELETE /v1/members/{id}", s.admin(s.handleDeleteMember))
+	mux.Handle("POST /v1/members/{id}/2fa/reset", s.admin(s.handleResetMemberTwoFactor))
+	mux.Handle("GET /v1/audit", s.admin(s.handleAudit))
 
 	mux.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "There is no such API endpoint.")
@@ -371,6 +383,9 @@ func (s *Server) purge(ctx context.Context) {
 	}
 	if ares.Hits > 0 {
 		s.log.Info("purged old page views and events", "hits", ares.Hits)
+	}
+	if _, err := s.store.PurgeAudit(ctx, ago(s.cfg.AuditDays)); err != nil && ctx.Err() == nil {
+		s.log.Warn("activity log purge", "error", err)
 	}
 }
 

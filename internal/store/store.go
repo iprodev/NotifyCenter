@@ -492,6 +492,38 @@ CREATE TABLE email_optouts (
   PRIMARY KEY (app_id, address)
 ) WITHOUT ROWID;
 `,
+	// 10: people who use the admin panel next to its owner, whose session
+	// each sign-in belongs to, and a log of what was changed by whom.
+	`
+CREATE TABLE members (
+  id            TEXT PRIMARY KEY,
+  username      TEXT NOT NULL UNIQUE,
+  name          TEXT NOT NULL DEFAULT '',
+  role          TEXT NOT NULL,
+  password      TEXT NOT NULL,
+  totp_secret   TEXT NOT NULL DEFAULT '',
+  totp_on       INTEGER NOT NULL DEFAULT 0,
+  recovery      TEXT NOT NULL DEFAULT '[]',
+  disabled      INTEGER NOT NULL DEFAULT 0,
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL,
+  last_login_at INTEGER
+);
+ALTER TABLE sessions ADD COLUMN member_id TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE audit_log (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  at     INTEGER NOT NULL,
+  actor  TEXT NOT NULL,
+  name   TEXT NOT NULL DEFAULT '',
+  action TEXT NOT NULL,
+  app_id TEXT NOT NULL DEFAULT '',
+  target TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL DEFAULT '',
+  ip     TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_audit_log_at ON audit_log(at);
+`,
 }
 
 // ErrOldSchema means the database was made by a development build whose

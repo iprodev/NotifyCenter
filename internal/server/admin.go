@@ -16,6 +16,11 @@ func (s *Server) handleListApps(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
+	if !principalFrom(r.Context()).admin {
+		for i := range apps {
+			apps[i].SigningSecret = ""
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": apps})
 }
 
@@ -23,6 +28,9 @@ func (s *Server) handleGetApp(w http.ResponseWriter, r *http.Request) {
 	app, err := s.store.GetApp(r.Context(), r.PathValue("id"))
 	if s.appError(w, err) {
 		return
+	}
+	if !principalFrom(r.Context()).admin {
+		app.SigningSecret = ""
 	}
 	writeJSON(w, http.StatusOK, app)
 }
@@ -64,6 +72,7 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("app created", "app", app.ID)
+	s.note(r, app.ID, app.Name)
 	writeJSON(w, http.StatusCreated, appWithSecret{App: app, SecretKey: secret})
 }
 
@@ -149,144 +158,6 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token 
 		Secure:   s.px.isHTTPS(r),
 		SameSite: http.SameSiteStrictMode,
 	})
-}
-
-func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	ip := s.px.clientIP(r)
-	key := limitKey(ip)
-	if left := s.guard.locked(key); left > 0 {
-		retryAfter(w, left)
-		writeError(w, http.StatusTooManyRequests, "locked", "Too many failed attempts. Try again later.")
-		return
-	}
-	if ok, wait := s.loginLimit.allow(key); !ok {
-		retryAfter(w, wait)
-		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many attempts. Slow down.")
-		return
-	}
-	if r.Header.Get("X-Requested-With") != "NotifyCenter" {
-		writeError(w, http.StatusForbidden, "csrf", "Missing the X-Requested-With: NotifyCenter header.")
-		return
-	}
-	body, ok := readBody(w, r)
-	if !ok {
-		return
-	}
-	var req struct {
-		Password string `json:"password"`
-	}
-	if err := decodeStrict(body, &req); err != nil {
-		badJSON(w, err)
-		return
-	}
-	hash, err := s.store.GetMeta(r.Context(), metaPasswordKey)
-	if err != nil {
-		s.internal(w, err)
-		return
-	}
-	if hash == "" || req.Password == "" || len(req.Password) > 256 || !CheckPassword(hash, req.Password) {
-		locked := s.guard.fail(key)
-		s.log.Warn("failed admin sign-in", "ip", ip, "locked", locked)
-		time.Sleep(300 * time.Millisecond)
-		writeError(w, http.StatusUnauthorized, "wrong_password", "The password is wrong.")
-		return
-	}
-	s.guard.succeed(key)
-	token, expires, err := s.store.CreateSession(r.Context(), s.cfg.SessionTTL, r.UserAgent())
-	if err != nil {
-		s.internal(w, err)
-		return
-	}
-	s.setSessionCookie(w, r, token, expires)
-	s.log.Info("admin signed in", "ip", ip)
-	// Learn the public address for open links from the first sign-in that
-	// uses one. Local and private addresses are skipped: links built from
-	// them would not work for anyone else.
-	if s.cfg.PublicURL == "" {
-		if base := s.baseURL(r); publicAddress(base) {
-			if u, _ := s.store.GetMeta(r.Context(), metaPublicURL); u == "" {
-				_ = s.store.SetMeta(r.Context(), metaPublicURL, base)
-			}
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "expiresAt": expires.UTC()})
-}
-
-func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(sessionCookie); err == nil {
-		_ = s.store.DeleteSession(r.Context(), c.Value)
-	}
-	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true,
-		Secure: s.px.isHTTPS(r), SameSite: http.SameSiteStrictMode,
-	})
-	writeJSON(w, http.StatusOK, map[string]bool{"authenticated": false})
-}
-
-func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
-	authenticated := false
-	if c, err := r.Cookie(sessionCookie); err == nil {
-		valid, err := s.store.SessionValid(r.Context(), c.Value)
-		if err != nil {
-			s.internal(w, err)
-			return
-		}
-		authenticated = valid
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"authenticated":   authenticated,
-		"version":         s.version,
-		"passwordManaged": s.cfg.AdminPassword != "",
-	})
-}
-
-func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
-	p := principalFrom(r.Context())
-	if !p.session {
-		writeError(w, http.StatusForbidden, "forbidden", "Change the password from the admin panel.")
-		return
-	}
-	if s.cfg.AdminPassword != "" {
-		writeError(w, http.StatusConflict, "password_managed", "The password is set by NC_ADMIN_PASSWORD. Change it there and restart.")
-		return
-	}
-	body, ok := readBody(w, r)
-	if !ok {
-		return
-	}
-	var req struct {
-		Current string `json:"current"`
-		New     string `json:"new"`
-	}
-	if err := decodeStrict(body, &req); err != nil {
-		badJSON(w, err)
-		return
-	}
-	hash, err := s.store.GetMeta(r.Context(), metaPasswordKey)
-	if err != nil {
-		s.internal(w, err)
-		return
-	}
-	if !CheckPassword(hash, req.Current) {
-		writeError(w, http.StatusUnauthorized, "wrong_password", "The current password is wrong.")
-		return
-	}
-	if len(req.New) < 8 || len(req.New) > 256 {
-		writeValidation(w, &model.ValidationError{Fields: []model.FieldError{{Field: "new", Message: "must be 8 to 256 characters"}}})
-		return
-	}
-	if err := SetAdminPassword(r.Context(), s.store, req.New); err != nil {
-		s.internal(w, err)
-		return
-	}
-	token, expires, err := s.store.CreateSession(r.Context(), s.cfg.SessionTTL, r.UserAgent())
-	if err != nil {
-		s.internal(w, err)
-		return
-	}
-	s.setSessionCookie(w, r, token, expires)
-	s.log.Info("admin password changed")
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) handleRotateSigningSecret(w http.ResponseWriter, r *http.Request) {

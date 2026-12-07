@@ -63,6 +63,17 @@ type AppFCM struct {
 	ClientEmail string `json:"clientEmail,omitempty"`
 }
 
+// Roles of the people who use the admin panel.
+const (
+	RoleOwner  = "owner"  // the built-in account: everything
+	RoleAdmin  = "admin"  // everything, like the owner
+	RoleEditor = "editor" // sends and manages notifications, segments and automations; sees statistics
+	RoleViewer = "viewer" // looks, changes nothing
+)
+
+// MemberRoles are the roles a member can be given.
+var MemberRoles = []string{RoleAdmin, RoleEditor, RoleViewer}
+
 // Key scopes.
 const (
 	ScopePublish = "publish" // create and preview notifications

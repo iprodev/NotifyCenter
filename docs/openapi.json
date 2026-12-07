@@ -4693,6 +4693,9 @@
           "expiresAt": {
            "type": "string",
            "format": "date-time"
+          },
+          "user": {
+           "$ref": "#/components/schemas/PanelUser"
           }
          },
          "additionalProperties": false
@@ -4719,8 +4722,16 @@
        "schema": {
         "type": "object",
         "properties": {
+         "username": {
+          "type": "string",
+          "description": "A member's user name; empty or admin for the owner"
+         },
          "password": {
           "type": "string"
+         },
+         "code": {
+          "type": "string",
+          "description": "The code of the authenticator app, or a recovery code, when the two-step sign-in is on"
          }
         },
         "required": [
@@ -4730,7 +4741,8 @@
        }
       }
      }
-    }
+    },
+    "description": "401 two_factor_required asks for the code; 401 wrong_code refuses it. Needs the X-Requested-With: NotifyCenter header."
    }
   },
   "/v1/auth/logout": {
@@ -4792,6 +4804,9 @@
           },
           "passwordManaged": {
            "type": "boolean"
+          },
+          "user": {
+           "$ref": "#/components/schemas/PanelUser"
           }
          },
          "additionalProperties": false
@@ -4815,7 +4830,7 @@
   },
   "/v1/auth/password": {
    "post": {
-    "summary": "Change the admin password",
+    "summary": "Change your own password",
     "tags": [
      "Admin"
     ],
@@ -4878,7 +4893,567 @@
        }
       }
      }
+    },
+    "description": "Panel session only. Your other sessions end."
+   }
+  },
+  "/v1/auth/2fa/setup": {
+   "post": {
+    "summary": "Start setting up the two-step sign-in",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "200": {
+      "description": "The secret for the authenticator app",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "secret": {
+           "type": "string"
+          },
+          "uri": {
+           "type": "string",
+           "description": "otpauth:// link"
+          },
+          "qr": {
+           "type": "string",
+           "description": "The link as a QR code, in SVG"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "Panel session only. Nothing changes for the sign-in until a code is confirmed with /enable."
+   }
+  },
+  "/v1/auth/2fa/enable": {
+   "post": {
+    "summary": "Turn the two-step sign-in on",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "200": {
+      "description": "On; the recovery codes are shown once",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "twoFactor": {
+           "type": "boolean"
+          },
+          "recoveryCodes": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "code": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "code"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
     }
+   }
+  },
+  "/v1/auth/2fa/disable": {
+   "post": {
+    "summary": "Turn the two-step sign-in off",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "200": {
+      "description": "Off",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "twoFactor": {
+           "type": "boolean"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "password": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "password"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/members": {
+   "get": {
+    "summary": "People who use the admin panel",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "200": {
+      "description": "Members",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Member"
+           }
+          },
+          "owner": {
+           "$ref": "#/components/schemas/PanelUser"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   },
+   "post": {
+    "summary": "Add a member",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "201": {
+      "description": "Added",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Member"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "username": {
+          "type": "string",
+          "description": "2 to 32 lowercase letters, digits, dots, dashes or underscores"
+         },
+         "name": {
+          "type": "string"
+         },
+         "role": {
+          "type": "string",
+          "enum": [
+           "admin",
+           "editor",
+           "viewer"
+          ]
+         },
+         "password": {
+          "type": "string",
+          "minLength": 8
+         }
+        },
+        "required": [
+         "username",
+         "role",
+         "password"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "description": "admin: everything. editor: sends and manages notifications, segments and automations, sees statistics. viewer: looks only."
+   }
+  },
+  "/v1/members/{id}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "patch": {
+    "summary": "Change a member",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "200": {
+      "description": "Member",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Member"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "role": {
+          "type": "string",
+          "enum": [
+           "admin",
+           "editor",
+           "viewer"
+          ]
+         },
+         "password": {
+          "type": "string",
+          "minLength": 8
+         },
+         "disabled": {
+          "type": "boolean"
+         }
+        },
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "description": "A new password or turning the account off ends the member's sessions. Nobody changes their own role or turns themselves off."
+   },
+   "delete": {
+    "summary": "Remove a member",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "204": {
+      "description": "Removed, and signed out"
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ]
+   }
+  },
+  "/v1/members/{id}/2fa/reset": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "summary": "Turn a member's two-step sign-in off",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "200": {
+      "description": "Member",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Member"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "description": "For a member who lost their phone and recovery codes."
+   }
+  },
+  "/v1/audit": {
+   "get": {
+    "summary": "Activity log: what was changed in the panel, by whom",
+    "tags": [
+     "Admin"
+    ],
+    "responses": {
+     "200": {
+      "description": "Entries, newest first",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/AuditEntry"
+           }
+          },
+          "nextCursor": {
+           "type": "string"
+          },
+          "keptDays": {
+           "type": "integer"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "actor",
+      "in": "query",
+      "required": false,
+      "description": "owner, token, or a member's ID",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "app",
+      "in": "query",
+      "required": false,
+      "description": "App ID",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "description": "1–200, default 50",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "description": "nextCursor of the previous page",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "description": "Changes made by panel users and the admin token; what app keys do is not logged."
    }
   },
   "/healthz": {
@@ -6338,6 +6913,115 @@
      "delivery": {
       "$ref": "#/components/schemas/AppDelivery",
       "description": "Replaces the quiet hours and the daily cap"
+     }
+    },
+    "additionalProperties": false
+   },
+   "PanelUser": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "owner, or a member's ID"
+     },
+     "username": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "role": {
+      "type": "string",
+      "enum": [
+       "owner",
+       "admin",
+       "editor",
+       "viewer"
+      ]
+     },
+     "twoFactor": {
+      "type": "boolean"
+     }
+    },
+    "additionalProperties": false
+   },
+   "Member": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "username": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "role": {
+      "type": "string",
+      "enum": [
+       "admin",
+       "editor",
+       "viewer"
+      ]
+     },
+     "twoFactor": {
+      "type": "boolean"
+     },
+     "disabled": {
+      "type": "boolean"
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "lastLoginAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     }
+    },
+    "additionalProperties": false
+   },
+   "AuditEntry": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "actor": {
+      "type": "string",
+      "description": "owner, token, or a member's ID"
+     },
+     "name": {
+      "type": "string",
+      "description": "Who it was, as shown"
+     },
+     "action": {
+      "type": "string",
+      "description": "Like notification.create or app.update"
+     },
+     "app": {
+      "type": "string"
+     },
+     "target": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string"
+     },
+     "ip": {
+      "type": "string"
      }
     },
     "additionalProperties": false

@@ -105,6 +105,10 @@ const state = {
   theme: store.get('nc-admin-theme', 'auto'),
 };
 
+/** Who is signed in to the panel: the owner, or a member with a role. */
+const me = () => (state.session && state.session.user) || { id: 'owner', username: 'admin', role: 'owner', twoFactor: false };
+const isAdmin = () => me().role === 'owner' || me().role === 'admin';
+
 setLang(document.documentElement.lang || 'en');
 
 function applyTheme() {
@@ -379,6 +383,8 @@ async function route() {
       return;
     }
   }
+  // Styles hide what a viewer cannot use, such as the buttons for new notifications.
+  document.documentElement.dataset.role = me().role;
   if (!shell || !root.contains(shell.el)) {
     shell = buildShell();
     clear(root).appendChild(shell.el);
@@ -951,7 +957,12 @@ async function automationEditor(id, apps, query) {
 function viewLogin() {
   shell = null;
   document.title = t('signIn') + ' · NotifyCenter';
+  const user = h('input', { class: 'input', autocomplete: 'username', id: 'user', dir: 'ltr', autocapitalize: 'off', spellcheck: 'false', maxlength: 64,
+    placeholder: 'admin', value: store.get('nc-admin-user', '') });
   const pw = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', required: true, id: 'pw', dir: 'ltr' });
+  const code = h('input', { class: 'input mono', id: 'code', dir: 'ltr', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 20, placeholder: '123 456' });
+  const codeField = h('div', { class: 'field', hidden: true }, h('label', { class: 'label', for: 'code', text: t('twoStepCode') }), code,
+    h('div', { class: 'hint', text: t('twoStepCodeHint') }));
   const err = h('div', { class: 'err-text', hidden: true });
   const btn = h('button', { class: 'btn primary block', type: 'submit' }, t('signIn'));
   const form = h('form', {
@@ -960,24 +971,41 @@ function viewLogin() {
       btn.disabled = true;
       btn.textContent = t('signingIn');
       err.hidden = true;
+      const body = { password: pw.value };
+      const name = user.value.trim();
+      if (name) body.username = name;
+      if (!codeField.hidden && code.value.trim()) body.code = code.value.trim();
       try {
-        await api('POST', '/v1/auth/login', { password: pw.value });
+        await api('POST', '/v1/auth/login', body);
+        store.set('nc-admin-user', name);
         state.session = null;
         state.apps = null;
         await route();
       } catch (ex) {
-        err.textContent = ex.code === 'wrong_password' ? t('wrongPassword') : ex.code === 'locked' || ex.status === 429 ? t('lockedOut') : ex.message;
-        err.hidden = false;
         btn.disabled = false;
         btn.textContent = t('signIn');
-        pw.select();
+        if (ex.code === 'two_factor_required') {
+          // The password was right; now the code of the authenticator app.
+          codeField.hidden = false;
+          code.required = true;
+          code.focus();
+          return;
+        }
+        err.textContent = ex.code === 'wrong_password' ? t('wrongLogin') : ex.code === 'wrong_code' ? t('wrongCode')
+          : ex.code === 'locked' || ex.status === 429 ? t('lockedOut') : ex.message;
+        err.hidden = false;
+        (ex.code === 'wrong_code' ? code : pw).select();
       }
     },
   },
-  h('div', { class: 'field' }, h('label', { class: 'label', for: 'pw', text: t('password') }), pw, err),
+  h('div', { class: 'field' }, h('label', { class: 'label', for: 'user' }, t('username'), h('span', { class: 'opt', text: '· ' + t('optional') })), user,
+    h('div', { class: 'hint', text: t('usernameHint') })),
+  h('div', { class: 'field' }, h('label', { class: 'label', for: 'pw', text: t('password') }), pw),
+  codeField,
+  err,
   h('div', { style: 'margin-top:16px' }, btn));
-  const langSwitch = h('div', { class: 'seg' }, Object.entries(LANGS).map(([code, name]) => h('button', {
-    type: 'button', class: lang() === code ? 'on' : '', onclick: () => { store.set('nc-admin-lang', code); setLang(code); viewLogin(); },
+  const langSwitch = h('div', { class: 'seg' }, Object.entries(LANGS).map(([code2, name]) => h('button', {
+    type: 'button', class: lang() === code2 ? 'on' : '', onclick: () => { store.set('nc-admin-lang', code2); setLang(code2); viewLogin(); },
   }, name)));
   clear(root).appendChild(h('div', { class: 'login' },
     h('div', null,
@@ -1857,8 +1885,8 @@ async function viewDetail(parts) {
               statusBadge(n.status), h('span', { class: 'badge plain ltr', text: n.app }), h('span', { class: 'badge plain', text: `${t(n.display)} · ${t(n.level)}` })))),
         h('div', { class: 'actions-row', style: 'margin-top:16px' },
           h('a', { class: 'btn sm', href: '#/compose?from=' + encodeURIComponent(id) }, icon('copy', 15), t('duplicate')),
-          h('button', { class: 'btn sm', onclick: doArchive }, icon(archived ? 'undo' : 'archive', 15), archived ? t('unarchive') : t('archive')),
-          h('button', { class: 'btn sm danger', onclick: doDelete }, icon('trash', 15), t('delete')))),
+          h('button', { class: 'btn sm write-only', onclick: doArchive }, icon(archived ? 'undo' : 'archive', 15), archived ? t('unarchive') : t('archive')),
+          h('button', { class: 'btn sm danger write-only', onclick: doDelete }, icon('trash', 15), t('delete')))),
       h('div', { class: 'stats' },
         statBox(t('seen'), s.seen, 'eye'),
         statBox(t('read'), s.read, 'check', s.seen),
@@ -2450,14 +2478,16 @@ function setGroup(label, rows) {
 async function settingsHome() {
   setTop({ title: t('settings'), nav: 'settings' });
   const app = currentApp();
-  const [full, push, ps, session] = await Promise.all([
-    app ? api('GET', '/v1/apps/' + encodeURIComponent(app.id)).catch(() => null) : null,
-    app ? api('GET', `/v1/apps/${encodeURIComponent(app.id)}/push`).catch(() => null) : null,
-    api('GET', '/v1/push/settings').catch(() => null),
+  const admin = isAdmin();
+  const [full, push, ps, session, team] = await Promise.all([
+    admin && app ? api('GET', '/v1/apps/' + encodeURIComponent(app.id)).catch(() => null) : null,
+    admin && app ? api('GET', `/v1/apps/${encodeURIComponent(app.id)}/push`).catch(() => null) : null,
+    admin ? api('GET', '/v1/push/settings').catch(() => null) : null,
     api('GET', '/v1/auth/session'),
+    admin ? api('GET', '/v1/members').catch(() => null) : null,
   ]);
   const out = h('div', { class: 'set-page' });
-  if (app && full) {
+  if (admin && app && full) {
     const c = push ? push.counts : null;
     const pushSub = c ? [t('subscribersN', { n: num(c.users) }), push.fcm.configured ? t('firebaseOn') : t('firebaseOff')].join(' · ') : '';
     out.appendChild(setGroup(t('thisApp', { app: full.name }), [
@@ -2466,18 +2496,28 @@ async function settingsHome() {
       setRow('display', 'eye', t('displayAndStats'), [t(full.analytics?.enabled ? 'statsOnShort' : 'statsOffShort'), lookSummary(full.appearance)].filter(Boolean).join(' · ')),
       setRow('advanced', 'shield', t('advanced'), t('advancedSub'), full.requireSignedUsers ? null : warnBadge(t('signingOffShort'))),
     ]));
-  } else if (!app) {
+  } else if (admin && !app) {
     out.appendChild(onboarding());
   }
   const themeName = { auto: t('themeAuto'), light: t('light'), dark: t('dark') }[state.theme];
-  out.appendChild(setGroup(t('serverGroup'), [
+  const user = session.user || me();
+  const version = session.version ? 'v' + session.version.replace(/^v/, '') : '';
+  // Your own account, for everyone.
+  out.appendChild(setGroup(t('yourAccount'), [
+    setRow('security', 'lock', t('passwordAndTwoStep'), `${user.username} · ${t('role-' + user.role)}`, user.twoFactor ? okBadge(t('twoStepOnShort')) : null),
     setRow('general', 'sun', t('languageAndTheme'), `${LANGS[lang()]} · ${themeName}`),
-    setRow('server', 'globe', t('addressAndWebPush'), ps?.publicUrl?.value || t('notSetShort')),
-    setRow('telegram', 'send', t('telegramBot'), ps?.telegram?.bot ? '@' + ps.telegram.bot : t('botNotSet')),
-    setRow('email', 'mail', t('emailServer'), ps?.email?.configured ? ps.email.from : t('notSetShort')),
-    setRow('password', 'lock', t('changePassword'), session.passwordManaged ? t('passwordManagedShort') : ''),
-    setRow('about', 'info', t('about'), session.version ? 'v' + session.version.replace(/^v/, '') : ''),
+    admin ? null : setRow('about', 'info', t('about'), version),
   ]));
+  if (admin) {
+    out.appendChild(setGroup(t('serverGroup'), [
+      setRow('team', 'users', t('team'), team ? t('peopleN', { n: num(team.items.length + 1) }) : ''),
+      setRow('activity', 'clock', t('activityLog'), t('activityLogSub')),
+      setRow('server', 'globe', t('addressAndWebPush'), ps?.publicUrl?.value || t('notSetShort')),
+      setRow('telegram', 'send', t('telegramBot'), ps?.telegram?.bot ? '@' + ps.telegram.bot : t('botNotSet')),
+      setRow('email', 'mail', t('emailServer'), ps?.email?.configured ? ps.email.from : t('notSetShort')),
+      setRow('about', 'info', t('about'), version),
+    ]));
+  }
   return out;
 }
 
@@ -3036,13 +3076,16 @@ async function settingsEmail() {
   return box;
 }
 
-async function settingsPassword() {
-  subTop(t('changePassword'));
+/** Your own password and two-step sign-in. */
+async function settingsSecurity() {
+  subTop(t('passwordAndTwoStep'));
   const session = await api('GET', '/v1/auth/session');
+  const user = session.user || me();
+  const managed = session.passwordManaged && user.role === 'owner';
   const cur = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', dir: 'ltr', required: true });
   const nw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', minlength: 8, dir: 'ltr', required: true });
   const pwErr = h('div', { class: 'err-text', hidden: true });
-  return h('div', { class: 'set-page' }, h('form', {
+  const passwordCard = h('form', {
     class: 'card',
     onsubmit: async (e) => {
       e.preventDefault();
@@ -3057,15 +3100,232 @@ async function settingsPassword() {
       }
     },
   },
+  h('div', { class: 'card-head' }, icon('lock', 18), h('h2', { text: t('changePassword') })),
   h('div', { class: 'card-body' },
-    session.passwordManaged
+    managed
       ? h('div', { class: 'hint', text: t('passwordManaged') })
       : [
         h('div', { class: 'field' }, h('label', { class: 'label', text: t('currentPassword') }), cur),
         h('div', { class: 'field' }, h('label', { class: 'label', text: t('newPassword') }), nw),
         pwErr,
         h('div', { style: 'margin-top:14px;display:flex;justify-content:flex-end' }, h('button', { class: 'btn primary', type: 'submit' }, t('save'))),
-      ])));
+      ]));
+
+  // Two-step sign-in: off, being set up (a QR code and a first code), or on.
+  const twoBody = h('div', { class: 'card-body' });
+  const drawTwo = (on, setup) => {
+    clear(twoBody);
+    if (state.session && state.session.user) state.session.user.twoFactor = on;
+    if (on) {
+      append(twoBody, [
+        h('div', { style: 'display:flex;gap:8px;align-items:center' }, okBadge(t('twoStepOnShort')), h('span', { class: 'hint', text: t('twoStepOnHint') })),
+        h('div', { style: 'margin-top:14px;display:flex;justify-content:flex-end' }, h('button', { type: 'button', class: 'btn danger', onclick: async () => {
+          const password = await dialog((close) => {
+            const inp = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', dir: 'ltr', required: true });
+            return { title: t('twoStepOff'), text: t('twoStepOffText'), body: inp,
+              actions: [{ label: t('cancel') }, { label: t('twoStepOff'), cls: 'danger solid', submit: true }], onSubmit: (c) => c(inp.value) };
+          });
+          if (!password) return;
+          try { await api('POST', '/v1/auth/2fa/disable', { password }); snack(t('updated')); drawTwo(false); }
+          catch (ex) { showError(ex.code === 'wrong_password' ? new Error(t('wrongPassword')) : ex); }
+        } }, t('twoStepOff'))),
+      ]);
+      return;
+    }
+    if (!setup) {
+      append(twoBody, [
+        h('div', { class: 'hint', text: t('twoStepHint') }),
+        h('div', { style: 'margin-top:14px;display:flex;justify-content:flex-end' }, h('button', { type: 'button', class: 'btn primary', onclick: async (e) => {
+          e.currentTarget.disabled = true;
+          try { drawTwo(false, await api('POST', '/v1/auth/2fa/setup')); } catch (err) { showError(err); drawTwo(false); }
+        } }, t('twoStepSetUp'))),
+      ]);
+      return;
+    }
+    const code = h('input', { class: 'input mono', dir: 'ltr', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 10, placeholder: '123 456', required: true, style: 'max-width:160px' });
+    const errEl = h('div', { class: 'err-text', hidden: true });
+    append(twoBody, [
+      h('div', { class: 'hint', text: t('twoStepScan') }),
+      setup.qr ? h('div', { class: 'qr' }, h('img', { alt: t('twoStepQr'), width: 200, height: 200,
+        src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(setup.qr) })) : null,
+      h('div', { class: 'hint', style: 'margin-top:8px', text: t('twoStepManual') }),
+      h('div', { class: 'keybox', style: 'margin-top:6px' }, h('code', { text: setup.secret.replace(/(.{4})/g, '$1 ').trim() }), copyBtn(setup.secret)),
+      h('a', { class: 'btn sm', style: 'margin-top:8px', href: setup.uri }, icon('external', 14), t('twoStepOpenApp')),
+      h('form', { style: 'margin-top:16px', onsubmit: async (e) => {
+        e.preventDefault();
+        errEl.hidden = true;
+        try {
+          const res = await api('POST', '/v1/auth/2fa/enable', { code: code.value.trim() });
+          const all = res.recoveryCodes.join('\n');
+          await dialog(() => ({ title: t('recoveryCodes'), text: t('recoveryCodesText'),
+            body: h('div', null, h('pre', { class: 'code', dir: 'ltr', style: 'text-align:center;line-height:1.9', text: all }),
+              h('div', { style: 'margin-top:10px;display:flex;justify-content:flex-end' }, copyBtn(all, t('copy')))),
+            actions: [{ label: t('recoverySaved'), cls: 'primary', value: true }] }));
+          drawTwo(true);
+        } catch (ex) { errEl.textContent = ex.fields && ex.fields.length ? t('wrongCode') : ex.message; errEl.hidden = false; code.select(); }
+      } },
+      h('div', { class: 'field' }, h('label', { class: 'label', text: t('twoStepFirstCode') }), code),
+      errEl,
+      h('div', { style: 'margin-top:12px;display:flex;gap:8px;justify-content:flex-end' },
+        h('button', { type: 'button', class: 'btn', onclick: () => drawTwo(false) }, t('cancel')),
+        h('button', { type: 'submit', class: 'btn primary' }, t('twoStepTurnOn')))),
+    ]);
+  };
+  drawTwo(!!user.twoFactor);
+  return h('div', { class: 'set-page' },
+    h('div', { class: 'hint', style: 'margin:0 4px', dir: 'auto', text: t('signedInAs', { user: user.username, role: t('role-' + user.role) }) }),
+    passwordCard,
+    h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('shield', 18), h('h2', { text: t('twoStep') })), twoBody));
+}
+
+/** The people who use the panel, for the owner and admins. */
+function settingsTeam() {
+  subTop(t('team'));
+  const box = h('div', { class: 'set-page' }, loading());
+  const roleSelect = (current, attrs = {}) => h('select', { class: 'select', ...attrs },
+    ['admin', 'editor', 'viewer'].map((r) => h('option', { value: r, text: `${t('role-' + r)} · ${t('roleDesc-' + r)}`, selected: r === current })));
+  const randomPassword = () => {
+    const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+    const a = new Uint32Array(15);
+    crypto.getRandomValues(a);
+    return Array.from(a, (n, i) => (i && i % 5 === 0 ? '-' : '') + abc[n % abc.length]).join('');
+  };
+  const edit = (m) => dialog((close) => {
+    const self = m.id === me().id;
+    const name = h('input', { class: 'input', dir: 'auto', maxlength: 80, value: m.name || '' });
+    const role = roleSelect(m.role, { disabled: self });
+    const pass = h('input', { class: 'input mono', dir: 'ltr', autocomplete: 'new-password', minlength: 8, placeholder: t('smtpPasswordKept') });
+    const st = { disabled: m.disabled };
+    const errEl = h('div', { class: 'err-text', hidden: true });
+    const act = async (fn) => { errEl.hidden = true; try { await fn(); close(true); } catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; } };
+    return {
+      title: m.username,
+      body: h('div', null,
+        h('div', { class: 'field' }, h('label', { class: 'label', text: t('memberName') }), name),
+        h('div', { class: 'field' }, h('label', { class: 'label', text: t('role') }), role),
+        h('div', { class: 'field' }, h('label', { class: 'label', text: t('newPassword') }), pass, h('div', { class: 'hint', text: t('memberPasswordHint') })),
+        self ? null : sw(t('memberOff'), st.disabled, (v) => { st.disabled = v; }),
+        errEl,
+        h('div', { class: 'actions-row', style: 'margin-top:14px' },
+          m.twoFactor ? h('button', { type: 'button', class: 'btn sm', onclick: async () => {
+            if (!(await confirmDialog({ title: t('twoStepReset'), text: t('twoStepResetText', { user: m.username }), confirm: t('twoStepReset') }))) return;
+            act(() => api('POST', `/v1/members/${encodeURIComponent(m.id)}/2fa/reset`));
+          } }, icon('shield', 14), t('twoStepReset')) : null,
+          self ? null : h('button', { type: 'button', class: 'btn sm danger', onclick: async () => {
+            if (!(await confirmDialog({ title: t('memberRemove'), text: t('memberRemoveText', { user: m.username }), confirm: t('remove'), danger: true }))) return;
+            act(() => api('DELETE', '/v1/members/' + encodeURIComponent(m.id)));
+          } }, icon('trash', 14), t('memberRemove')))),
+      actions: [{ label: t('cancel') }, { label: t('save'), cls: 'primary', submit: true }],
+      onSubmit: () => act(() => {
+        const patch = { name: name.value.trim() };
+        if (!self) { patch.role = role.value; patch.disabled = st.disabled; }
+        if (pass.value) patch.password = pass.value;
+        return api('PATCH', '/v1/members/' + encodeURIComponent(m.id), patch);
+      }),
+    };
+  });
+  const row = (m, owner) => h(owner ? 'div' : 'button', { class: 'list-item' + (owner ? ' static' : ''), type: owner ? null : 'button', style: 'width:100%;text-align:start',
+    onclick: owner ? null : async () => { if (await edit(m)) load(); } },
+  h('div', { class: 'kind', style: 'background:var(--accent-soft);color:var(--accent)' }, icon(owner ? 'shield' : 'users', 18)),
+  h('div', { class: 'grow' },
+    h('div', { class: 'ttl' }, h('bdi', { text: m.name ? `${m.name} (${m.username})` : m.username })),
+    h('div', { class: 'meta' },
+      h('span', { class: 'badge plain', text: t('role-' + m.role) }),
+      m.twoFactor ? h('span', { class: 'badge st-active', text: t('twoStepOnShort') }) : null,
+      m.disabled ? h('span', { class: 'badge st-expired', text: t('offShort') }) : null,
+      m.id === me().id ? h('span', { class: 'm', text: t('you') }) : null,
+      m.lastLoginAt ? h('span', { class: 'm', text: t('lastSignIn', { t: relTime(m.lastLoginAt) }) }) : null)),
+  owner ? null : icon('chevron', 18, 'flip'));
+  const load = async () => {
+    try {
+      const res = await api('GET', '/v1/members');
+      const username = h('input', { class: 'input mono', dir: 'ltr', autocapitalize: 'off', spellcheck: 'false', maxlength: 32, placeholder: 'sara', required: true, autocomplete: 'off' });
+      const name = h('input', { class: 'input', dir: 'auto', maxlength: 80, placeholder: t('optional') });
+      const role = roleSelect('editor');
+      const pass = h('input', { class: 'input mono', dir: 'ltr', minlength: 8, required: true, autocomplete: 'new-password', value: randomPassword() });
+      const errEl = h('div', { class: 'err-text', hidden: true });
+      const add = async (e) => {
+        e.preventDefault();
+        errEl.hidden = true;
+        const btn = e.currentTarget.querySelector('[type=submit]');
+        btn.disabled = true;
+        try {
+          const m = await api('POST', '/v1/members', { username: username.value.trim(), name: name.value.trim(), role: role.value, password: pass.value });
+          const text = `${location.origin}/admin/\n${t('username')}: ${m.username}\n${t('password')}: ${pass.value}`;
+          await dialog(() => ({ title: t('memberAdded'), text: t('memberAddedText'),
+            body: h('div', null, h('pre', { class: 'code', dir: 'ltr', text }), h('div', { style: 'margin-top:10px;display:flex;justify-content:flex-end' }, copyBtn(text, t('copy')))),
+            actions: [{ label: t('done'), cls: 'primary', value: true }] }));
+          load();
+        } catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; btn.disabled = false; }
+      };
+      clear(box);
+      append(box, [
+        h('div', { class: 'card list' }, row(res.owner, true), res.items.map((m) => row(m, false))),
+        h('form', { class: 'card', onsubmit: add },
+          h('div', { class: 'card-head' }, icon('plus', 18), h('h2', { text: t('memberAdd') })),
+          h('div', { class: 'card-body' },
+            h('div', { class: 'row stack-sm' },
+              h('div', { class: 'field' }, h('label', { class: 'label', text: t('username') }), username),
+              h('div', { class: 'field' }, h('label', { class: 'label', text: t('memberName') }), name)),
+            h('div', { class: 'field' }, h('label', { class: 'label', text: t('role') }), role),
+            h('div', { class: 'field' }, h('label', { class: 'label', text: t('password') }), pass, h('div', { class: 'hint', text: t('memberNewPasswordHint') })),
+            errEl,
+            h('div', { style: 'margin-top:14px;display:flex;justify-content:flex-end' }, h('button', { type: 'submit', class: 'btn primary' }, icon('plus', 16), t('memberAdd'))))),
+        h('div', { class: 'hint', style: 'margin:0 4px', text: t('teamHint') }),
+      ]);
+    } catch (err) { clear(box).appendChild(errorBox(err, load)); }
+  };
+  load();
+  return box;
+}
+
+/** What was changed in the panel, by whom. */
+function settingsActivity() {
+  subTop(t('activityLog'));
+  const list = h('div', { class: 'list' });
+  const more = h('div', { style: 'display:flex;justify-content:center;margin-top:12px' });
+  const filter = h('select', { class: 'select', 'aria-label': t('activityBy'), onchange: () => load(true) }, h('option', { value: '', text: t('everyoneShort') }));
+  let cursor = '';
+  const ICON = { notification: 'bell', app: 'apps', key: 'key', push: 'ring', settings: 'settings', member: 'users', auth: 'lock', segment: 'users', automation: 'send', user: 'users' };
+  const actionText = (a) => { const k = 'act-' + a; const v = t(k); return v === k ? a : v; };
+  // What an entry was about: a title or a name; for people, who and what changed.
+  const about = (e) => {
+    if (!e.action.startsWith('member.')) return e.detail || e.target;
+    const role = ['admin', 'editor', 'viewer'].includes(e.detail) ? t('role-' + e.detail) : e.detail;
+    return [e.target, role].filter(Boolean).join(' · ');
+  };
+  const row = (e) => h('div', { class: 'list-item static' },
+    h('div', { class: 'kind', style: 'background:var(--accent-soft);color:var(--accent)' }, icon(ICON[e.action.split('.')[0]] || 'edit', 18)),
+    h('div', { class: 'grow' },
+      h('div', { class: 'ttl' }, actionText(e.action), about(e) ? ': ' : null, about(e) ? h('bdi', { text: about(e) }) : null),
+      h('div', { class: 'meta' },
+        h('span', { class: 'badge plain', dir: 'auto', text: e.actor === 'token' ? t('adminToken') : e.name }),
+        e.app ? h('span', { class: 'm ltr', text: e.app }) : null,
+        h('span', { class: 'm', title: dateTime(e.at), text: relTime(e.at) }),
+        e.ip ? h('span', { class: 'm ltr', text: e.ip }) : null)));
+  const load = async (fresh) => {
+    if (fresh) { cursor = ''; clear(list).appendChild(loading()); }
+    clear(more);
+    try {
+      const q = new URLSearchParams({ limit: '50' });
+      if (filter.value) q.set('actor', filter.value);
+      if (cursor) q.set('cursor', cursor);
+      const res = await api('GET', '/v1/audit?' + q);
+      if (fresh) clear(list);
+      if (fresh && !res.items.length) list.appendChild(h('div', { class: 'empty' }, h('p', { text: t('activityEmpty') })));
+      res.items.forEach((e) => list.appendChild(row(e)));
+      cursor = res.nextCursor;
+      if (cursor) more.appendChild(h('button', { type: 'button', class: 'btn sm', onclick: () => load(false) }, t('loadMore')));
+      hint.textContent = res.keptDays ? t('activityKept', { n: num(res.keptDays) }) : '';
+    } catch (err) { clear(list).appendChild(errorBox(err, () => load(true))); }
+  };
+  const hint = h('div', { class: 'hint', style: 'margin:0 4px' });
+  api('GET', '/v1/members').then((res) => {
+    append(filter, [h('option', { value: 'owner', text: `${res.owner.username} · ${t('role-owner')}` }),
+      res.items.map((m) => h('option', { value: m.id, text: m.username })), h('option', { value: 'token', text: t('adminToken') })]);
+  }).catch(() => {});
+  load(true);
+  return h('div', { class: 'set-page' }, filter, h('div', { class: 'card' }, list), more, hint);
 }
 
 async function settingsAbout() {
@@ -3090,7 +3350,11 @@ async function settingsAbout() {
 async function viewSettings(parts = []) {
   const page = parts[0] || '';
   const appPages = { connect: settingsConnect, push: settingsPush, display: settingsDisplay, advanced: settingsAdvanced };
-  const serverPages = { general: settingsGeneral, server: settingsServer, telegram: settingsTelegram, email: settingsEmail, password: settingsPassword, about: settingsAbout };
+  const ownPages = { general: settingsGeneral, security: settingsSecurity, password: settingsSecurity, about: settingsAbout };
+  const serverPages = { server: settingsServer, telegram: settingsTelegram, email: settingsEmail, team: settingsTeam, activity: settingsActivity };
+  if (ownPages[page]) return ownPages[page]();
+  // The rest is for the owner and admins.
+  if ((appPages[page] || serverPages[page]) && !isAdmin()) { go('settings'); return null; }
   if (appPages[page]) {
     const app = currentApp();
     if (!app) { go('settings'); return null; }

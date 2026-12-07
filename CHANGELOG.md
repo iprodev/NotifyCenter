@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Team, two-step sign-in and an activity log
+- **Panel users with roles.** Next to the owner you can add people who sign in with a user name of their own: **admins** do everything, **editors** send and manage notifications, segments and automations, **viewers** only look. Settings → Team.
+- **Two-step sign-in** for any account, with an authenticator app (a QR code to scan) and eight one-time recovery codes. Admins can reset a member's; `notifycenter 2fa-off` on the server is the way back in for an owner who lost the phone.
+- **Activity log**: who signed in and who changed what, with the app, a few words such as the notification's title, the time and the address. Settings → Activity. Kept for `NC_AUDIT_DAYS` (365).
+- The sign-in page has a user name field (empty for the owner). Nothing changes for a server with only its owner.
+- API: `username` and `code` on `POST /v1/auth/login`, `user` in the session, `/v1/auth/2fa/*`, `/v1/members`, `/v1/audit`.
+
 ## 1.7.0 — 2026-12-07
 
 A/B tests, quiet hours and a daily cap, personalization, automations with follow-ups, and email as a new channel. Upgrading migrates the database by itself; nothing changes for existing API calls.

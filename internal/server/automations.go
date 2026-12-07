@@ -283,6 +283,7 @@ func (s *Server) loadAutomation(w http.ResponseWriter, r *http.Request) (model.A
 		s.internal(w, err)
 		return a, false
 	}
+	s.note(r, a.App, a.Name)
 	return a, true
 }
 
@@ -325,6 +326,7 @@ func (s *Server) handleCreateAutomation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.reloadAutomations(r.Context())
+	s.note(r, a.App, a.Name)
 	writeJSON(w, http.StatusCreated, a)
 }
 

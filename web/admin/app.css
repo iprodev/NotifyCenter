@@ -421,6 +421,13 @@ pre.code {
 .list.flush { margin: 10px -16px 0; border-top: 1px solid var(--border); }
 .list.flush .list-item { padding-inline: 16px; }
 .list-item.dim { opacity: .6; }
+button.list-item { background: none; border: 0; border-top: 1px solid var(--border); font: inherit; color: inherit; cursor: pointer; }
+button.list-item:first-child { border-top: 0; }
+button.list-item:hover { background: var(--surface-2); }
+.qr { margin-top: 12px; display: flex; justify-content: center; }
+.qr img { width: 200px; height: 200px; border-radius: 10px; background: #fff; }
+/* A viewer looks but does not send or change. */
+html[data-role='viewer'] a[href^='#/compose'], html[data-role='viewer'] a[href$='/new'], html[data-role='viewer'] .write-only { display: none !important; }
 .list-item .kind svg { display: block; }
 .sub-h { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 750; margin: 22px 0 6px; padding-top: 16px; border-top: 1px solid var(--border); }
 .card-body > .sub-h:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
