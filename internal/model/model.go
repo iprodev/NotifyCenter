@@ -49,9 +49,11 @@ type App struct {
 	Appearance AppAppearance `json:"appearance"`
 	// Analytics holds the site statistics settings.
 	Analytics AppAnalytics `json:"analytics"`
-	CreatedAt time.Time    `json:"createdAt"`
-	UpdatedAt time.Time    `json:"updatedAt"`
-	Counts    AppCounts    `json:"counts"`
+	// Delivery holds the quiet hours and the daily cap.
+	Delivery  AppDelivery `json:"delivery"`
+	CreatedAt time.Time   `json:"createdAt"`
+	UpdatedAt time.Time   `json:"updatedAt"`
+	Counts    AppCounts   `json:"counts"`
 }
 
 // AppFCM describes the Firebase project an app sends FCM pushes with.
@@ -145,8 +147,10 @@ type Notification struct {
 	Inbox        bool                   `json:"inbox"`
 	Appearance   Appearance             `json:"appearance"`
 	// Variants are the other contents of an A/B test; empty without one.
-	Variants []Variant  `json:"variants"`
-	Push     bool       `json:"push"`
+	Variants []Variant `json:"variants"`
+	Push     bool      `json:"push"`
+	// Urgent pushes ignore the app's quiet hours and daily cap.
+	Urgent   bool       `json:"urgent"`
 	PushedAt *time.Time `json:"pushedAt"`
 	// Automation is the automation that sent it, if any.
 	Automation string     `json:"automation,omitempty"`
@@ -217,6 +221,7 @@ func (n *Notification) ToInput() NotificationInput {
 		Dismissible:  &dismissible,
 		Inbox:        &inbox,
 		Push:         n.Push,
+		Urgent:       n.Urgent,
 		Target:       n.Target,
 		StartsAt:     &starts,
 		Draft:        n.Draft,

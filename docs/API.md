@@ -206,6 +206,19 @@ For FCM, send `"type": "fcm"` and `"token": "<registration token>"` instead of `
 
 An open link: it counts the open and forwards (`302`) to the notification's link, or with `?a=N` to the link of button `N`. Telegram buttons and webhook links use it when the server knows its public address (`NC_PUBLIC_URL`, the setting in the panel, or learned from the first admin sign-in); Telegram only when that address is HTTPS. Without one, they link straight to the target and opens are not counted.
 
+### Quiet hours and the daily cap
+
+An app can limit when and how often its users are pushed, with `delivery` on the app (`PATCH /v1/apps/{id}`, or Settings → Push → Limits in the panel):
+
+```json
+{ "delivery": { "quietStart": "22:00", "quietEnd": "08:00", "timeZone": "Europe/Stockholm", "maxPerDay": 3 } }
+```
+
+- **Quiet hours.** A push that falls due between `quietStart` and `quietEnd` (in `timeZone`, UTC when empty) waits and goes out when they end; the delivery report shows it as pending until then. A notification that ends before that is not pushed. Leave both times empty for no quiet hours.
+- **Daily cap.** With `maxPerDay`, a user who was already pushed that many notifications in the last 24 hours is not pushed another one (the delivery report says so), and gets at most that many automatic notifications from [automations](#automations) in 24 hours. `0` is no cap.
+
+Neither changes what the inbox shows. Notifications with `"urgent": true`, the owner's own devices and webhooks are never held or capped.
+
 ### What a push contains
 
 A **Web Push** message is encrypted JSON (`aes128gcm`, RFC 8291) for the service worker:
@@ -248,6 +261,7 @@ A **Web Push** message is encrypted JSON (`aes128gcm`, RFC 8291) for the service
 | `endsAt` | time or null | null | Must be after `startsAt` |
 | `ttl` | seconds | — | Input only: sets `endsAt = startsAt + ttl` |
 | `draft` | bool | `false` | Drafts are never delivered |
+| `urgent` | bool | `false` | The push ignores the app's [quiet hours and daily cap](#quiet-hours-and-the-daily-cap) |
 | `variants` | array | `[]` | Makes it an [A/B test](#ab-tests): up to 3 other contents, `{ "title", "body", "url", "imageUrl", "translations" }` |
 | `push` | bool | `false` | Also send it as a push notification when it starts. See [Push for clients](#push-for-clients) |
 

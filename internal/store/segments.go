@@ -283,6 +283,40 @@ func (s *Store) LastAutomationSends(ctx context.Context, automation string, user
 	return out, nil
 }
 
+// AutomatedSince counts, per user, the automations of app that sent them a
+// notification since a time.
+func (s *Store) AutomatedSince(ctx context.Context, app string, users []string, since time.Time) (map[string]int, error) {
+	out := map[string]int{}
+	for len(users) > 0 {
+		chunk := users[:min(len(users), 500)]
+		users = users[len(chunk):]
+		args := []any{app, ms(since)}
+		for _, u := range chunk {
+			args = append(args, u)
+		}
+		rows, err := s.db.QueryContext(ctx, `
+SELECT s.user_id, COUNT(*) FROM automation_sends s JOIN automations a ON a.id = s.automation_id
+WHERE a.app_id = ? AND s.sent_at >= ? AND s.user_id IN (`+placeholders(len(chunk))+`) GROUP BY s.user_id`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var u string
+			var n int
+			if err := rows.Scan(&u, &n); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[u] = n
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // FinishAutomationJobs removes handled sends, records who got the
 // notification, and counts it on the automation.
 func (s *Store) FinishAutomationJobs(ctx context.Context, automation string, handled, sent []string) error {

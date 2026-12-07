@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Quiet hours and a daily cap
+- **Quiet hours** per app, in its time zone: pushes that fall due at night wait and go out in the morning.
+- **A daily cap** per user: at most N pushed notifications, and at most N automatic notifications, in 24 hours.
+- A notification marked **urgent** ignores both. The inbox is never affected.
+- Panel: Settings → Push → Limits, and an Urgent switch next to "Send push" in the editor. API: `delivery` on the app and `urgent` on a notification.
+
 ### A/B tests
 - A notification can have up to three **variants** (B, C, D) next to its own content (A): another title, text, link or image. Users are split evenly and each always gets the same version, in the inbox and in pushes.
 - The notification's page shows how each version did: users who saw it, click rate and conversions, and which one leads once every version was seen by 30 users. **Use for everyone** ends the test with one version.

@@ -214,6 +214,11 @@ const en = {
   variantN: 'Variant {n}', addVariant: 'Add a variant', abSummary: 'A/B test of {n}', leading: 'Leading', useForEveryone: 'Use for everyone',
   pickConfirm: 'From now on everyone gets variant {n}, and the test ends.', picked: 'Variant {n} is now the notification',
   abWaiting: 'A leader is named once every variant was seen by {n} users.', abLeaderHint: 'The leader brings the most conversions per user who saw it; without conversions, the most clicks.',
+  // quiet hours and cap
+  limits: 'Limits', quietHours: 'Quiet hours', quietHoursHint: 'Pushes in these hours wait and go out when they end. The inbox is not affected.',
+  quietFrom: 'From', quietTo: 'To', timeZone: 'Time zone', maxPerDay: 'At most per user per day',
+  maxPerDayHint: 'Pushes, and automatic notifications, each counted over 24 hours. 0 means no limit.',
+  urgent: 'Urgent: ignore the quiet hours and the daily limit', urgentShort: 'urgent',
 };
 
 const fa = {
@@ -411,6 +416,11 @@ const fa = {
   variantN: 'نسخه‌ی {n}', addVariant: 'افزودن نسخه', abSummary: 'تست A/B با {n} نسخه', leading: 'جلوتر', useForEveryone: 'برای همه',
   pickConfirm: 'از این به بعد همه نسخه‌ی {n} را می‌گیرند و تست تمام می‌شود.', picked: 'نسخه‌ی {n} حالا خود اعلان است',
   abWaiting: 'وقتی هر نسخه را {n} کاربر دیده باشند، نسخه‌ی جلوتر مشخص می‌شود.', abLeaderHint: 'نسخه‌ی جلوتر به نسبت بیننده‌هایش بیشترین تبدیل را آورده؛ اگر تبدیلی نباشد، بیشترین کلیک را.',
+  // quiet hours and cap
+  limits: 'محدودیت‌ها', quietHours: 'ساعت سکوت', quietHoursHint: 'پوش‌ها در این ساعت‌ها صبر می‌کنند و بعد از پایانش فرستاده می‌شوند. صندوق اعلان تغییری نمی‌کند.',
+  quietFrom: 'از', quietTo: 'تا', timeZone: 'منطقه‌ی زمانی', maxPerDay: 'حداکثر برای هر کاربر در روز',
+  maxPerDayHint: 'پوش‌ها، و اعلان‌های خودکار، هر کدام جدا در ۲۴ ساعت شمرده می‌شوند. ۰ یعنی بدون سقف.',
+  urgent: 'فوری: ساعت سکوت و سقف روزانه را نادیده بگیر', urgentShort: 'فوری',
 };
 
 const dicts = { en, fa };
