@@ -472,6 +472,11 @@ ALTER TABLE notifications ADD COLUMN automation TEXT NOT NULL DEFAULT '';
 ALTER TABLE notifications ADD COLUMN extra TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE user_states ADD COLUMN variant INTEGER NOT NULL DEFAULT 0;
 `,
+	// 7: quiet hours and a daily cap per app.
+	`
+ALTER TABLE apps ADD COLUMN delivery TEXT NOT NULL DEFAULT '{}';
+CREATE INDEX idx_push_deliveries_user ON push_deliveries(app_id, user_id, delivered_at) WHERE status = 'delivered' AND user_id <> '';
+`,
 }
 
 // ErrOldSchema means the database was made by a development build whose

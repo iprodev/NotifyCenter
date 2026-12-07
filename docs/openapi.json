@@ -5195,6 +5195,30 @@
     },
     "additionalProperties": false
    },
+   "AppDelivery": {
+    "type": "object",
+    "properties": {
+     "quietStart": {
+      "type": "string",
+      "description": "Start of the daily quiet hours, like 22:00"
+     },
+     "quietEnd": {
+      "type": "string",
+      "description": "Their end, like 08:00"
+     },
+     "timeZone": {
+      "type": "string",
+      "description": "IANA name such as Europe/Stockholm; empty is UTC"
+     },
+     "maxPerDay": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000,
+      "description": "Pushes, and automatic notifications, per user in 24 hours; 0 is no cap"
+     }
+    },
+    "additionalProperties": false
+   },
    "NotificationInput": {
     "type": "object",
     "properties": {
@@ -5289,6 +5313,10 @@
       "type": "boolean",
       "description": "Also send as a push notification when it starts"
      },
+     "urgent": {
+      "type": "boolean",
+      "description": "The push ignores the app's quiet hours and daily cap"
+     },
      "target": {
       "$ref": "#/components/schemas/Target"
      },
@@ -5380,6 +5408,9 @@
       }
      },
      "push": {
+      "type": "boolean"
+     },
+     "urgent": {
       "type": "boolean"
      },
      "pushedAt": {
@@ -5585,6 +5616,9 @@
      "analytics": {
       "$ref": "#/components/schemas/AppAnalytics"
      },
+     "delivery": {
+      "$ref": "#/components/schemas/AppDelivery"
+     },
      "createdAt": {
       "type": "string",
       "format": "date-time"
@@ -5658,6 +5692,10 @@
      },
      "analytics": {
       "$ref": "#/components/schemas/AppAnalytics"
+     },
+     "delivery": {
+      "$ref": "#/components/schemas/AppDelivery",
+      "description": "Replaces the quiet hours and the daily cap"
      }
     },
     "additionalProperties": false

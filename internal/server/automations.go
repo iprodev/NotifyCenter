@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -211,6 +212,21 @@ func (s *Server) sendDueAutomations(ctx context.Context) (int, error) {
 				}
 			}
 			send = append(send, j.User)
+		}
+		// The app's daily cap: users who already got that many automatic
+		// notifications in the last 24 hours are skipped.
+		if len(send) > 0 {
+			app, err := s.store.GetApp(ctx, a.App)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return 0, err
+			}
+			if max := app.Delivery.MaxPerDay; max > 0 {
+				got, err := s.store.AutomatedSince(ctx, a.App, send, now.Add(-24*time.Hour))
+				if err != nil {
+					return 0, err
+				}
+				send = slices.DeleteFunc(send, func(u string) bool { return got[u] >= max })
+			}
 		}
 		if len(send) > 0 {
 			in := a.Notification

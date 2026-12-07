@@ -19,6 +19,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // quiet hours need time zones on hosts without them
 
 	"github.com/iprodev/notifycenter/internal/analytics"
 	"github.com/iprodev/notifycenter/internal/config"

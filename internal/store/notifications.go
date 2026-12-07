@@ -25,10 +25,11 @@ const notificationCols = `n.id, n.app_id, n.display, n.level, n.title, n.body, n
 // its own.
 type options struct {
 	Variants []model.Variant `json:"variants,omitempty"`
+	Urgent   bool            `json:"urgent,omitempty"`
 }
 
 func extraOf(in model.NotificationInput) string {
-	return mustJSON(options{Variants: in.Variants})
+	return mustJSON(options{Variants: in.Variants, Urgent: in.Urgent})
 }
 
 // stored is a notification row plus the columns the model does not expose.
@@ -72,7 +73,7 @@ func scanNotification(row interface{ Scan(...any) error }, extra ...any) (stored
 	_ = json.Unmarshal([]byte(appearance), &n.Appearance)
 	var ex options
 	_ = json.Unmarshal([]byte(more), &ex)
-	n.Variants = ex.Variants
+	n.Variants, n.Urgent = ex.Variants, ex.Urgent
 	if n.Variants == nil {
 		n.Variants = []model.Variant{}
 	}
