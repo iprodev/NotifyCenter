@@ -22,3 +22,4 @@ void describe;
 // Site statistics.
 const stats = NotifyCenter.init({ key: 'pk_x', analytics: true, trackAnonymous: false, respectDNT: true, hashRoutes: false });
 stats.event('purchase', { plan: 'pro' }, 29).pageview('/checkout/done');
+stats.identify({ name: 'Sara', plan: 'pro', age: 31, trial: null }).then((props) => props.name.toUpperCase());

@@ -57,7 +57,9 @@ func (s *Server) handlePushOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !d.Owner {
-		n = n.WithVariant(n.VariantOf(d.User))
+		n = s.personalized(r.Context(), n.WithVariant(n.VariantOf(d.User)), d.User)
+	} else {
+		n = n.Personalized(nil)
 	}
 	target := n.URL
 	if a, err := strconv.Atoi(r.URL.Query().Get("a")); err == nil && a >= 0 && a < len(n.Actions) {

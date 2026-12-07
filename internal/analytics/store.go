@@ -127,6 +127,18 @@ CREATE TABLE variant_conversions (
   PRIMARY KEY (notification, variant, name)
 ) WITHOUT ROWID;
 CREATE INDEX variant_conversions_app ON variant_conversions(app_id);
+`, `
+-- What you tell about your users: name, plan and so on. Notifications use
+-- them in {{placeholders}} and segments filter by them.
+CREATE TABLE props (
+  app_id     TEXT NOT NULL,
+  user_id    TEXT NOT NULL,
+  key        TEXT NOT NULL,
+  value      TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (app_id, user_id, key)
+) WITHOUT ROWID;
+CREATE INDEX props_value ON props(app_id, key, value);
 `}
 
 // Open opens or creates the analytics database at path.

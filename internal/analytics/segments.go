@@ -49,6 +49,28 @@ GROUP BY user_id HAVING COUNT(*) >= ?`
 			if c.Type == model.CondDidNot {
 				q, a = all+` EXCEPT `+q, append([]any{app}, a...)
 			}
+		case model.CondProp:
+			// Everyone the app knows: seen in the statistics or told about.
+			known := `SELECT user_id FROM users WHERE app_id = ? UNION SELECT user_id FROM props WHERE app_id = ?`
+			has := `SELECT user_id FROM props WHERE app_id = ? AND key = ?`
+			switch c.Op {
+			case "is":
+				q, a = has+` AND value = ?`, []any{app, c.Key, c.Value}
+			case "isNot":
+				q, a = known+` EXCEPT `+has+` AND value = ?`, []any{app, app, app, c.Key, c.Value}
+			case "contains":
+				q, a = has+` AND instr(lower(value), lower(?)) > 0`, []any{app, c.Key, c.Value}
+			case "gt":
+				q, a = has+` AND CAST(value AS REAL) > CAST(? AS REAL)`, []any{app, c.Key, c.Value}
+			case "lt":
+				q, a = has+` AND CAST(value AS REAL) < CAST(? AS REAL)`, []any{app, c.Key, c.Value}
+			case "exists":
+				q, a = has, []any{app, c.Key}
+			case "notExists":
+				q, a = known+` EXCEPT `+has, []any{app, app, app, c.Key}
+			default:
+				continue
+			}
 		default:
 			continue
 		}

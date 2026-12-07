@@ -219,6 +219,10 @@ const en = {
   quietFrom: 'From', quietTo: 'To', timeZone: 'Time zone', maxPerDay: 'At most per user per day',
   maxPerDayHint: 'Pushes, and automatic notifications, each counted over 24 hours. 0 means no limit.',
   urgent: 'Urgent: ignore the quiet hours and the daily limit', urgentShort: 'urgent',
+  // user properties
+  'cond-prop': 'Have the property', propKey: 'Property', propOp: 'Comparison', propValue: 'Value',
+  'op-is': 'is', 'op-isNot': 'is not', 'op-contains': 'contains', 'op-gt': 'is more than', 'op-lt': 'is less than', 'op-exists': 'is set', 'op-notExists': 'is not set',
+  placeholderHint: 'Write {{name|there}} to use what you know about the user: their name, or "there" without one.',
 };
 
 const fa = {
@@ -421,6 +425,10 @@ const fa = {
   quietFrom: 'از', quietTo: 'تا', timeZone: 'منطقه‌ی زمانی', maxPerDay: 'حداکثر برای هر کاربر در روز',
   maxPerDayHint: 'پوش‌ها، و اعلان‌های خودکار، هر کدام جدا در ۲۴ ساعت شمرده می‌شوند. ۰ یعنی بدون سقف.',
   urgent: 'فوری: ساعت سکوت و سقف روزانه را نادیده بگیر', urgentShort: 'فوری',
+  // user properties
+  'cond-prop': 'ویژگی کاربر', propKey: 'ویژگی', propOp: 'مقایسه', propValue: 'مقدار',
+  'op-is': 'برابر است با', 'op-isNot': 'برابر نیست با', 'op-contains': 'شامل است', 'op-gt': 'بیشتر است از', 'op-lt': 'کمتر است از', 'op-exists': 'تعیین شده', 'op-notExists': 'تعیین نشده',
+  placeholderHint: 'با نوشتن {{name|دوست عزیز}} از ویژگی‌های کاربر استفاده کنید: نام او، یا اگر نامی نبود «دوست عزیز».',
 };
 
 const dicts = { en, fa };

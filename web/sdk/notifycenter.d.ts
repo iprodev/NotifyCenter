@@ -186,6 +186,8 @@ declare namespace NotifyCenter {
     /** Site statistics: record a page view by hand. */
     pageview(url?: string): void;
     setUser(user: string | null, userHash?: string): void;
+    /** Tells the server about the user (name, plan…), for {{placeholders}} and segments. null removes a property. */
+    identify(props: Record<string, string | number | boolean | null>): Promise<Record<string, string>>;
     setLocale(locale: string): void;
     setTags(tags: string[]): void;
     setVersion(version: string): void;
@@ -216,6 +218,8 @@ declare namespace NotifyCenter {
     /** Site statistics: record a page view by hand. Page views are recorded on their own, including in single-page apps. */
     pageview(url?: string): Instance;
     setUser(user: string | null, userHash?: string): void;
+    /** Tells the server about the user (name, plan…), for {{placeholders}} and segments. null removes a property. */
+    identify(props: Record<string, string | number | boolean | null>): Promise<Record<string, string>>;
     setLocale(locale: string): void;
     setTags(tags: string[]): void;
     setVersion(version: string): void;

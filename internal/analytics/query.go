@@ -250,7 +250,7 @@ func (s *Store) DeleteApp(ctx context.Context, app string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, t := range []string{"hits", "daily", "daily_dim", "users", "conversions", "variant_conversions"} {
+	for _, t := range []string{"hits", "daily", "daily_dim", "users", "conversions", "variant_conversions", "props"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+t+` WHERE app_id = ?`, app); err != nil {
 			return err
 		}
@@ -272,6 +272,9 @@ func (s *Store) DeleteUser(ctx context.Context, app, user string) (int64, error)
 	}
 	n, _ := res.RowsAffected()
 	if _, err := tx.ExecContext(ctx, `DELETE FROM users WHERE app_id = ? AND user_id = ?`, app, user); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM props WHERE app_id = ? AND user_id = ?`, app, user); err != nil {
 		return 0, err
 	}
 	return n, tx.Commit()

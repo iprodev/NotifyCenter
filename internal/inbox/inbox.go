@@ -157,7 +157,8 @@ func ToItem(n model.Notification, state model.UserState, locale string, defaults
 // Build applies targeting and renders the candidates for one client.
 // Dismissed notifications are left out unless includeDismissed is set.
 // unread counts inbox notifications the user has neither read nor dismissed.
-func Build(cands []store.Candidate, c model.ClientContext, includeDismissed bool, defaults model.AppAppearance) (items []Item, unread int) {
+// props are the user's properties, for {{placeholders}}; nil is fine.
+func Build(cands []store.Candidate, c model.ClientContext, includeDismissed bool, defaults model.AppAppearance, props map[string]string) (items []Item, unread int) {
 	items = []Item{}
 	for _, cand := range cands {
 		if !Matches(cand.Target, c) {
@@ -170,7 +171,7 @@ func Build(cands []store.Candidate, c model.ClientContext, includeDismissed bool
 			continue
 		}
 		// In an A/B test each user gets one of the contents.
-		n := cand.Notification.WithVariant(cand.Notification.VariantOf(c.User))
+		n := cand.Notification.WithVariant(cand.Notification.VariantOf(c.User)).Personalized(props)
 		items = append(items, ToItem(n, cand.State, c.Locale, defaults))
 	}
 	return items, unread

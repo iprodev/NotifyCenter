@@ -286,6 +286,18 @@ void main() {
     client.dispose();
   });
 
+  test('identifies the user', () async {
+    final server = FakeServer();
+    final client = newClient(server);
+    final props = await client.identify({'name': 'Sara', 'age': 31, 'old': null});
+    expect(props, {'name': 'Sara', 'age': '31'});
+    expect(jsonDecode(server.requestsTo('/v1/identify').single.body), {
+      'user': 'u1',
+      'props': {'name': 'Sara', 'age': 31, 'old': null},
+    });
+    client.dispose();
+  });
+
   test('creates Telegram links', () async {
     final server = FakeServer();
     final client = newClient(server);

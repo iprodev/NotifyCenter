@@ -190,6 +190,9 @@ When the app has statistics on in the admin panel, record screens and events:
 ```dart
 client.trackScreen('/settings');
 client.trackEvent('purchase', props: {'plan': 'pro'}, value: 29.5);
+
+// What you know about the user, for {{name}} placeholders and segments.
+await client.identify({'name': 'Sara', 'plan': 'pro'});
 ```
 
 They show on the panel's analytics page, and an event counts as a conversion of the notification the user tapped last. Pass `analytics: false` to the client to never send them, and `trackAnonymous: true` only when a signed-out user agreed to be counted by their anonymous ID.

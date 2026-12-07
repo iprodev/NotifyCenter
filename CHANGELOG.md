@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Personalization
+- **User properties**: tell the server a user's name, plan or anything else, from your backend (`PUT /v1/users/{user}/properties`) or from the site or app (`nc.identify({...})`, `client.identify({...})` in Flutter).
+- **Placeholders**: `{{name|there}}` in a notification's title, text, link or buttons is filled per user, in the inbox and in pushes.
+- **Segments by property**: a new condition, such as "plan is pro" or "age is more than 30". The user lookup under Settings → Push shows a user's properties.
+
 ### Quiet hours and a daily cap
 - **Quiet hours** per app, in its time zone: pushes that fall due at night wait and go out in the morning.
 - **A daily cap** per user: at most N pushed notifications, and at most N automatic notifications, in 24 hours.

@@ -554,7 +554,8 @@ async function viewAnalytics(parts, query) {
 
 // ---- Segments ----
 
-const COND_TYPES = ['inactive', 'active', 'new', 'visited', 'notVisited', 'did', 'didNot'];
+const COND_TYPES = ['inactive', 'active', 'new', 'visited', 'notVisited', 'did', 'didNot', 'prop'];
+const PROP_OPS = ['is', 'isNot', 'contains', 'gt', 'lt', 'exists', 'notExists'];
 
 // iso wraps user text (paths, event names) in a first-strong isolate so
 // it doesn't reorder the Persian around it.
@@ -566,6 +567,7 @@ function condText(c) {
     case 'visited': case 'notVisited': return `${t('cond-' + c.type)} ${iso(c.path + (c.match === 'prefix' ? '*' : ''))} · ${days}`;
     case 'did': return `${t('cond-did')} ${iso(c.event)}${c.min > 1 ? ' ×' + num(c.min) : ''} · ${days}`;
     case 'didNot': return `${t('cond-didNot')} ${iso(c.event)} · ${days}`;
+    case 'prop': return `${iso(c.key)} ${t('op-' + (c.op || 'is'))}${c.value ? ' ' + iso(c.value) : ''}`;
     default: return `${t('cond-' + c.type)} · ${days}`;
   }
 }
@@ -630,7 +632,11 @@ async function segmentEditor(id, apps, query) {
     clear(condBox);
     rules.conditions.forEach((c, i) => {
       const set = (k, v) => { c[k] = v; refreshCount(); };
-      const typeSel = h('select', { class: 'select', onchange: (e) => { c.type = e.target.value; drawConds(); refreshCount(); } },
+      const typeSel = h('select', { class: 'select', onchange: (e) => {
+        c.type = e.target.value;
+        if (c.type === 'prop') { c.op = c.op || 'is'; delete c.days; } else if (!c.days) c.days = 7;
+        drawConds(); refreshCount();
+      } },
         COND_TYPES.map((k) => h('option', { value: k, text: t('cond-' + k), selected: c.type === k })));
       const days = h('input', { class: 'input', type: 'number', min: 1, max: 400, inputmode: 'numeric', dir: 'ltr', style: 'max-width:90px', value: c.days, oninput: (e) => set('days', Number(e.target.value) || 1) });
       const extra = [];
@@ -642,11 +648,18 @@ async function segmentEditor(id, apps, query) {
         extra.push(h('input', { class: 'input', dir: 'ltr', placeholder: 'purchase', value: c.event || '', oninput: (e) => set('event', e.target.value) }));
         if (c.type === 'did') extra.push(h('label', { class: 'inline-field' }, t('atLeast'), h('input', { class: 'input', type: 'number', min: 1, inputmode: 'numeric', dir: 'ltr', style: 'max-width:80px', value: c.min || 1, oninput: (e) => set('min', Number(e.target.value) || 1) }), t('times')));
       }
+      if (c.type === 'prop') {
+        const noValue = c.op === 'exists' || c.op === 'notExists';
+        extra.push(h('input', { class: 'input mono', dir: 'ltr', placeholder: 'plan', autocapitalize: 'off', spellcheck: 'false', 'aria-label': t('propKey'), value: c.key || '', oninput: (e) => set('key', e.target.value) }));
+        extra.push(h('select', { class: 'select', 'aria-label': t('propOp'), onchange: (e) => { c.op = e.target.value; drawConds(); refreshCount(); } },
+          PROP_OPS.map((k) => h('option', { value: k, text: t('op-' + k), selected: (c.op || 'is') === k }))));
+        if (!noValue) extra.push(h('input', { class: 'input', dir: 'auto', placeholder: 'pro', 'aria-label': t('propValue'), value: c.value || '', oninput: (e) => set('value', e.target.value) }));
+      }
       condBox.appendChild(h('div', { class: 'cond' },
         h('div', { class: 'cond-head' }, typeSel,
           rules.conditions.length > 1 ? h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('remove'), onclick: () => { rules.conditions.splice(i, 1); drawConds(); refreshCount(); } }, icon('x', 16)) : null),
         extra,
-        h('label', { class: 'inline-field' }, t('inLast'), days, t('daysWord'))));
+        c.type === 'prop' ? null : h('label', { class: 'inline-field' }, t('inLast'), days, t('daysWord'))));
     });
     if (rules.conditions.length < 10) {
       condBox.appendChild(h('button', { type: 'button', class: 'btn sm', onclick: () => { rules.conditions.push({ type: 'visited', days: 7, path: '/', match: 'exact' }); drawConds(); refreshCount(); } }, icon('plus', 14), t('addCondition')));
@@ -1343,7 +1356,7 @@ async function viewCompose(parts, query) {
       content = [
         field(t('title'), markInvalid(bind(f, 'title', { id: 'f-title', maxlength: 200, dir: 'auto', required: true }), 'title'), { error: err('title'), id: 'f-title' }),
         field(t('body'), markInvalid(bind(f, 'body', { id: 'f-body', rows: 3, dir: 'auto' }, 'textarea'), 'body'), {
-          optional: true, error: err('body'), id: 'f-body', hint: f.format === 'markdown' ? t('markdownHint') : null }),
+          optional: true, error: err('body'), id: 'f-body', hint: f.format === 'markdown' ? t('markdownHint') : t('placeholderHint') }),
         field(t('link'), markInvalid(bind(f, 'url', { id: 'f-url', inputmode: 'url', dir: 'ltr', placeholder: 'https://…', autocapitalize: 'off', maxlength: 2048 }), 'url'), { optional: true, error: err('url'), id: 'f-url' }),
       ];
     } else {
@@ -2556,9 +2569,14 @@ function settingsPush(app) {
       if (!user) return;
       clear(userOut).appendChild(loading());
       try {
-        const res = await api('GET', `/v1/users/${encodeURIComponent(user)}/devices?app=${encodeURIComponent(app.id)}`);
+        const [res, known] = await Promise.all([
+          api('GET', `/v1/users/${encodeURIComponent(user)}/devices?app=${encodeURIComponent(app.id)}`),
+          api('GET', `/v1/users/${encodeURIComponent(user)}/properties?app=${encodeURIComponent(app.id)}`).catch(() => ({ props: {} })),
+        ]);
+        const props = Object.entries(known.props || {}).sort();
         clear(userOut);
         append(userOut, [
+          props.length ? h('div', { class: 'chips', style: 'margin-top:10px' }, props.map(([k, v]) => h('span', { class: 'badge plain', dir: 'auto' }, h('span', { class: 'ltr', text: k + ': ' }), v))) : null,
           res.items.length ? h('div', { class: 'list flush' }, res.items.map(subRow)) : h('div', { class: 'hint', style: 'margin-top:8px', text: t('noDevices') }),
           h('div', { class: 'actions-row', style: 'margin-top:10px' },
             h('a', { class: 'btn sm primary', href: `#/compose?user=${encodeURIComponent(user)}` }, icon('send', 14), t('sendToUser')),
