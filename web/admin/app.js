@@ -746,6 +746,26 @@ async function viewAutomations(parts, query) {
     h('div', { class: 'hint', text: t('automationsHint') }), box);
 }
 
+/** The form of a notification an automation sends, from its template. */
+function fromTemplate(tpl, app) {
+  const n = tpl || {};
+  return { ...blankForm(app), display: n.display || 'toast', level: n.level || 'info', title: n.title || '', body: n.body || '', format: n.format || 'text',
+    translations: JSON.parse(JSON.stringify(n.translations || {})), imageUrl: n.imageUrl || '', url: n.url || '', push: !!n.push, urgent: !!n.urgent,
+    actions: (n.actions || []).map((x) => ({ ...x })), data: JSON.stringify(n.data || {}, null, 2), priority: n.priority || 0,
+    dismissible: n.dismissible !== false, inbox: n.inbox ?? null, look: lookFrom(n.appearance), ttlDays: n.ttl ? Math.round(n.ttl / 864) / 100 : 0 };
+}
+
+/** The template to save for a form: everything the editor shows. Variants set through the API stay as they are. */
+function templatePayload(f) {
+  const p = buildPayload(f, { forPreview: true });
+  delete p.app;
+  delete p.variants;
+  p.push = !!f.push;
+  p.urgent = !!f.push && !!f.urgent;
+  p.ttl = Math.round((Number(f.ttlDays) || 0) * 86400);
+  return p;
+}
+
 async function automationEditor(id, apps, query) {
   const isNew = id === 'new';
   const a = isNew ? { app: pickApp(apps), name: '', enabled: true, trigger: { type: 'event', event: 'signup' }, delayMinutes: 0, unless: '', cooldownDays: 7,
@@ -754,8 +774,8 @@ async function automationEditor(id, apps, query) {
   if (!isNew) setCurrentApp(a.app);
   setTop({ title: isNew ? t('newAutomation') : a.name, back: 'analytics/automations', nav: 'analytics', appChip: isNew ? true : 'static' });
   const tr = { ...a.trigger };
-  const n = { display: 'toast', level: 'info', title: '', body: '', url: '', push: false, ...a.notification };
-  let unit = a.delayMinutes % 1440 === 0 && a.delayMinutes ? 1440 : a.delayMinutes % 60 === 0 && a.delayMinutes ? 60 : 1;
+  const unitOf = (m) => (m % 1440 === 0 && m ? 1440 : m % 60 === 0 && m ? 60 : 1);
+  let unit = unitOf(a.delayMinutes);
   const errEl = h('div', { class: 'err-text', hidden: true });
   const input = (obj, key, attrs = {}) => h('input', { class: 'input', value: obj[key] ?? '', ...attrs, oninput: (e) => { obj[key] = attrs.type === 'number' ? Number(e.target.value) : e.target.value; } });
   const name = input(a, 'name', { maxlength: 80, dir: 'auto', required: true });
@@ -773,64 +793,135 @@ async function automationEditor(id, apps, query) {
   drawTrigger();
   const delayVal = { v: a.delayMinutes / unit };
   const delayIn = input(delayVal, 'v', { type: 'number', min: 0, dir: 'ltr', style: 'max-width:100px' });
-  const unitSel = h('select', { class: 'select', style: 'width:auto', onchange: (e) => { unit = Number(e.target.value); } },
-    [[1, t('minutes')], [60, t('hours')], [1440, t('daysWord')]].map(([v, l]) => h('option', { value: v, text: l, selected: unit === v })));
-  const displaySel = h('select', { class: 'select', onchange: (e) => { n.display = e.target.value; } }, ['inbox', 'toast', 'banner', 'modal'].map((d) => h('option', { value: d, text: t(d), selected: n.display === d })));
-  const levelSel = h('select', { class: 'select', onchange: (e) => { n.level = e.target.value; } }, ['info', 'success', 'warning', 'error'].map((l) => h('option', { value: l, text: t(l), selected: n.level === l })));
-  const body = h('textarea', { class: 'textarea', rows: 3, dir: 'auto', oninput: (e) => { n.body = e.target.value; } });
-  body.value = n.body || '';
-  const ttl = { days: n.ttl ? Math.round(n.ttl / 864) / 100 : 0 };
-  // Follow-ups: each waits some time after the notification before it.
-  const unitOf = (m) => (m % 1440 === 0 && m ? 1440 : m % 60 === 0 && m ? 60 : 1);
-  const steps = (a.steps || []).map((st) => ({ unit: unitOf(st.delayMinutes), v: st.delayMinutes / unitOf(st.delayMinutes), n: { ...st.notification } }));
-  const stepsBox = h('div', { class: 'stack', style: 'gap:10px' });
-  const drawSteps = () => {
-    clear(stepsBox);
-    steps.forEach((st, i) => {
-      const text = h('textarea', { class: 'textarea', rows: 2, dir: 'auto', placeholder: t('body'), 'aria-label': t('body'), oninput: (e) => { st.n.body = e.target.value; } });
-      text.value = st.n.body || '';
-      stepsBox.appendChild(h('div', { class: 'ab-variant' },
-        h('div', { class: 'ab-head' }, h('span', { class: 'ab-letter', text: num(i + 2) }), h('b', { class: 'grow', text: t('followUpN', { n: num(i + 1) }) }),
-          h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('delete'), onclick: () => { steps.splice(i, 1); drawSteps(); } }, icon('x', 18))),
-        h('div', { class: 'inline-field' }, input(st, 'v', { type: 'number', min: 1, dir: 'ltr', style: 'max-width:90px', 'aria-label': t('waitBefore') }),
-          h('select', { class: 'select', style: 'width:auto', 'aria-label': t('waitBefore'), onchange: (e) => { st.unit = Number(e.target.value); } },
-            [[1, t('minutes')], [60, t('hours')], [1440, t('daysWord')]].map(([v, l]) => h('option', { value: v, text: l, selected: st.unit === v }))),
-          t('afterPrevious')),
-        input(st.n, 'title', { maxlength: 200, dir: 'auto', required: true, placeholder: t('title'), 'aria-label': t('title') }),
-        text,
-        input(st.n, 'url', { dir: 'ltr', inputmode: 'url', placeholder: 'https://…', 'aria-label': t('link') })));
-    });
-    if (steps.length < 5) {
-      stepsBox.appendChild(h('button', { type: 'button', class: 'btn sm', style: 'align-self:flex-start', onclick: () => {
-        steps.push({ unit: 1440, v: 1, n: { display: n.display, level: n.level, title: '', body: '', url: '', push: !!n.push } }); drawSteps();
-      } }, icon('plus', 14), t('addFollowUp')));
-    }
+  const unitOptions = (current) => [[1, t('minutes')], [60, t('hours')], [1440, t('daysWord')]].map(([v, l]) => h('option', { value: v, text: l, selected: current === v }));
+  const unitSel = h('select', { class: 'select', style: 'width:auto', onchange: (e) => { unit = Number(e.target.value); } }, unitOptions(unit));
+
+  // What is sent: the first notification and its follow-ups, each a whole notification form with the template it came from.
+  const msgs = [{ f: fromTemplate(a.notification, a.app), from: a.notification }];
+  for (const st of a.steps || []) {
+    msgs.push({ f: fromTemplate(st.notification, a.app), from: st.notification, unit: unitOf(st.delayMinutes), v: st.delayMinutes / unitOf(st.delayMinutes) });
+  }
+  let active = 0;
+  let errors = {};
+  let moreOpen = false;
+  const loc = { value: '' };
+  const prefixOf = (i) => (i === 0 ? 'notification.' : `steps[${i - 1}].notification.`);
+  const preview = previewPanel(() => buildPayload(msgs[active].f, { forPreview: true }), Object.keys(msgs[0].f.translations));
+  const changed = () => preview.refresh();
+  const msgBox = h('div', { class: 'stack' });
+  const appLooks = (apps.find((x) => x.id === a.app) || {}).appearance || {};
+  const show = (i) => {
+    active = i;
+    loc.value = '';
+    preview.setLocales(Object.keys(msgs[i].f.translations));
+    render();
+    changed();
   };
-  drawSteps();
+  const render = () => {
+    const y = window.scrollY;
+    const m = msgs[active];
+    const f = m.f;
+    const kit = formKit(() => errors, changed, prefixOf(active));
+    const ui = { render, preview, loc };
+    const hasError = (i) => Object.keys(errors).some((k) => k.startsWith(prefixOf(i)) || (i > 0 && k.startsWith(`steps[${i - 1}].`)));
+    const steps = h('div', { class: 'step-tabs' },
+      msgs.map((x, i) => h('button', { type: 'button', class: 'chip' + (i === active ? ' on' : ''), 'aria-pressed': i === active ? 'true' : 'false', onclick: () => show(i) },
+        h('span', { class: 'ab-letter', text: num(i + 1) }), i === 0 ? t('firstMessage') : t('followUpN', { n: num(i) }),
+        hasError(i) ? h('span', { class: 'dot', style: 'background:var(--error)' }) : null)),
+      msgs.length < 6 ? h('button', { type: 'button', class: 'chip', onclick: () => {
+        const first = msgs[0].f;
+        const next = fromTemplate({ display: first.display, level: first.level, push: first.push, urgent: first.urgent, dismissible: first.dismissible, inbox: first.inbox,
+          appearance: lookPayload(first.look), ttl: Math.round((Number(first.ttlDays) || 0) * 86400) }, a.app);
+        msgs.push({ f: next, from: {}, unit: 1440, v: 1 });
+        show(msgs.length - 1);
+      } }, icon('plus', 14), t('addFollowUp')) : null);
+    const wait = active === 0 ? null : h('div', { class: 'field', style: 'margin-bottom:14px' }, h('span', { class: 'label', text: t('waitBefore') }),
+      h('div', { class: 'inline-field' },
+        input(m, 'v', { type: 'number', min: 1, dir: 'ltr', style: 'max-width:90px', 'aria-label': t('waitBefore') }),
+        h('select', { class: 'select', style: 'width:auto', 'aria-label': t('waitBefore'), onchange: (e) => { m.unit = Number(e.target.value); } }, unitOptions(m.unit)),
+        t('afterPrevious'),
+        h('button', { type: 'button', class: 'btn danger sm', style: 'margin-inline-start:auto', onclick: () => {
+          msgs.splice(active, 1); errors = {}; show(Math.min(active, msgs.length - 1));
+        } }, icon('trash', 14), t('removeFollowUp'))),
+      kit.err('delayMinutes') ? h('div', { class: 'err-text', text: kit.err('delayMinutes') }) : null);
+    const more = [
+      displaySec(f, kit, ui),
+      behaviorSec(f, kit, ui),
+      kit.sec(t('lifetime'),
+        h('label', { class: 'inline-field' }, t('ttlLabel'), input(f, 'ttlDays', { type: 'number', min: 0, max: 365, step: 'any', dir: 'ltr', style: 'max-width:90px' }), t('ttlAfter')),
+        kit.err('ttl') ? h('div', { class: 'err-text', text: kit.err('ttl') }) : h('div', { class: 'hint', text: t('ttlHint') })),
+      buttonsSec(f, kit, ui),
+      appearanceSec(f, kit, appLooks[f.display] || {}),
+      kit.sec(t('data'), kit.markInvalid(kit.bind(f, 'data', { rows: 3, dir: 'ltr', spellcheck: 'false', mono: true, 'aria-label': t('data') }, 'textarea'), 'data'),
+        kit.err('data') ? h('div', { class: 'err-text', text: kit.err('data') }) : h('div', { class: 'hint', text: t('dataHint') })),
+    ];
+    const summary = [t(f.display), t(f.level), f.push ? t('withPush') : t('noPush'),
+      Number(f.ttlDays) ? t('endsAfterDays', { n: num(Number(f.ttlDays)) }) : t('noEnd'),
+      f.actions.length ? t('buttonsN', { n: num(f.actions.length) }) : null].filter(Boolean).join(' · ');
+    clear(msgBox);
+    append(msgBox, [
+      h('div', { class: 'card' },
+        h('div', { class: 'card-head' }, icon('bell', 18), h('h2', { text: t('whatToSend') })),
+        h('div', { class: 'card-body' },
+          steps,
+          active === 0 ? h('div', { class: 'hint', style: 'margin:-4px 0 12px', text: msgs.length > 1 ? t('followUpsHint') : t('automationKnownHint') }) : wait,
+          contentFields(f, kit, ui))),
+      h('details', { class: 'card fold-card', open: moreOpen ? true : null, ontoggle: (e) => { moreOpen = e.currentTarget.open; } },
+        h('summary', { class: 'set-row' },
+          h('span', { class: 'set-ic' }, icon('settings', 19)),
+          h('span', { class: 'grow' }, h('b', { text: t('moreSettings') }), h('small', { text: summary })),
+          icon('chevronDown', 18, 'caret')),
+        h('div', { class: 'card-body more-body' }, more)),
+    ]);
+    window.scrollTo(0, y);
+  };
+  render();
+
   const save = async (e) => {
-    e.preventDefault();
+    if (e) e.preventDefault();
     errEl.hidden = true;
+    errors = {};
+    msgs.forEach((m, i) => { try { JSON.parse(m.f.data || '{}'); } catch { errors[prefixOf(i) + 'data'] = t('invalidJson'); } });
+    const bad = msgs.findIndex((m, i) => errors[prefixOf(i) + 'data']);
+    if (bad >= 0) { moreOpen = true; show(bad); return; }
     const payload = {
       name: a.name, enabled: a.enabled, trigger: tr, delayMinutes: Math.round((Number(delayVal.v) || 0) * unit), unless: a.unless || '',
       cooldownDays: Number(a.cooldownDays) || 0,
-      notification: { ...a.notification, display: n.display, level: n.level, title: n.title, body: n.body, url: (n.url || '').trim(), push: !!n.push,
-        ttl: Math.round((Number(ttl.days) || 0) * 86400) },
-      // Follow-ups look and last like the first notification.
-      steps: steps.map((st) => ({ delayMinutes: Math.max(1, Math.round((Number(st.v) || 0) * st.unit)),
-        notification: { ...st.n, display: n.display, level: n.level, title: st.n.title, body: st.n.body || '', url: (st.n.url || '').trim(), push: !!n.push,
-          ttl: Math.round((Number(ttl.days) || 0) * 86400) } })),
+      notification: { ...msgs[0].from, ...templatePayload(msgs[0].f) },
+      steps: msgs.slice(1).map((m) => ({ delayMinutes: Math.max(1, Math.round((Number(m.v) || 0) * m.unit)), notification: { ...m.from, ...templatePayload(m.f) } })),
     };
+    const buttons = form.querySelectorAll('.savebar .btn');
+    buttons.forEach((b) => { b.disabled = true; });
     try {
       const saved = isNew ? await api('POST', '/v1/automations', { app: a.app, ...payload }) : await api('PATCH', '/v1/automations/' + encodeURIComponent(id), payload);
       snack(t('saved'));
       go('analytics/automations/' + encodeURIComponent(saved.id));
-    } catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; window.scrollTo(0, document.body.scrollHeight); }
+    } catch (ex) {
+      buttons.forEach((b) => { b.disabled = false; });
+      for (const fe of ex.fields || []) errors[fe.field] = fe.message;
+      // Open the message with the first error, and its folded settings when the error is in them.
+      const key = Object.keys(errors).find((k) => k.startsWith('notification.') || k.startsWith('steps['));
+      if (key) {
+        const at = key.startsWith('steps[') ? Number(key.slice(6, key.indexOf(']'))) + 1 : 0;
+        const rest = key.slice(key.indexOf('notification.') + 13);
+        if (!['title', 'body', 'url'].includes(rest) && !rest.startsWith('translations.')) moreOpen = true;
+        if (rest.startsWith('translations.')) { active = at; loc.value = rest.split('.')[1] || ''; preview.setLocales(Object.keys(msgs[at].f.translations)); render(); } else show(Math.min(at, msgs.length - 1));
+      } else render();
+      const other = (ex.fields || []).filter((fe) => !fe.field.startsWith('notification.') && !fe.field.startsWith('steps['));
+      if (!ex.fields || !ex.fields.length || other.length) {
+        errEl.textContent = other.length ? other.map((fe) => `${fe.field}: ${fe.message}`).join('\n') : fieldErrors(ex);
+        errEl.hidden = false;
+      }
+      snack(t('fixErrors'), true);
+      const first = form.querySelector('.invalid, .err-text:not([hidden])');
+      if (first) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
   };
   const del = async () => {
     if (!(await confirmDialog({ title: t('deleteAutomation'), text: t('deleteAutomationText'), confirm: t('delete'), danger: true }))) return;
     try { await api('DELETE', '/v1/automations/' + encodeURIComponent(id)); go('analytics/automations'); } catch (err) { showError(err); }
   };
-  return h('form', { class: 'stack', onsubmit: save },
+  const form = h('form', { class: 'stack', onsubmit: save },
     h('div', { class: 'card' }, h('div', { class: 'card-body' },
       h('div', { class: 'field' }, h('label', { class: 'label', text: t('automationName') }), name),
       sw(t('enabled'), a.enabled, (v) => { a.enabled = v; }),
@@ -841,22 +932,17 @@ async function automationEditor(id, apps, query) {
       h('div', { class: 'field' }, h('label', { class: 'label', text: t('unlessLabel') }), input(a, 'unless', { dir: 'ltr', placeholder: 'purchase' }), h('div', { class: 'hint', text: t('unlessHint') })),
       h('div', { class: 'field' }, h('label', { class: 'inline-field' }, t('cooldownLabel'), input(a, 'cooldownDays', { type: 'number', min: 0, max: 365, dir: 'ltr', style: 'max-width:90px' }), t('daysWord')),
         h('div', { class: 'hint', text: t('cooldownHint') })))),
-    h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('bell', 18), h('h2', { text: t('whatToSend') })), h('div', { class: 'card-body' },
-      h('div', { class: 'row' }, h('div', { class: 'field' }, h('span', { class: 'label', text: t('display') }), displaySel), h('div', { class: 'field' }, h('span', { class: 'label', text: t('level') }), levelSel)),
-      h('div', { class: 'field' }, h('label', { class: 'label', text: t('title') }), input(n, 'title', { maxlength: 200, dir: 'auto', required: true })),
-      h('div', { class: 'field' }, h('label', { class: 'label', text: t('body') }), body),
-      h('div', { class: 'field' }, h('label', { class: 'label', text: t('link') }), input(n, 'url', { dir: 'ltr', inputmode: 'url', placeholder: 'https://…' })),
-      h('div', { class: 'field' }, h('label', { class: 'inline-field' }, t('ttlLabel'), input(ttl, 'days', { type: 'number', min: 0, max: 365, step: 'any', dir: 'ltr', style: 'max-width:90px' }), t('ttlAfter')),
-        h('div', { class: 'hint', text: t('ttlHint') })),
-      sw(t('sendPush'), !!n.push, (v) => { n.push = v; }),
-      h('div', { class: 'hint', style: 'margin-top:8px', text: t('automationKnownHint') }))),
-    h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('clock', 18), h('h2', { text: t('followUps') })), h('div', { class: 'card-body' },
-      h('div', { class: 'hint', style: 'margin:-4px 0 12px', text: t('followUpsHint') }),
-      stepsBox)),
+    msgBox,
     errEl,
-    h('div', { class: 'actions-row', style: 'justify-content:space-between' },
-      isNew ? h('span') : h('button', { type: 'button', class: 'btn danger sm', onclick: del }, icon('trash', 15), t('delete')),
-      h('button', { type: 'submit', class: 'btn primary' }, t('save'))));
+    h('div', { class: 'savebar' },
+      isNew ? null : h('button', { type: 'button', class: 'btn danger', onclick: del }, icon('trash', 15), t('delete')),
+      h('div', { class: 'grow' }),
+      h('button', { type: 'button', class: 'btn preview-btn', onclick: () => dialog(() => {
+        const p = previewPanel(() => buildPayload(msgs[active].f, { forPreview: true }), Object.keys(msgs[active].f.translations));
+        return { title: t('preview'), body: p.node, actions: [{ label: t('close') }] };
+      }) }, icon('eye', 16), t('preview')),
+      h('button', { type: 'submit', class: 'btn primary' }, icon('check', 16), t('save'))));
+  return h('div', { class: 'composer' }, form, h('div', { class: 'preview-col' }, preview.node));
 }
 
 // ---------------------------------------------------------------------------
@@ -1306,6 +1392,178 @@ function buildPayload(f, { forPreview } = {}) {
 
 const segCache = {};
 
+/** What the sections of a notification form share: inputs bound to the form object, and the errors of the last save.
+ *  errors() returns them by field name; prefix is what comes before the names of this form's fields. */
+function formKit(errors, changed, prefix = '') {
+  const err = (k) => errors()[prefix + k];
+  const errsWith = (start) => Object.keys(errors()).filter((k) => k.startsWith(prefix + start)).map((k) => [k.slice(prefix.length), errors()[k]]);
+  const markInvalid = (el, k) => { if (err(k)) el.classList.add('invalid'); return el; };
+  // Input bound to a key of an object.
+  const bind = (obj, key, attrs = {}, tag = 'input') => {
+    const el = h(tag, { class: (tag === 'textarea' ? 'textarea' : 'input') + (attrs.mono ? ' mono' : ''), value: obj[key] ?? '', ...attrs,
+      oninput: (e) => { obj[key] = e.target.value; e.target.classList.remove('invalid'); changed(); } });
+    if (attrs.mono) el.removeAttribute('mono');
+    return el;
+  };
+  const field = (label, control, { hint, optional, error, id } = {}) => h('div', { class: 'field' },
+    h('label', { class: 'label', for: id }, label, optional ? h('span', { class: 'opt', text: '· ' + t('optional') }) : null),
+    control,
+    error ? h('div', { class: 'err-text', text: error }) : hint ? h('div', { class: 'hint', text: hint }) : null);
+  const toggle = (label, checked, onchange, disabled) => sw(label, checked, (v) => { onchange(v); changed(); }, disabled);
+  const sec = (title, ...kids) => h('div', { class: 'more-sec' }, h('h3', { class: 'sub-h', text: title }), kids);
+  return { err, errsWith, markInvalid, bind, field, toggle, sec, changed };
+}
+
+// The sections below build parts of a notification form f. kit is its formKit; ui is { render, preview, loc }:
+// redraw the form, the preview panel, and loc.value, the language being edited ('' is the default one).
+
+/** Title, text and link, with a tab per language. */
+function contentFields(f, kit, ui) {
+  const { bind, field, err, markInvalid, changed } = kit;
+  const { render, preview, loc } = ui;
+  const locTabs = h('div', { class: 'loc-tabs' },
+    h('button', { type: 'button', class: 'loc-tab' + (loc.value === '' ? ' on' : ''), onclick: () => { loc.value = ''; render(); } }, t('defaultLang')),
+    Object.keys(f.translations).map((l) => h('button', { type: 'button', class: 'loc-tab ltr' + (loc.value === l ? ' on' : ''), onclick: () => { loc.value = l; render(); } }, l)),
+    (() => {
+      const used = new Set(Object.keys(f.translations));
+      const sel = h('select', { class: 'select', style: 'width:auto;min-height:32px;padding-top:3px;padding-bottom:3px;font-size:13px', 'aria-label': t('addLanguage'),
+        onchange: async () => {
+          let code = sel.value;
+          if (code === '*') {
+            const v = await dialog((close) => {
+              const inp = h('input', { class: 'input mono', dir: 'ltr', placeholder: 'e.g. ku-arab, pt-br', autocapitalize: 'off' });
+              return { title: t('addLanguage'), body: inp, actions: [{ label: t('cancel') }, { label: t('create'), cls: 'primary', submit: true }], onSubmit: (c) => c(inp.value) };
+            });
+            code = (v || '').trim().toLowerCase().replace('_', '-');
+            if (!/^[a-z]{2,3}(-[a-z0-9]{2,8}){0,2}$/.test(code)) { render(); return; }
+          }
+          if (code && !f.translations[code]) f.translations[code] = { title: '', body: '', actions: [] };
+          if (code) loc.value = code;
+          preview.setLocales(Object.keys(f.translations));
+          render();
+        } },
+      h('option', { value: '', text: '+ ' + t('addLanguage'), selected: true }),
+      COMMON_LOCALES.filter((l) => !used.has(l)).map((l) => h('option', { value: l, text: l })),
+      h('option', { value: '*', text: t('customLocale') }));
+      return sel;
+    })());
+  let content;
+  if (loc.value === '') {
+    content = [
+      field(t('title'), markInvalid(bind(f, 'title', { id: 'f-title', maxlength: 200, dir: 'auto', required: true }), 'title'), { error: err('title'), id: 'f-title' }),
+      field(t('body'), markInvalid(bind(f, 'body', { id: 'f-body', rows: 3, dir: 'auto' }, 'textarea'), 'body'), {
+        optional: true, error: err('body'), id: 'f-body', hint: f.format === 'markdown' ? t('markdownHint') : t('placeholderHint') }),
+      field(t('link'), markInvalid(bind(f, 'url', { id: 'f-url', inputmode: 'url', dir: 'ltr', placeholder: 'https://…', autocapitalize: 'off', maxlength: 2048 }), 'url'), { optional: true, error: err('url'), id: 'f-url' }),
+    ];
+  } else {
+    const tr = f.translations[loc.value];
+    tr.actions = tr.actions || [];
+    const dir = ['fa', 'ckb', 'ar', 'he', 'ur', 'ps'].includes(loc.value.split('-')[0]) ? 'rtl' : 'auto';
+    content = [
+      h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('translationHint') }),
+      field(`${t('title')} · ${loc.value}`, markInvalid(bind(tr, 'title', { dir, placeholder: f.title, maxlength: 200 }), `translations.${loc.value}.title`), { error: err(`translations.${loc.value}.title`) }),
+      field(`${t('body')} · ${loc.value}`, bind(tr, 'body', { dir, rows: 3, placeholder: f.body }, 'textarea'), { error: err(`translations.${loc.value}.body`) }),
+      f.actions.length ? h('div', { class: 'field' }, h('span', { class: 'label', text: t('buttons') }),
+        f.actions.map((a, i) => h('input', { class: 'input', dir, value: tr.actions[i] || '', placeholder: a.label,
+          oninput: (e) => { tr.actions[i] = e.target.value; changed(); } }))) : null,
+      h('div', { style: 'margin-top:12px' }, h('button', { type: 'button', class: 'btn danger sm', onclick: () => {
+        delete f.translations[loc.value]; loc.value = ''; preview.setLocales(Object.keys(f.translations)); render(); changed();
+      } }, icon('trash', 15), t('removeLanguage'))),
+    ];
+  }
+  return [locTabs, content];
+}
+
+/** Display type and level. */
+function displaySec(f, kit, ui) {
+  const { sec, changed } = kit;
+  const { render } = ui;
+  const types = h('div', { class: 'types compact' }, ['inbox', 'toast', 'banner', 'modal'].map((d) => h('button', {
+    type: 'button', class: 'type' + (f.display === d ? ' on' : ''), 'aria-pressed': f.display === d ? 'true' : 'false', title: t(d + 'Desc'),
+    onclick: () => {
+      f.display = d; f.inbox = null;
+      if (!(POSITIONS[d] || []).includes(f.look.position)) f.look.position = '';
+      render(); changed();
+    },
+  }, h('span', { class: 'ic' }, icon(DISPLAY_ICON[d], 17)), h('b', { text: t(d) }))));
+  const levels = h('div', { class: 'chips' }, ['info', 'success', 'warning', 'error'].map((l) => h('button', {
+    type: 'button', class: 'chip' + (f.level === l ? ' on' : ''), 'aria-pressed': f.level === l ? 'true' : 'false', onclick: () => { f.level = l; render(); changed(); },
+  }, h('span', { class: 'dot', style: `background:var(--${l})` }), t(l))));
+  return sec(t('display'), types, h('div', { class: 'hint', style: 'margin-top:6px', text: t(f.display + 'Desc') }),
+    h('div', { class: 'field', style: 'margin-top:12px' }, h('span', { class: 'label', text: t('level') }), levels));
+}
+
+/** Push, closing, the inbox and the priority. */
+function behaviorSec(f, kit, ui) {
+  const { sec, toggle, bind, field, err, markInvalid } = kit;
+  const { render } = ui;
+  const inboxDefault = f.display === 'inbox' || f.display === 'toast';
+  return sec(t('behavior'),
+    toggle(t('sendPush'), !!f.push, (v) => { f.push = v; render(); }),
+    h('div', { class: 'hint', style: 'margin:-2px 0 10px', text: t('pushHint') }),
+    f.push ? toggle(t('urgent'), !!f.urgent, (v) => { f.urgent = v; }) : null,
+    toggle(t('dismissible'), f.dismissible, (v) => { f.dismissible = v; }),
+    toggle(t('showInInbox'), f.display === 'inbox' ? true : (f.inbox ?? inboxDefault), (v) => { f.inbox = v; }, f.display === 'inbox'),
+    h('div', { style: 'margin-top:10px' }, field(t('priority'), markInvalid(bind(f, 'priority', { type: 'number', min: 0, max: 100, step: 1, inputmode: 'numeric', style: 'max-width:140px' }), 'priority'), { hint: t('priorityHint'), error: err('priority') })));
+}
+
+/** Buttons and the image. */
+function buttonsSec(f, kit, ui) {
+  const { sec, bind, field, err, errsWith, markInvalid, changed } = kit;
+  const { render } = ui;
+  const actionRows = f.actions.map((a, i) => h('div', { class: 'action-row' },
+    markInvalid(h('input', { class: 'input', value: a.label, placeholder: t('buttonLabel'), dir: 'auto', maxlength: 60, 'aria-label': t('buttonLabel'),
+      oninput: (e) => { a.label = e.target.value; changed(); } }), `actions[${i}].label`),
+    markInvalid(h('input', { class: 'input url ltr', value: a.url || '', placeholder: t('buttonUrl'), inputmode: 'url', autocapitalize: 'off', dir: 'ltr', 'aria-label': t('buttonUrl'),
+      oninput: (e) => { a.url = e.target.value; changed(); } }), `actions[${i}].url`),
+    h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('delete'), onclick: () => {
+      f.actions.splice(i, 1);
+      for (const tr of Object.values(f.translations)) if (tr.actions) tr.actions.splice(i, 1);
+      render(); changed();
+    } }, icon('x', 18))));
+  const actionErrors = errsWith('actions').map(([k, msg]) => h('div', { class: 'err-text', text: `${k}: ${msg}` }));
+  return sec(t('buttonsAndImage'),
+    actionRows, actionErrors,
+    f.actions.length < 3 ? h('button', { type: 'button', class: 'btn sm', style: actionRows.length ? 'margin-top:8px' : '', onclick: () => { f.actions.push({ label: '', url: '' }); render(); } }, icon('plus', 15), t('addButton')) : null,
+    h('div', { class: 'hint', style: 'margin-top:8px', text: t('buttonsHint') }),
+    h('div', { style: 'margin-top:14px' }, field(t('image'), markInvalid(bind(f, 'imageUrl', { type: 'url', inputmode: 'url', dir: 'ltr', placeholder: 'https://…', autocapitalize: 'off' }), 'imageUrl'), { optional: true, error: err('imageUrl') })));
+}
+
+/** A/B test: other contents of the same notification. */
+function variantsSec(f, kit, ui) {
+  const { sec, err, errsWith, markInvalid } = kit;
+  const { render, preview } = ui;
+  const variantRows = f.variants.map((v, i) => {
+    const upd = (key) => (e) => { v[key] = e.target.value; preview.setVariants(variantsPayload(f.variants).length); };
+    const body = h('textarea', { class: 'textarea', rows: 2, dir: 'auto', maxlength: 5000, placeholder: f.body || t('body'), 'aria-label': t('body'), oninput: upd('body') });
+    body.value = v.body || '';
+    return h('div', { class: 'ab-variant' },
+      h('div', { class: 'ab-head' }, h('span', { class: 'ab-letter', text: 'BCD'[i] }), h('b', { class: 'grow', text: t('variantN', { n: 'BCD'[i] }) }),
+        h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('delete'), onclick: () => {
+          f.variants.splice(i, 1); preview.setVariants(variantsPayload(f.variants).length); render();
+        } }, icon('x', 18))),
+      markInvalid(h('input', { class: 'input', dir: 'auto', maxlength: 200, value: v.title || '', placeholder: f.title || t('title'), 'aria-label': t('title'), oninput: upd('title') }), `variants[${i}].title`),
+      body,
+      markInvalid(h('input', { class: 'input ltr', dir: 'ltr', inputmode: 'url', autocapitalize: 'off', maxlength: 2048, value: v.url || '', placeholder: f.url || t('link'), 'aria-label': t('link'), oninput: upd('url') }), `variants[${i}].url`),
+      errsWith(`variants[${i}]`).map(([, msg]) => h('div', { class: 'err-text', text: msg })));
+  });
+  return sec(t('abTest'),
+    h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('abHint') }),
+    variantRows,
+    err('variants') ? h('div', { class: 'err-text', text: err('variants') }) : null,
+    f.variants.length < 3 ? h('button', { type: 'button', class: 'btn sm', onclick: () => { f.variants.push({ title: '', body: '', url: '' }); render(); } }, icon('plus', 15), t('addVariant')) : null);
+}
+
+/** Position, size and timing of a toast, banner or modal; nothing for the inbox. appDefaults are the app's own. */
+function appearanceSec(f, kit, appDefaults) {
+  if (f.display === 'inbox') return null;
+  const { sec, err, changed } = kit;
+  const lookErrors = { position: err('appearance.position'), size: err('appearance.size'), duration: err('appearance.duration'), delay: err('appearance.delay') };
+  return sec(t('appearance'),
+    lookFields(f.display, f.look, changed, { inherited: appDefaults, inheritLabel: t('appDefault'), errors: lookErrors }),
+    h('div', { class: 'hint', style: 'margin-top:8px', text: t('appearanceHint') }));
+}
+
 async function viewCompose(parts, query) {
   const editId = parts[0] || '';
   const fromId = query.get('from');
@@ -1334,85 +1592,21 @@ async function viewCompose(parts, query) {
   top();
 
   let errors = {};
-  let activeLoc = '';
   const formEl = h('div', { class: 'stack' });
   const preview = previewPanel(() => buildPayload(f, { forPreview: true }), Object.keys(f.translations), { variants: variantsPayload(f.variants).length });
   const changed = () => preview.refresh();
 
-  // Input bound to a key of an object.
-  const bind = (obj, key, attrs = {}, tag = 'input') => {
-    const el = h(tag, { class: (tag === 'textarea' ? 'textarea' : 'input') + (attrs.mono ? ' mono' : ''), value: obj[key] ?? '', ...attrs,
-      oninput: (e) => { obj[key] = e.target.value; e.target.classList.remove('invalid'); changed(); } });
-    if (attrs.mono) el.removeAttribute('mono');
-    return el;
-  };
-  const field = (label, control, { hint, optional, error, id } = {}) => h('div', { class: 'field' },
-    h('label', { class: 'label', for: id }, label, optional ? h('span', { class: 'opt', text: '· ' + t('optional') }) : null),
-    control,
-    error ? h('div', { class: 'err-text', text: error }) : hint ? h('div', { class: 'hint', text: hint }) : null);
-  const err = (k) => errors[k];
-  const markInvalid = (el, k) => { if (errors[k]) el.classList.add('invalid'); return el; };
+  const kit = formKit(() => errors, changed);
+  const { bind, field, err, markInvalid, sec } = kit;
+  const loc = { value: '' };
 
   let moreOpen = false;
   const render = () => {
     const y = window.scrollY;
     clear(formEl);
-    const toggle = (label, checked, onchange, disabled) => sw(label, checked, (v) => { onchange(v); changed(); }, disabled);
-    const sec = (title, ...kids) => h('div', { class: 'more-sec' }, h('h3', { class: 'sub-h', text: title }), kids);
+    const ui = { render, preview, loc };
 
-    // Content with translations, and the link.
-    const locTabs = h('div', { class: 'loc-tabs' },
-      h('button', { type: 'button', class: 'loc-tab' + (activeLoc === '' ? ' on' : ''), onclick: () => { activeLoc = ''; render(); } }, t('defaultLang')),
-      Object.keys(f.translations).map((l) => h('button', { type: 'button', class: 'loc-tab ltr' + (activeLoc === l ? ' on' : ''), onclick: () => { activeLoc = l; render(); } }, l)),
-      (() => {
-        const used = new Set(Object.keys(f.translations));
-        const sel = h('select', { class: 'select', style: 'width:auto;min-height:32px;padding-top:3px;padding-bottom:3px;font-size:13px', 'aria-label': t('addLanguage'),
-          onchange: async () => {
-            let code = sel.value;
-            if (code === '*') {
-              const v = await dialog((close) => {
-                const inp = h('input', { class: 'input mono', dir: 'ltr', placeholder: 'e.g. ku-arab, pt-br', autocapitalize: 'off' });
-                return { title: t('addLanguage'), body: inp, actions: [{ label: t('cancel') }, { label: t('create'), cls: 'primary', submit: true }], onSubmit: (c) => c(inp.value) };
-              });
-              code = (v || '').trim().toLowerCase().replace('_', '-');
-              if (!/^[a-z]{2,3}(-[a-z0-9]{2,8}){0,2}$/.test(code)) { render(); return; }
-            }
-            if (code && !f.translations[code]) f.translations[code] = { title: '', body: '', actions: [] };
-            if (code) activeLoc = code;
-            preview.setLocales(Object.keys(f.translations));
-            render();
-          } },
-        h('option', { value: '', text: '+ ' + t('addLanguage'), selected: true }),
-        COMMON_LOCALES.filter((l) => !used.has(l)).map((l) => h('option', { value: l, text: l })),
-        h('option', { value: '*', text: t('customLocale') }));
-        return sel;
-      })());
-    let content;
-    if (activeLoc === '') {
-      content = [
-        field(t('title'), markInvalid(bind(f, 'title', { id: 'f-title', maxlength: 200, dir: 'auto', required: true }), 'title'), { error: err('title'), id: 'f-title' }),
-        field(t('body'), markInvalid(bind(f, 'body', { id: 'f-body', rows: 3, dir: 'auto' }, 'textarea'), 'body'), {
-          optional: true, error: err('body'), id: 'f-body', hint: f.format === 'markdown' ? t('markdownHint') : t('placeholderHint') }),
-        field(t('link'), markInvalid(bind(f, 'url', { id: 'f-url', inputmode: 'url', dir: 'ltr', placeholder: 'https://…', autocapitalize: 'off', maxlength: 2048 }), 'url'), { optional: true, error: err('url'), id: 'f-url' }),
-      ];
-    } else {
-      const tr = f.translations[activeLoc];
-      tr.actions = tr.actions || [];
-      const dir = ['fa', 'ckb', 'ar', 'he', 'ur', 'ps'].includes(activeLoc.split('-')[0]) ? 'rtl' : 'auto';
-      content = [
-        h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('translationHint') }),
-        field(`${t('title')} · ${activeLoc}`, markInvalid(bind(tr, 'title', { dir, placeholder: f.title, maxlength: 200 }), `translations.${activeLoc}.title`), { error: err(`translations.${activeLoc}.title`) }),
-        field(`${t('body')} · ${activeLoc}`, bind(tr, 'body', { dir, rows: 3, placeholder: f.body }, 'textarea'), { error: err(`translations.${activeLoc}.body`) }),
-        f.actions.length ? h('div', { class: 'field' }, h('span', { class: 'label', text: t('buttons') }),
-          f.actions.map((a, i) => h('input', { class: 'input', dir, value: tr.actions[i] || '', placeholder: a.label,
-            oninput: (e) => { tr.actions[i] = e.target.value; changed(); } }))) : null,
-        h('div', { style: 'margin-top:12px' }, h('button', { type: 'button', class: 'btn danger sm', onclick: () => {
-          delete f.translations[activeLoc]; activeLoc = ''; preview.setLocales(Object.keys(f.translations)); render(); changed();
-        } }, icon('trash', 15), t('removeLanguage'))),
-      ];
-    }
-    formEl.appendChild(h('div', { class: 'card' },
-      h('div', { class: 'card-body' }, locTabs, content)));
+    formEl.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-body' }, contentFields(f, kit, ui))));
 
     // Audience.
     const audOptions = [['all', t('everyone')], ['users', t('specificUsers')]];
@@ -1458,19 +1652,7 @@ async function viewCompose(parts, query) {
       }, h('span', { dir: 'auto', text: a.name })))) : null;
       parts.push(sec(t('sendTo'), modeSeg, appChips, err('app') || err('apps') ? h('div', { class: 'err-text', text: err('app') || err('apps') }) : null));
     }
-    const types = h('div', { class: 'types compact' }, ['inbox', 'toast', 'banner', 'modal'].map((d) => h('button', {
-      type: 'button', class: 'type' + (f.display === d ? ' on' : ''), 'aria-pressed': f.display === d ? 'true' : 'false', title: t(d + 'Desc'),
-      onclick: () => {
-        f.display = d; f.inbox = null;
-        if (!(POSITIONS[d] || []).includes(f.look.position)) f.look.position = '';
-        render(); changed();
-      },
-    }, h('span', { class: 'ic' }, icon(DISPLAY_ICON[d], 17)), h('b', { text: t(d) }))));
-    const levels = h('div', { class: 'chips' }, ['info', 'success', 'warning', 'error'].map((l) => h('button', {
-      type: 'button', class: 'chip' + (f.level === l ? ' on' : ''), 'aria-pressed': f.level === l ? 'true' : 'false', onclick: () => { f.level = l; render(); changed(); },
-    }, h('span', { class: 'dot', style: `background:var(--${l})` }), t(l))));
-    parts.push(sec(t('display'), types, h('div', { class: 'hint', style: 'margin-top:6px', text: t(f.display + 'Desc') }),
-      h('div', { class: 'field', style: 'margin-top:12px' }, h('span', { class: 'label', text: t('level') }), levels)));
+    parts.push(displaySec(f, kit, ui));
 
     const startSeg = h('div', { class: 'seg' }, [['now', t('now')], ...(f.keepStartsAt && editId ? [['keep', dateTime(f.keepStartsAt)]] : []), ['later', t('later')]].map(([k, label]) =>
       h('button', { type: 'button', class: f.startMode === k ? 'on' : '', onclick: () => { f.startMode = k; render(); changed(); } }, label)));
@@ -1484,60 +1666,14 @@ async function viewCompose(parts, query) {
         f.endMode === 'custom' ? markInvalid(bind(f, 'endsAt', { type: 'datetime-local' }), 'endsAt') : null,
         err('endsAt') ? h('div', { class: 'err-text', text: err('endsAt') }) : null)));
 
-    const inboxDefault = f.display === 'inbox' || f.display === 'toast';
-    parts.push(sec(t('behavior'),
-      toggle(t('sendPush'), !!f.push, (v) => { f.push = v; render(); }),
-      h('div', { class: 'hint', style: 'margin:-2px 0 10px', text: t('pushHint') }),
-      f.push ? toggle(t('urgent'), !!f.urgent, (v) => { f.urgent = v; }) : null,
-      toggle(t('dismissible'), f.dismissible, (v) => { f.dismissible = v; }),
-      toggle(t('showInInbox'), f.display === 'inbox' ? true : (f.inbox ?? inboxDefault), (v) => { f.inbox = v; }, f.display === 'inbox'),
-      h('div', { style: 'margin-top:10px' }, field(t('priority'), markInvalid(bind(f, 'priority', { type: 'number', min: 0, max: 100, step: 1, inputmode: 'numeric', style: 'max-width:140px' }), 'priority'), { hint: t('priorityHint'), error: err('priority') }))));
+    parts.push(behaviorSec(f, kit, ui));
 
-    const actionRows = f.actions.map((a, i) => h('div', { class: 'action-row' },
-      markInvalid(h('input', { class: 'input', value: a.label, placeholder: t('buttonLabel'), dir: 'auto', maxlength: 60, 'aria-label': t('buttonLabel'),
-        oninput: (e) => { a.label = e.target.value; changed(); } }), `actions[${i}].label`),
-      markInvalid(h('input', { class: 'input url ltr', value: a.url || '', placeholder: t('buttonUrl'), inputmode: 'url', autocapitalize: 'off', dir: 'ltr', 'aria-label': t('buttonUrl'),
-        oninput: (e) => { a.url = e.target.value; changed(); } }), `actions[${i}].url`),
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('delete'), onclick: () => {
-        f.actions.splice(i, 1);
-        for (const tr of Object.values(f.translations)) if (tr.actions) tr.actions.splice(i, 1);
-        render(); changed();
-      } }, icon('x', 18))));
-    const actionErrors = Object.keys(errors).filter((k) => k.startsWith('actions')).map((k) => h('div', { class: 'err-text', text: `${k}: ${errors[k]}` }));
-    parts.push(sec(t('buttonsAndImage'),
-      actionRows, actionErrors,
-      f.actions.length < 3 ? h('button', { type: 'button', class: 'btn sm', style: actionRows.length ? 'margin-top:8px' : '', onclick: () => { f.actions.push({ label: '', url: '' }); render(); } }, icon('plus', 15), t('addButton')) : null,
-      h('div', { class: 'hint', style: 'margin-top:8px', text: t('buttonsHint') }),
-      h('div', { style: 'margin-top:14px' }, field(t('image'), markInvalid(bind(f, 'imageUrl', { type: 'url', inputmode: 'url', dir: 'ltr', placeholder: 'https://…', autocapitalize: 'off' }), 'imageUrl'), { optional: true, error: err('imageUrl') }))));
+    parts.push(buttonsSec(f, kit, ui));
 
-    // A/B test: other contents of the same notification.
-    const variantRows = f.variants.map((v, i) => {
-      const upd = (key) => (e) => { v[key] = e.target.value; preview.setVariants(variantsPayload(f.variants).length); };
-      const body = h('textarea', { class: 'textarea', rows: 2, dir: 'auto', maxlength: 5000, placeholder: f.body || t('body'), 'aria-label': t('body'), oninput: upd('body') });
-      body.value = v.body || '';
-      return h('div', { class: 'ab-variant' },
-        h('div', { class: 'ab-head' }, h('span', { class: 'ab-letter', text: 'BCD'[i] }), h('b', { class: 'grow', text: t('variantN', { n: 'BCD'[i] }) }),
-          h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('delete'), onclick: () => {
-            f.variants.splice(i, 1); preview.setVariants(variantsPayload(f.variants).length); render();
-          } }, icon('x', 18))),
-        markInvalid(h('input', { class: 'input', dir: 'auto', maxlength: 200, value: v.title || '', placeholder: f.title || t('title'), 'aria-label': t('title'), oninput: upd('title') }), `variants[${i}].title`),
-        body,
-        markInvalid(h('input', { class: 'input ltr', dir: 'ltr', inputmode: 'url', autocapitalize: 'off', maxlength: 2048, value: v.url || '', placeholder: f.url || t('link'), 'aria-label': t('link'), oninput: upd('url') }), `variants[${i}].url`),
-        Object.keys(errors).filter((k) => k.startsWith(`variants[${i}]`)).map((k) => h('div', { class: 'err-text', text: errors[k] })));
-    });
-    parts.push(sec(t('abTest'),
-      h('div', { class: 'hint', style: 'margin-bottom:10px', text: t('abHint') }),
-      variantRows,
-      err('variants') ? h('div', { class: 'err-text', text: err('variants') }) : null,
-      f.variants.length < 3 ? h('button', { type: 'button', class: 'btn sm', onclick: () => { f.variants.push({ title: '', body: '', url: '' }); render(); } }, icon('plus', 15), t('addVariant')) : null));
+    parts.push(variantsSec(f, kit, ui));
 
-    if (f.display !== 'inbox') {
-      const appDefaults = (apps.find((a) => a.id === f.app)?.appearance || {})[f.display] || {};
-      const lookErrors = { position: err('appearance.position'), size: err('appearance.size'), duration: err('appearance.duration'), delay: err('appearance.delay') };
-      parts.push(sec(t('appearance'),
-        lookFields(f.display, f.look, changed, { inherited: appDefaults, inheritLabel: t('appDefault'), errors: lookErrors }),
-        h('div', { class: 'hint', style: 'margin-top:8px', text: t('appearanceHint') })));
-    }
+    const look = appearanceSec(f, kit, (apps.find((a) => a.id === f.app)?.appearance || {})[f.display] || {});
+    if (look) parts.push(look);
 
     const platformChips = h('div', { class: 'chips' }, [...new Set([...PLATFORMS, ...f.platforms])].map((p) => h('button', {
       type: 'button', class: 'chip ltr' + (f.platforms.includes(p) ? ' on' : ''), 'aria-pressed': f.platforms.includes(p) ? 'true' : 'false',
@@ -1620,7 +1756,7 @@ async function viewCompose(parts, query) {
         errors = {};
         for (const fe of ex.fields) errors[fe.field] = fe.message;
         const trErr = Object.keys(errors).find((k) => k.startsWith('translations.'));
-        if (trErr && !errors.title) activeLoc = trErr.split('.')[1] || '';
+        if (trErr && !errors.title) loc.value = trErr.split('.')[1] || '';
         const shown = ['title', 'body', 'url', 'target.users', 'target.segment'];
         if (Object.keys(errors).some((k) => !shown.includes(k) && !k.startsWith('translations.'))) moreOpen = true;
         render();

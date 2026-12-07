@@ -224,7 +224,7 @@ const en = {
   'op-is': 'is', 'op-isNot': 'is not', 'op-contains': 'contains', 'op-gt': 'is more than', 'op-lt': 'is less than', 'op-exists': 'is set', 'op-notExists': 'is not set',
   placeholderHint: 'Write {{name|there}} to use what you know about the user: their name, or "there" without one.',
   // automation follow-ups
-  followUps: 'Follow-ups', followUpsHint: 'More notifications for the users who got the one before, each some time later. They stop when the user does the "unless" event, and look and last like the first one.',
+  followUps: 'Follow-ups', followUpsHint: 'More notifications for the users who got the one before, each some time later. They stop when the user does the "unless" event.',
   followUpN: 'Follow-up {n}', addFollowUp: 'Add a follow-up', afterPrevious: 'after the one before', stepsN: '{n} steps',
   email: 'Email', emailServer: 'Email (SMTP)', addressesN: '{n} addresses', emailNoServerShort: 'No mail server yet', offShort: 'Off',
   'emailMode-fallback': 'Only users with no device or chat', 'emailMode-always': 'Every user with an address', 'emailMode-off': 'Nobody',
@@ -238,6 +238,7 @@ const en = {
   emailServerHint: 'The SMTP account that notifications are emailed through. Your mail provider gives you these values. The connection is tried before it is saved.',
   smtpHost: 'Server', smtpPort: 'Port', smtpSecurity: 'Encryption', smtpUser: 'User name', smtpPassword: 'Password', smtpFrom: 'From address', smtpFromName: 'Sender name',
   needsAddressShort: 'Needs the address', emailNeedsAddress: 'Users get no email yet: the server does not know its public address, which the unsubscribe link needs. Set it under',
+  firstMessage: 'First notification', removeFollowUp: 'Remove', lifetime: 'How long it stays', endsAfterDays: 'ends after {n} days',
 };
 
 const fa = {
@@ -445,7 +446,7 @@ const fa = {
   'op-is': 'برابر است با', 'op-isNot': 'برابر نیست با', 'op-contains': 'شامل است', 'op-gt': 'بیشتر است از', 'op-lt': 'کمتر است از', 'op-exists': 'تعیین شده', 'op-notExists': 'تعیین نشده',
   placeholderHint: 'با نوشتن {{name|دوست عزیز}} از ویژگی‌های کاربر استفاده کنید: نام او، یا اگر نامی نبود «دوست عزیز».',
   // automation follow-ups
-  followUps: 'اعلان‌های بعدی', followUpsHint: 'اعلان‌های بیشتر برای کاربرانی که قبلی را گرفته‌اند، هر کدام با فاصله‌ای بعد از قبلی. اگر کاربر رویداد «مگر اینکه» را انجام دهد دنباله متوقف می‌شود. نوع نمایش و مدت ماندنشان مثل اعلان اول است.',
+  followUps: 'اعلان‌های بعدی', followUpsHint: 'اعلان‌های بیشتر برای کاربرانی که قبلی را گرفته‌اند، هر کدام با فاصله‌ای بعد از قبلی. اگر کاربر رویداد «مگر اینکه» را انجام دهد دنباله متوقف می‌شود.',
   followUpN: 'اعلان بعدی {n}', addFollowUp: 'افزودن اعلان بعدی', afterPrevious: 'بعد از قبلی', stepsN: '{n} مرحله',
   email: 'ایمیل', emailServer: 'ایمیل (SMTP)', addressesN: '{n} آدرس', emailNoServerShort: 'سرور ایمیل تنظیم نشده', offShort: 'خاموش',
   'emailMode-fallback': 'فقط کاربرانی که دستگاه یا چتی ندارند', 'emailMode-always': 'همه‌ی کاربرانی که آدرس دارند', 'emailMode-off': 'هیچ‌کس',
@@ -459,6 +460,7 @@ const fa = {
   emailServerHint: 'حساب SMTP که اعلان‌ها با آن ایمیل می‌شوند. این مقدارها را سرویس ایمیل شما می‌دهد. پیش از ذخیره، اتصال امتحان می‌شود.',
   smtpHost: 'سرور', smtpPort: 'پورت', smtpSecurity: 'رمزنگاری', smtpUser: 'نام کاربری', smtpPassword: 'رمز عبور', smtpFrom: 'آدرس فرستنده', smtpFromName: 'نام فرستنده',
   needsAddressShort: 'آدرس سرور لازم است', emailNeedsAddress: 'هنوز برای کاربران ایمیلی نمی‌رود: سرور آدرس عمومی خودش را نمی‌داند و پیوند لغو اشتراک به آن نیاز دارد. آن را اینجا تنظیم کنید:',
+  firstMessage: 'اعلان اول', removeFollowUp: 'حذف', lifetime: 'مدت ماندگاری', endsAfterDays: 'پایان بعد از {n} روز',
 };
 
 const dicts = { en, fa };
