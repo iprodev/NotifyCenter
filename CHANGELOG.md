@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.9.0 — 2026-12-07
+
+Each app gets its own mail server and sender. Upgrading migrates the database by itself, and a mail server that was set for the whole server keeps working as the default.
 
 ### Email
 - **A mail server per app.** Each app has its own SMTP account, sender address and sender name, under the app's settings → Email (SMTP), so the emails of every app come from its own domain. The page also sends a test the way the app's emails go out.
