@@ -3,6 +3,8 @@
 //	notifycenter [serve] [flags]   run the server (default)
 //	notifycenter passwd [password] set a new admin password
 //	notifycenter 2fa-off [user]    turn off the two-step sign-in of the owner or a member
+//	notifycenter backup [folder]   write a backup of the databases now
+//	notifycenter restore <file>    put the databases of a backup back
 //	notifycenter healthcheck       exit 0 when the local server is healthy
 //	notifycenter version           print the version
 package main
@@ -17,12 +19,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata" // quiet hours need time zones on hosts without them
 
 	"github.com/iprodev/notifycenter/internal/analytics"
+	"github.com/iprodev/notifycenter/internal/backup"
 	"github.com/iprodev/notifycenter/internal/config"
 	"github.com/iprodev/notifycenter/internal/server"
 	"github.com/iprodev/notifycenter/internal/store"
@@ -46,6 +50,10 @@ func main() {
 		err = passwd(args)
 	case "2fa-off":
 		err = twoFactorOff(args)
+	case "backup":
+		err = backupCmd(args)
+	case "restore":
+		err = restoreCmd(args)
 	case "healthcheck":
 		err = healthcheck(args)
 	case "version", "--version":
@@ -74,6 +82,8 @@ Usage:
   notifycenter passwd [password]   set the admin password (random when omitted)
   notifycenter 2fa-off [user]      turn off the two-step sign-in of the owner, or of a member,
                                    for someone who lost their phone and recovery codes
+  notifycenter backup [folder]     write a backup of the databases now (the server can keep running)
+  notifycenter restore <file>      put the databases of a backup back (stop the server first)
   notifycenter healthcheck         check the local server, for container health checks
   notifycenter version             print the version
 
@@ -237,13 +247,100 @@ func twoFactorOff(args []string) error {
 	return nil
 }
 
+// backupCmd writes a backup now, into the given folder or the backup
+// folder of the data directory. The server can keep running.
+func backupCmd(args []string) error {
+	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
+	dataDir := fs.String("data", envOr("NC_DATA_DIR", "./data"), "directory of the database (NC_DATA_DIR)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg := config.Config{DataDir: *dataDir}
+	dir := fs.Arg(0)
+	if dir == "" {
+		dir = envOr("NC_BACKUP_DIR", filepath.Join(*dataDir, "backups"))
+	}
+	if _, err := os.Stat(cfg.DBPath()); err != nil {
+		return fmt.Errorf("no database in %s: %w", *dataDir, err)
+	}
+	st, err := store.Open(cfg.DBPath())
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	an, err := analytics.Open(cfg.AnalyticsPath())
+	if err != nil {
+		return err
+	}
+	defer an.Close()
+	name, size, err := server.MakeBackup(context.Background(), st, an, dir, version, time.Now())
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Backup written: %s (%s)\n", filepath.Join(dir, name), humanSize(size))
+	return nil
+}
+
+// restoreCmd puts the databases of a backup into the data directory. The
+// databases that are there are kept next to them under another name.
+func restoreCmd(args []string) error {
+	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
+	dataDir := fs.String("data", envOr("NC_DATA_DIR", "./data"), "directory of the database (NC_DATA_DIR)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return errors.New("name the backup file: notifycenter restore notifycenter-20261207-030000.tar.gz")
+	}
+	// A running server would go on writing to the files it has open, and
+	// the restored data would be lost or mixed with them.
+	cfg := config.Config{DataDir: *dataDir}
+	if store.InUse(cfg.DBPath()) || store.InUse(cfg.AnalyticsPath()) {
+		return errors.New("the server is running on this data; stop it first, then restore")
+	}
+	_, statErr := os.Stat(cfg.DBPath())
+	had := statErr == nil
+	aside := ".before-restore-" + time.Now().UTC().Format("20060102-150405")
+	m, err := backup.Extract(fs.Arg(0), *dataDir, aside)
+	if err != nil {
+		return err
+	}
+	made := "an unknown time"
+	if !m.CreatedAt.IsZero() {
+		made = m.CreatedAt.Local().Format("2006-01-02 15:04")
+	}
+	fmt.Printf("Restored the backup from %s (made by NotifyCenter %s) into %s.\n", made, m.Version, *dataDir)
+	if had {
+		fmt.Println("The databases that were there are kept with \"" + aside + "\" added to their names.")
+	}
+	fmt.Println("Start the server now.")
+	return nil
+}
+
+func humanSize(n int64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.0f KB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%d bytes", n)
+}
+
 func healthcheck(args []string) error {
 	fs := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
 	addr := fs.String("addr", envOr("NC_ADDR", ":8080"), "server address (NC_ADDR)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	host, port, err := net.SplitHostPort(*addr)
+	return healthy(*addr)
+}
+
+// healthy asks the server at addr whether it is well.
+func healthy(addr string) error {
+	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return err
 	}

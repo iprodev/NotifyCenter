@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Backups
+- **Automatic backups.** The server copies both databases into one file while it keeps working, on a schedule from every hour to every week, and keeps the newest ones (7 unless you choose otherwise). Settings → Backups also makes one right away and lists them to download or delete.
+- **A copy in S3-compatible storage** (Amazon S3, Cloudflare R2, Backblaze B2, MinIO…): tried with a test file when you save it, then every backup goes there too.
+- **`notifycenter backup`** writes one from a shell and **`notifycenter restore <file>`** puts one back: it keeps the databases that were there under another name, changes nothing when the file is damaged, and refuses while a server has the data open.
+- Only the owner and admins reach backups; making, deleting and downloading one are in the activity log. API: `/v1/backup`, `/v1/backup/run`, `/v1/backup/files/{name}`. `NC_BACKUP_DIR` moves the folder.
+
 ### Funnels, retention and CSV export
 - **Funnels**: two to six steps (a page viewed, an event done), how many visitors take each in order, and how many drop out where. Saved per app; the numbers follow the steps as you edit them.
 - **Retention**: weekly cohorts of known users. Of those who came first in a week, how many came back in each week after.

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -125,5 +126,32 @@ func TestOpenUpgradesReleasedSchema(t *testing.T) {
 	o, err := s.Overview(t.Context(), "shop", 7)
 	if err != nil || o.Period.Seen != 2 || o.Period.Read != 1 || o.Users != 2 {
 		t.Fatalf("activity after the upgrade: %+v %v", o, err)
+	}
+}
+
+func TestInUse(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	if InUse(path) {
+		t.Error("a missing file is in use")
+	}
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !InUse(path) {
+		t.Error("an open database is not in use")
+	}
+	// Looking does not disturb the one that has it open.
+	if err := st.SetMeta(context.Background(), "k", "v"); err != nil {
+		t.Errorf("write after the check: %v", err)
+	}
+	st.Close()
+	if InUse(path) {
+		t.Error("a closed database is in use")
+	}
+	text := filepath.Join(t.TempDir(), "notes.db")
+	os.WriteFile(text, []byte("not a database at all, just some text"), 0o600)
+	if InUse(text) {
+		t.Error("a text file is in use")
 	}
 }

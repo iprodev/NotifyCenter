@@ -34,6 +34,7 @@ You write a notification once in the admin panel, or send it from your backend, 
 - **Links.** A notification can carry a `url` that opens when it is clicked, in the widget, in the browser push and as a Telegram button.
 - **Several apps at once.** Publish the same notification to a list of apps or to all of them.
 - **A team, safely.** Add people with a role: admins do everything, editors send and manage notifications, viewers only look. Anyone can turn on two-step sign-in with an authenticator app, and an activity log shows who changed what.
+- **Backups.** The server copies its databases on a schedule while it keeps working, keeps the newest ones and can send each to S3-compatible storage (Amazon S3, Cloudflare R2, Backblaze B2, MinIO…). One command puts a backup back.
 - **Per-user state and stats.** Seen, read, clicked and dismissed are tracked for each user, and the panel shows totals and a 14-day chart. The dashboard and delivery reports read counters kept as things happen, so they stay instant with millions of rows.
 - **Safe content.** Bodies are plain text or a small, escaped Markdown subset, rendered on the server. Links are filtered and dangerous URL schemes are rejected.
 - **Mobile-first admin panel** in English and Persian, with light and dark themes. Pick an app once at the top; four tabs (Dashboard, Notifications, Analytics, Settings) show that app, and a new notification needs only a title, text and audience, with the rest folded away. It installs to your home screen, can receive the pushes itself, and has no CDN dependencies.
@@ -234,6 +235,7 @@ Every setting is a flag (`notifycenter serve -h`) or an environment variable:
 | `NC_DELIVERY_DAYS` | `30` | Keep the per-device delivery log this long; the totals stay in the stats; `0` keeps it |
 | `NC_ANALYTICS_DAYS` | `90` | Keep raw page views and events this long; daily totals stay for two years; `0` keeps them |
 | `NC_AUDIT_DAYS` | `365` | Keep the panel's activity log this long; `0` keeps it |
+| `NC_BACKUP_DIR` | `backups` in the data directory | Where backups are written. The schedule and the storage are set in the panel |
 | `NC_POLL_INTERVAL` | `60s` | How often clients without a live stream poll |
 | `NC_SESSION_TTL` | `168h` | Admin session lifetime |
 | `NC_MAX_STREAMS` | `5000` | Maximum open live streams (20 per IP) |
@@ -247,7 +249,29 @@ Every setting is a flag (`notifycenter serve -h`) or an environment variable:
 | `NC_PUBLIC_URL` | learned from the first admin sign-in over public HTTPS | The server's public address, for links in Telegram, webhooks and emails that count opens, and for the unsubscribe link in emails. Can also be set in the panel |
 | `NC_LOG_LEVEL`, `NC_LOG_FORMAT` | `info`, `text` | `debug`…`error`; `text` or `json` |
 
-Back up by copying `notifycenter.db` and `analytics.db` (stop the service first, or use `sqlite3 notifycenter.db ".backup copy.db"`).
+### Backups
+
+In **Settings → Backups** you can make a backup now, turn on a schedule (every hour up to every week), choose how many backups stay, and download or delete them. A backup is one `notifycenter-YYYYMMDD-HHMMSS.tar.gz` file with both databases: notifications, users, settings, keys and statistics. The server keeps working while one is made. Because it holds every key and password hash, only the owner and admins can reach backups, and each download is written to the activity log.
+
+To survive the loss of the server, add **S3-compatible storage** on the same page (Amazon S3, Cloudflare R2, Backblaze B2, MinIO and the like): the service's address, a bucket and a key that may write to it. The server tries it with a small file before saving, then sends every backup there and keeps the same number of copies as on the server.
+
+From a shell, `notifycenter backup [folder]` writes one right away, also while the server runs.
+
+To put a backup back, stop the server, run `notifycenter restore <file>` and start it again. The databases that were there are kept beside the restored ones with `.before-restore-…` added to their names, and a file that is damaged or not a backup changes nothing. It refuses while a server still has the data open.
+
+```bash
+# systemd (the one-line installer)
+sudo systemctl stop notifycenter
+sudo -u notifycenter notifycenter restore -data /var/lib/notifycenter /var/lib/notifycenter/backups/notifycenter-20261207-030000.tar.gz
+sudo systemctl start notifycenter
+
+# Docker
+docker stop notifycenter
+docker run --rm -v notifycenter-data:/data ghcr.io/iprodev/notifycenter:latest restore /data/backups/notifycenter-20261207-030000.tar.gz
+docker start notifycenter
+```
+
+A backup made by a newer NotifyCenter needs that version or a later one to open.
 
 ## Security
 

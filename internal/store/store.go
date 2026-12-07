@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // pure Go SQLite driver
@@ -582,6 +583,36 @@ func (s *Store) migrate(ctx context.Context) error {
 func (s *Store) Optimize(ctx context.Context) error {
 	_, err := s.db.ExecContext(ctx, "PRAGMA optimize")
 	return err
+}
+
+// Snapshot writes a consistent copy of the database to path, which must
+// not exist yet. Reads and writes go on meanwhile.
+func (s *Store) Snapshot(ctx context.Context, path string) error {
+	_, err := s.db.ExecContext(ctx, "VACUUM INTO ?", path)
+	return err
+}
+
+// InUse reports whether another process has the database at path open,
+// as a running server does. A file that is missing, or that is not a
+// database, is not in use.
+func InUse(path string) bool {
+	if _, err := os.Stat(path); err != nil {
+		return false
+	}
+	q := url.Values{}
+	q.Add("_pragma", "busy_timeout(0)")
+	q.Add("_pragma", "locking_mode(EXCLUSIVE)")
+	db, err := sql.Open("sqlite", "file:"+path+"?"+q.Encode())
+	if err != nil {
+		return false
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	// With this locking mode the first read asks for the whole file,
+	// which nobody else may have open then.
+	var n int
+	err = db.QueryRow("SELECT count(*) FROM sqlite_master").Scan(&n)
+	return err != nil && strings.Contains(err.Error(), "SQLITE_BUSY")
 }
 
 // GetMeta reads a setting. It returns "" when the key is unset.
