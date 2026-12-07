@@ -336,7 +336,7 @@ const fa = {
   newKey: 'کلید جدید', keyName: 'نام', keyNamePlaceholder: 'مثلاً سرویس سفارش‌ها', scopes: 'دسترسی‌ها',
   scopePublish: 'ارسال', scopeManage: 'مدیریت', scopePublishDesc: 'ساختن اعلان', scopeManageDesc: 'فهرست، ویرایش، بایگانی و حذف',
   expires: 'انقضا', days30: '۳۰ روز', days90: '۹۰ روز', days365: '۱ سال',
-  statsTab: 'آمار', segments: 'بخش‌ها', automations: 'خودکار', segment: 'بخش', saved: 'ذخیره شد', enabled: 'روشن', or: 'یا', and: 'و',
+  statsTab: 'آمار', segments: 'بخش‌ها', automations: 'ارسال خودکار', segment: 'بخش', saved: 'ذخیره شد', enabled: 'روشن', or: 'یا', and: 'و',
   newSegment: 'بخش جدید', noSegments: 'هنوز بخشی نساخته‌اید.', segmentName: 'نام', usersWho: 'کاربرانی که', matchAll: 'همه‌ی این‌ها', matchAny: 'یکی از این‌ها',
   segmentsIntro: 'کاربران را بر اساس رفتارشان دسته کنید: کسانی که یک هفته نیامده‌اند، یا صفحه‌ی قیمت را دیدند ولی نخریدند. بعد برایشان اعلان بفرستید.',
   segmentsHint: 'هر بخش هر بار که استفاده می‌شود از روی آمار دوباره محاسبه می‌شود.',

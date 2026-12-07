@@ -305,7 +305,7 @@ function setTop({ title, back, actions, nav, appChip }) {
   shell.title = back ? '' : title || '';
   clear(shell.topBack);
   if (back) {
-    shell.topBack.appendChild(h('a', { class: 'icon-btn back', href: '#/' + back, 'aria-label': t('back') }, icon('back', 22, 'flip')));
+    shell.topBack.appendChild(h('a', { class: 'icon-btn back', href: back === 'home' ? '#/' : '#/' + back, 'aria-label': t('back') }, icon('back', 22, 'flip')));
   }
   clear(shell.topActions);
   const app = appChip ? currentApp() : null;
@@ -394,6 +394,8 @@ async function route() {
     n: viewDetail,
     apps: viewApps,
     analytics: viewAnalytics,
+    segments: viewSegments,
+    automations: viewAutomations,
     settings: viewSettings,
   };
   const view = views[parts[0] || ''] || viewDashboard;
@@ -460,14 +462,13 @@ function topCard(title, ic, tabs) {
   return h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon(ic, 18), h('h2', { text: title })), h('div', { class: 'card-body' }, tabsEl, body));
 }
 
-function analyticsTabs(active) {
-  return h('div', { class: 'tabs an-tabs' }, [['', 'statsTab', 'chart'], ['segments', 'segments', 'users'], ['automations', 'automations', 'send']].map(([path, key, ic]) =>
-    h('a', { class: 'chip' + (active === path ? ' on' : ''), href: '#/analytics' + (path ? '/' + path : '') }, icon(ic, 14), t(key))));
-}
-
 async function viewAnalytics(parts, query) {
-  if (parts[0] === 'segments') return viewSegments(parts.slice(1), query);
-  if (parts[0] === 'automations') return viewAutomations(parts.slice(1), query);
+  // Segments and automations used to live here; old links still work.
+  if (parts[0] === 'segments' || parts[0] === 'automations') {
+    const qs = query.toString();
+    go(parts.join('/') + (qs ? '?' + qs : ''));
+    return null;
+  }
   setTop({ title: t('analytics'), nav: 'analytics' });
   if (!currentApp()) return onboarding();
   const appId = currentApp().id;
@@ -550,7 +551,7 @@ async function viewAnalytics(parts, query) {
           h('div', { class: 'hint', style: 'margin-top:10px', text: t('knownUsersHint') })))));
   }
   load();
-  return h('div', { class: 'stack' }, analyticsTabs(''), head, box);
+  return h('div', { class: 'stack' }, head, box);
 }
 
 // ---- Segments ----
@@ -577,10 +578,10 @@ function pickApp(apps) { return currentApp(apps).id; }
 
 async function viewSegments(parts, query) {
   const apps = await loadApps();
-  if (!apps.length) { setTop({ title: t('analytics'), nav: 'analytics' }); return onboarding(); }
+  if (!apps.length) { setTop({ title: t('segments'), back: 'home', nav: 'dashboard' }); return onboarding(); }
   if (parts[0]) return segmentEditor(parts[0], apps, query);
   const appId = pickApp(apps);
-  setTop({ title: t('analytics'), nav: 'analytics', actions: [h('a', { class: 'btn primary sm', href: '#/analytics/segments/new' }, icon('plus', 16), h('span', { text: t('newSegment') }))] });
+  setTop({ title: t('segments'), back: 'home', nav: 'dashboard', appChip: true, actions: [h('a', { class: 'btn primary sm', href: '#/segments/new' }, icon('plus', 16), h('span', { text: t('newSegment') }))] });
   const box = h('div', { class: 'stack' });
   const load = async () => {
     clear(box).appendChild(loading());
@@ -589,19 +590,18 @@ async function viewSegments(parts, query) {
     if (!res.items.length) {
       box.appendChild(h('div', { class: 'card empty', style: 'padding:36px 20px' }, h('div', { class: 'ill' }, icon('users', 28)),
         h('h3', { text: t('noSegments') }), h('p', { text: t('segmentsIntro') }),
-        h('a', { class: 'btn primary', href: '#/analytics/segments/new' }, icon('plus', 16), t('newSegment'))));
+        h('a', { class: 'btn primary', href: '#/segments/new' }, icon('plus', 16), t('newSegment'))));
       return;
     }
     box.appendChild(h('div', { class: 'card' }, h('div', { class: 'list' }, res.items.map((g) => h('div', { class: 'row-item' },
-      h('a', { class: 'grow', href: '#/analytics/segments/' + encodeURIComponent(g.id) },
+      h('a', { class: 'grow', href: '#/segments/' + encodeURIComponent(g.id) },
         h('div', { class: 'title', text: g.name }),
         h('div', { class: 'hint', text: g.rules.conditions.map(condText).join(g.rules.match === 'any' ? ` ${t('or')} ` : ` ${t('and')} `) })),
       h('span', { class: 'badge plain', text: t('usersCount', { n: num(g.users ?? 0) }) }),
       h('a', { class: 'btn sm', href: `#/compose?app=${encodeURIComponent(g.app)}&segment=${encodeURIComponent(g.id)}`, title: t('sendToSegment') }, icon('send', 15)))))));
   };
   load();
-  return h('div', { class: 'stack' }, analyticsTabs('segments'),
-    h('div', { class: 'hint', text: t('segmentsHint') }), box);
+  return h('div', { class: 'stack' }, h('div', { class: 'hint', text: t('segmentsHint') }), box);
 }
 
 async function segmentEditor(id, apps, query) {
@@ -609,7 +609,7 @@ async function segmentEditor(id, apps, query) {
   let seg = isNew ? { app: pickApp(apps), name: '', rules: { match: 'all', conditions: [{ type: 'inactive', days: 7 }] } }
     : (await api('GET', '/v1/segments/' + encodeURIComponent(id))).segment;
   if (!isNew) setCurrentApp(seg.app);
-  setTop({ title: isNew ? t('newSegment') : seg.name, back: 'analytics/segments', nav: 'analytics', appChip: isNew ? true : 'static' });
+  setTop({ title: isNew ? t('newSegment') : seg.name, back: 'segments', nav: 'dashboard', appChip: isNew ? true : 'static' });
   const rules = JSON.parse(JSON.stringify(seg.rules));
   const name = h('input', { class: 'input', value: seg.name, maxlength: 80, dir: 'auto', required: true });
   const condBox = h('div', { class: 'stack', style: 'gap:10px' });
@@ -675,12 +675,12 @@ async function segmentEditor(id, apps, query) {
       const body = { name: name.value, rules };
       const saved = isNew ? await api('POST', '/v1/segments', { app: seg.app, ...body }) : await api('PATCH', '/v1/segments/' + encodeURIComponent(id), body);
       snack(t('saved'));
-      go('analytics/segments/' + encodeURIComponent(saved.id));
+      go('segments/' + encodeURIComponent(saved.id));
     } catch (ex) { errEl.textContent = fieldErrors(ex); errEl.hidden = false; }
   };
   const del = async () => {
     if (!(await confirmDialog({ title: t('deleteSegment'), text: t('deleteSegmentText'), confirm: t('delete'), danger: true }))) return;
-    try { await api('DELETE', '/v1/segments/' + encodeURIComponent(id)); go('analytics/segments'); } catch (err) { showError(err); }
+    try { await api('DELETE', '/v1/segments/' + encodeURIComponent(id)); go('segments'); } catch (err) { showError(err); }
   };
   return h('form', { class: 'stack', onsubmit: save },
     h('div', { class: 'card' }, h('div', { class: 'card-body' },
@@ -716,10 +716,10 @@ function delayText(m) {
 
 async function viewAutomations(parts, query) {
   const apps = await loadApps();
-  if (!apps.length) { setTop({ title: t('analytics'), nav: 'analytics' }); return onboarding(); }
+  if (!apps.length) { setTop({ title: t('automations'), back: 'home', nav: 'dashboard' }); return onboarding(); }
   if (parts[0]) return automationEditor(parts[0], apps, query);
   const appId = pickApp(apps);
-  setTop({ title: t('analytics'), nav: 'analytics', actions: [h('a', { class: 'btn primary sm', href: '#/analytics/automations/new' }, icon('plus', 16), h('span', { text: t('newAutomation') }))] });
+  setTop({ title: t('automations'), back: 'home', nav: 'dashboard', appChip: true, actions: [h('a', { class: 'btn primary sm', href: '#/automations/new' }, icon('plus', 16), h('span', { text: t('newAutomation') }))] });
   const box = h('div', { class: 'stack' });
   const load = async () => {
     clear(box).appendChild(loading());
@@ -728,11 +728,11 @@ async function viewAutomations(parts, query) {
     if (!res.items.length) {
       box.appendChild(h('div', { class: 'card empty', style: 'padding:36px 20px' }, h('div', { class: 'ill' }, icon('send', 28)),
         h('h3', { text: t('noAutomations') }), h('p', { text: t('automationsIntro') }),
-        h('a', { class: 'btn primary', href: '#/analytics/automations/new' }, icon('plus', 16), t('newAutomation'))));
+        h('a', { class: 'btn primary', href: '#/automations/new' }, icon('plus', 16), t('newAutomation'))));
       return;
     }
     box.appendChild(h('div', { class: 'card' }, h('div', { class: 'list' }, res.items.map((a) => h('div', { class: 'row-item' },
-      h('a', { class: 'grow', href: '#/analytics/automations/' + encodeURIComponent(a.id) },
+      h('a', { class: 'grow', href: '#/automations/' + encodeURIComponent(a.id) },
         h('div', { class: 'title', text: a.name }),
         h('div', { class: 'hint', text: triggerText(a) }),
         h('div', { class: 'hint', text: t('sentCount', { n: num(a.sent) }) + (a.pending ? ' · ' + t('waitingCount', { n: num(a.pending) }) : '') })),
@@ -742,8 +742,7 @@ async function viewAutomations(parts, query) {
         } })))))));
   };
   load();
-  return h('div', { class: 'stack' }, analyticsTabs('automations'),
-    h('div', { class: 'hint', text: t('automationsHint') }), box);
+  return h('div', { class: 'stack' }, h('div', { class: 'hint', text: t('automationsHint') }), box);
 }
 
 /** The form of a notification an automation sends, from its template. */
@@ -772,7 +771,7 @@ async function automationEditor(id, apps, query) {
     notification: { display: 'toast', level: 'info', title: '', body: '', url: '', push: true } }
     : await api('GET', '/v1/automations/' + encodeURIComponent(id));
   if (!isNew) setCurrentApp(a.app);
-  setTop({ title: isNew ? t('newAutomation') : a.name, back: 'analytics/automations', nav: 'analytics', appChip: isNew ? true : 'static' });
+  setTop({ title: isNew ? t('newAutomation') : a.name, back: 'automations', nav: 'dashboard', appChip: isNew ? true : 'static' });
   const tr = { ...a.trigger };
   const unitOf = (m) => (m % 1440 === 0 && m ? 1440 : m % 60 === 0 && m ? 60 : 1);
   let unit = unitOf(a.delayMinutes);
@@ -895,7 +894,7 @@ async function automationEditor(id, apps, query) {
     try {
       const saved = isNew ? await api('POST', '/v1/automations', { app: a.app, ...payload }) : await api('PATCH', '/v1/automations/' + encodeURIComponent(id), payload);
       snack(t('saved'));
-      go('analytics/automations/' + encodeURIComponent(saved.id));
+      go('automations/' + encodeURIComponent(saved.id));
     } catch (ex) {
       buttons.forEach((b) => { b.disabled = false; });
       for (const fe of ex.fields || []) errors[fe.field] = fe.message;
@@ -919,7 +918,7 @@ async function automationEditor(id, apps, query) {
   };
   const del = async () => {
     if (!(await confirmDialog({ title: t('deleteAutomation'), text: t('deleteAutomationText'), confirm: t('delete'), danger: true }))) return;
-    try { await api('DELETE', '/v1/automations/' + encodeURIComponent(id)); go('analytics/automations'); } catch (err) { showError(err); }
+    try { await api('DELETE', '/v1/automations/' + encodeURIComponent(id)); go('automations'); } catch (err) { showError(err); }
   };
   const form = h('form', { class: 'stack', onsubmit: save },
     h('div', { class: 'card' }, h('div', { class: 'card-body' },
@@ -1096,10 +1095,28 @@ async function viewDashboard() {
   const app = currentApp();
   if (!app) return onboarding();
   const q = 'app=' + encodeURIComponent(app.id);
-  const [overview, recent] = await Promise.all([
+  const [overview, recent, segments, automations] = await Promise.all([
     api('GET', '/v1/overview?days=14&' + q),
     api('GET', '/v1/notifications?limit=6&' + q),
+    api('GET', '/v1/segments?count=1&' + q).then((r) => r.items).catch(() => []),
+    api('GET', '/v1/automations?' + q).then((r) => r.items).catch(() => []),
   ]);
+  // Segments and automations: the first few, with the way to all of them and to a new one.
+  const tools = (title, ic, items, row, path, newLabel, intro) => h('div', { class: 'card' },
+    h('div', { class: 'card-head' }, icon(ic, 18), h('h2', { text: title }),
+      items.length ? h('a', { class: 'btn ghost sm', href: '#/' + path }, t('viewAll')) : null,
+      items.length ? h('a', { class: 'icon-btn', href: `#/${path}/new`, title: newLabel, 'aria-label': newLabel }, icon('plus', 18)) : null),
+    items.length
+      ? h('div', { class: 'list', style: 'margin-top:8px' }, items.slice(0, 4).map(row))
+      : h('div', { class: 'empty' }, h('p', { text: intro }), h('a', { class: 'btn', href: `#/${path}/new` }, icon('plus', 16), newLabel)));
+  const segmentRow = (g) => h('div', { class: 'row-item' },
+    h('a', { class: 'grow', href: '#/segments/' + encodeURIComponent(g.id) }, h('div', { class: 'title', dir: 'auto', text: g.name })),
+    h('span', { class: 'badge plain', text: t('usersCount', { n: num(g.users ?? 0) }) }),
+    h('a', { class: 'btn sm', href: `#/compose?app=${encodeURIComponent(g.app)}&segment=${encodeURIComponent(g.id)}`, title: t('sendToSegment'), 'aria-label': t('sendToSegment') }, icon('send', 15)));
+  const automationRow = (a) => h('div', { class: 'row-item' },
+    h('a', { class: 'grow', href: '#/automations/' + encodeURIComponent(a.id) },
+      h('div', { class: 'title', dir: 'auto', text: a.name }), h('div', { class: 'hint', text: triggerText(a) })),
+    h('span', { class: 'badge ' + (a.enabled ? 'st-active' : 'plain'), text: a.enabled ? t('enabled') : t('offShort') }));
 
   const stat = (label, value, ic, sub) => h('div', { class: 'card stat' },
     h('div', { class: 'k' }, icon(ic, 15), label), h('div', { class: 'v', text: num(value) }), sub ? h('div', { class: 's', text: sub }) : null);
@@ -1126,7 +1143,10 @@ async function viewDashboard() {
         h('div', { class: 'card-head' }, h('h2', { text: t('recent') }), h('a', { class: 'btn ghost sm', href: '#/notifications' }, t('viewAll'))),
         recent.items.length
           ? h('div', { class: 'list', style: 'margin-top:8px' }, recent.items.map(notificationRow))
-          : h('div', { class: 'empty' }, h('p', { text: t('noNotifications') }), h('a', { class: 'btn primary', href: '#/compose' }, icon('plus', 16), t('newNotification'))))));
+          : h('div', { class: 'empty' }, h('p', { text: t('noNotifications') }), h('a', { class: 'btn primary', href: '#/compose' }, icon('plus', 16), t('newNotification'))))),
+    h('div', { class: 'grid two' },
+      tools(t('segments'), 'users', segments, segmentRow, 'segments', t('newSegment'), t('segmentsIntro')),
+      tools(t('automations'), 'send', automations, automationRow, 'automations', t('newAutomation'), t('automationsIntro'))));
 }
 
 function onboarding() {
@@ -1621,7 +1641,7 @@ async function viewCompose(parts, query) {
         segPick = h('div', { style: 'margin-top:12px' }, loading());
         api('GET', `/v1/segments?app=${encodeURIComponent(f.app)}&count=1`).then((r) => { segCache[f.app] = r.items; render(); }).catch(showError);
       } else if (!list.length) {
-        segPick = h('div', { class: 'hint', style: 'margin-top:12px' }, t('noSegments'), ' ', h('a', { href: '#/analytics/segments/new', text: t('newSegment') }));
+        segPick = h('div', { class: 'hint', style: 'margin-top:12px' }, t('noSegments'), ' ', h('a', { href: '#/segments/new', text: t('newSegment') }));
       } else {
         if (!list.some((g) => g.id === f.segment)) f.segment = list[0].id;
         segPick = h('div', { style: 'margin-top:12px' }, field(t('segment'), markInvalid(h('select', { class: 'select', onchange: (e) => { f.segment = e.target.value; } },
