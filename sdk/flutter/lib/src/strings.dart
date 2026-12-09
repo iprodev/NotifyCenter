@@ -1,7 +1,8 @@
 /// Labels the widgets show, in one language.
 ///
 /// Built in: English, Persian, Sorani and Kurmanji Kurdish, Arabic, Swedish,
-/// German and Turkish. Pick one with [NotifyCenterStrings.forLocale] or
+/// German, Turkish, French, Spanish, Russian, Ukrainian and Chinese
+/// (simplified). Pick one with [NotifyCenterStrings.forLocale] or
 /// pass your own to `NotifyCenterScope`.
 class NotifyCenterStrings {
   const NotifyCenterStrings({
@@ -178,6 +179,86 @@ class NotifyCenterStrings {
     weeksAgo: '{n} hf önce',
   );
 
+  static const fr = NotifyCenterStrings(
+    title: 'Notifications',
+    markAllRead: 'Tout marquer comme lu',
+    empty: 'Aucune nouvelle notification',
+    dismiss: 'Ignorer',
+    close: 'Fermer',
+    markRead: 'Marquer comme lu',
+    markUnread: 'Marquer comme non lu',
+    unreadCount: '{n} non lues',
+    now: 'maintenant',
+    minutesAgo: 'il y a {n} min',
+    hoursAgo: 'il y a {n} h',
+    daysAgo: 'il y a {n} j',
+    weeksAgo: 'il y a {n} sem.',
+  );
+
+  static const es = NotifyCenterStrings(
+    title: 'Notificaciones',
+    markAllRead: 'Marcar todo como leído',
+    empty: 'No hay notificaciones nuevas',
+    dismiss: 'Descartar',
+    close: 'Cerrar',
+    markRead: 'Marcar como leída',
+    markUnread: 'Marcar como no leída',
+    unreadCount: '{n} sin leer',
+    now: 'ahora',
+    minutesAgo: 'hace {n} min',
+    hoursAgo: 'hace {n} h',
+    daysAgo: 'hace {n} d',
+    weeksAgo: 'hace {n} sem.',
+  );
+
+  static const ru = NotifyCenterStrings(
+    title: 'Уведомления',
+    markAllRead: 'Отметить все как прочитанные',
+    empty: 'Новых уведомлений нет',
+    dismiss: 'Скрыть',
+    close: 'Закрыть',
+    markRead: 'Отметить как прочитанное',
+    markUnread: 'Отметить как непрочитанное',
+    unreadCount: 'Непрочитанных: {n}',
+    now: 'сейчас',
+    minutesAgo: '{n} мин назад',
+    hoursAgo: '{n} ч назад',
+    daysAgo: '{n} дн. назад',
+    weeksAgo: '{n} нед. назад',
+  );
+
+  static const uk = NotifyCenterStrings(
+    title: 'Сповіщення',
+    markAllRead: 'Позначити все як прочитане',
+    empty: 'Нових сповіщень немає',
+    dismiss: 'Приховати',
+    close: 'Закрити',
+    markRead: 'Позначити як прочитане',
+    markUnread: 'Позначити як непрочитане',
+    unreadCount: 'Непрочитаних: {n}',
+    now: 'зараз',
+    minutesAgo: '{n} хв тому',
+    hoursAgo: '{n} год тому',
+    daysAgo: '{n} дн. тому',
+    weeksAgo: '{n} тиж. тому',
+  );
+
+  static const zh = NotifyCenterStrings(
+    title: '通知',
+    markAllRead: '全部标为已读',
+    empty: '没有新通知',
+    dismiss: '忽略',
+    close: '关闭',
+    markRead: '标为已读',
+    markUnread: '标为未读',
+    unreadCount: '{n} 条未读',
+    now: '刚刚',
+    minutesAgo: '{n} 分钟前',
+    hoursAgo: '{n} 小时前',
+    daysAgo: '{n} 天前',
+    weeksAgo: '{n} 周前',
+  );
+
   static const Map<String, NotifyCenterStrings> builtIn = {
     'en': en,
     'fa': fa,
@@ -188,6 +269,11 @@ class NotifyCenterStrings {
     'sv': sv,
     'de': de,
     'tr': tr,
+    'fr': fr,
+    'es': es,
+    'ru': ru,
+    'uk': uk,
+    'zh': zh,
   };
 
   /// The built-in strings for a locale tag such as "fa-IR", falling back to

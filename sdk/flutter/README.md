@@ -181,7 +181,7 @@ Telegram opens the bot, the user taps **Start**, and the chat is connected. `/st
 
 ### Languages
 
-The widget labels come in English, Persian, Sorani and Kurmanji Kurdish, Arabic, Swedish, German and Turkish. Persian, Sorani and Arabic use their own digits. Pass `strings:` to the scope to use your own labels.
+The widget labels come in English, Persian, Sorani and Kurmanji Kurdish, Arabic, Swedish, German, Turkish, French, Spanish, Russian, Ukrainian and Chinese (simplified). Persian, Sorani and Arabic use their own digits. Pass `strings:` to the scope to use your own labels.
 
 ## Statistics
 

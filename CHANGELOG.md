@@ -17,6 +17,9 @@
 ### Your own devices
 - **What your own devices get**, per app in `delivery.ownerDevices` (Settings → Push → Your devices): `everyone`, only pushes that are not for particular users or a segment; `all`, every push as before; or `tests`. **New apps start with `everyone`**, so an automation that reminds each user no longer sends you one push per user; apps made before keep `all`. One browser, chat or address can choose for itself with `receives`, when it is added or with `PATCH /v1/apps/{id}/push/subscriptions/{sub}`. Tests reach all of them, and webhooks keep their own `targeted` choice.
 
+### Languages
+- **Widget labels in French, Spanish, Russian, Ukrainian and Chinese** (simplified), in the browser SDK and the Flutter package, besides English, Persian, Sorani, Kurmanji, Arabic, Swedish, German and Turkish.
+
 ## 1.9.0 — 2026-12-07
 
 Each app gets its own mail server and sender. Upgrading migrates the database by itself, and a mail server that was set for the whole server keeps working as the default.
