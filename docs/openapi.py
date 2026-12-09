@@ -326,7 +326,9 @@ paths = {
               desc="Scope: publish. Only servers can set addresses. A user has one address; a new one replaces it. An address that unsubscribed stays out (subscribed: false) unless resubscribe is true."),
     "delete": op("Remove the email address of a user", "Users", MG, resp(200, "Removed", obj({"removed": I()})), desc="Scope: publish.")},
  "/v1/users/{user}/analytics": {"parameters": [p("user"), q("app", "App ID, with the admin token")],
-    "delete": op("Delete a user's page views, events and profile", "Users", MG, resp(200, "Removed", obj({"removed": I()})), desc="Scope: manage.")},
+    "delete": op("Delete a user's page views, events and profile", "Users", MG, resp(200, "Removed", obj({"removed": I()})),
+                 desc="Scope: manage. Their page views, visits, bounces, events, amounts and conversions are taken out of the daily totals too; "
+                      "the daily estimate of unique visitors, conversions per A/B content and days older than NC_ANALYTICS_DAYS stay.")},
  "/v1/track": {"post": op("Record events of a user from your server", "Analytics", MG,
     resp(202, "Taken", obj({"accepted": I(), "notification": S(description="The notification they were credited to"), "reason": S()})),
     req=body(obj({"app": S(description="With the admin token"), "user": S(), "name": S(), "props": {"type": "object"}, "value": {"type": "number"},

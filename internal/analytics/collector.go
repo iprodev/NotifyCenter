@@ -197,6 +197,14 @@ func (c *Collector) Add(in Input) {
 	}
 }
 
+// Forget drops the visit the collector remembers for a visitor, so hits
+// after a user's statistics were deleted start a new one.
+func (c *Collector) Forget(app, visitor string) {
+	c.mu.Lock()
+	delete(c.sessions, app+"\x00"+visitor)
+	c.mu.Unlock()
+}
+
 // Current counts visitors with a hit in the last five minutes.
 func (c *Collector) Current(app string) int {
 	since := c.Now().Add(-5 * time.Minute)

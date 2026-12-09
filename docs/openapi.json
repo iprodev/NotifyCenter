@@ -2072,7 +2072,7 @@
       "session": []
      }
     ],
-    "description": "Scope: manage."
+    "description": "Scope: manage. Their page views, visits, bounces, events, amounts and conversions are taken out of the daily totals too; the daily estimate of unique visitors, conversions per A/B content and days older than NC_ANALYTICS_DAYS stay."
    }
   },
   "/v1/track": {

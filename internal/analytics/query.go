@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
@@ -266,6 +267,9 @@ func (s *Store) DeleteUser(ctx context.Context, app, user string) (int64, error)
 		return 0, err
 	}
 	defer tx.Rollback()
+	if err := subtractUser(ctx, tx, app, user); err != nil {
+		return 0, err
+	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM hits WHERE app_id = ? AND user_id = ?`, app, user)
 	if err != nil {
 		return 0, err
@@ -278,4 +282,134 @@ func (s *Store) DeleteUser(ctx context.Context, app, user string) (int64, error)
 		return 0, err
 	}
 	return n, tx.Commit()
+}
+
+// subtractUser takes a user's page views and events out of the daily
+// totals, counted the way the collector added them: page views, events,
+// visits, bounces, pages, entry pages, sources, campaigns, devices,
+// browsers, systems, countries, event counts and amounts, and the
+// conversions credited to notifications. A user's visits are theirs alone
+// (they are kept per visitor, and a signed-in user is counted by ID).
+// What cannot be told apart stays: the daily count of unique visitors is a
+// sketch that cannot forget one visitor, conversions per A/B content do
+// not record the content, and days whose raw hits were already deleted
+// (NC_ANALYTICS_DAYS) are anonymous totals.
+func subtractUser(ctx context.Context, tx *sql.Tx, app, user string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT ts, kind, name, session, path, source, medium, campaign, device, browser, os, country,
+  COALESCE(value, 0), notification FROM hits WHERE app_id = ? AND user_id = ? ORDER BY ts, id`, app, user)
+	if err != nil {
+		return err
+	}
+	type visit struct {
+		day   string
+		pages int
+	}
+	type convKey struct{ notification, name string }
+	days := map[string]*dayAgg{}
+	dims := map[dimKey]*dimAgg{}
+	convs := map[convKey]*convAgg{}
+	visits := map[int64]*visit{}
+	addDim := func(dim, day, value string, hits, sessions int, amount float64) {
+		k := dimKey{app, dim, day, value}
+		a := dims[k]
+		if a == nil {
+			a = &dimAgg{}
+			dims[k] = a
+		}
+		a.hits += hits
+		a.sessions += sessions
+		a.amount += amount
+	}
+	for rows.Next() {
+		var ts, session int64
+		var kind int
+		var name, path, source, medium, campaign, device, browser, os, country, notification string
+		var value float64
+		if err := rows.Scan(&ts, &kind, &name, &session, &path, &source, &medium, &campaign, &device, &browser, &os, &country,
+			&value, &notification); err != nil {
+			rows.Close()
+			return err
+		}
+		day := dayOf(time.UnixMilli(ts))
+		d := days[day]
+		if d == nil {
+			d = &dayAgg{}
+			days[day] = d
+		}
+		if kind == 1 {
+			d.events++
+			addDim("event", day, name, 1, 0, value)
+			if notification != "" {
+				addDim("conversion", day, notification, 1, 0, value)
+				ck := convKey{notification, name}
+				if convs[ck] == nil {
+					convs[ck] = &convAgg{}
+				}
+				convs[ck].count++
+				convs[ck].amount += value
+			}
+			continue
+		}
+		// A visit starts with its first page view; a second one makes it
+		// no longer a bounce.
+		ns := 0
+		if session != 0 {
+			v := visits[session]
+			if v == nil {
+				v = &visit{day: day}
+				visits[session] = v
+				ns = 1
+				d.sessions++
+				d.bounces++
+				addDim("entry", day, path, 0, 1, 0)
+			}
+			if v.pages++; v.pages == 2 {
+				days[v.day].bounces--
+			}
+		}
+		d.pageviews++
+		addDim("page", day, path, 1, 0, 0)
+		addDim("source", day, source, 1, ns, 0)
+		if medium != "" {
+			addDim("medium", day, medium, 1, ns, 0)
+		}
+		if campaign != "" {
+			addDim("campaign", day, campaign, 1, ns, 0)
+		}
+		addDim("device", day, device, 1, ns, 0)
+		addDim("browser", day, browser, 1, ns, 0)
+		addDim("os", day, os, 1, ns, 0)
+		addDim("country", day, country, 1, ns, 0)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for day, d := range days {
+		if _, err := tx.ExecContext(ctx, `UPDATE daily SET pageviews = MAX(0, pageviews - ?), sessions = MAX(0, sessions - ?),
+  bounces = MAX(0, bounces - ?), events = MAX(0, events - ?) WHERE app_id = ? AND day = ?`,
+			d.pageviews, d.sessions, d.bounces, d.events, app, day); err != nil {
+			return err
+		}
+	}
+	for k, a := range dims {
+		if _, err := tx.ExecContext(ctx, `UPDATE daily_dim SET hits = MAX(0, hits - ?), sessions = MAX(0, sessions - ?), amount = amount - ?
+WHERE app_id = ? AND dim = ? AND day = ? AND value = ?`, a.hits, a.sessions, a.amount, k.app, k.dim, k.day, k.value); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM daily_dim WHERE app_id = ? AND dim = ? AND day = ? AND value = ?
+  AND hits = 0 AND sessions = 0 AND ABS(amount) < 1e-9`, k.app, k.dim, k.day, k.value); err != nil {
+			return err
+		}
+	}
+	for k, c := range convs {
+		if _, err := tx.ExecContext(ctx, `UPDATE conversions SET count = MAX(0, count - ?), amount = amount - ? WHERE notification = ? AND name = ? AND app_id = ?`,
+			c.count, c.amount, k.notification, k.name, app); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM conversions WHERE notification = ? AND name = ? AND app_id = ? AND count = 0`,
+			k.notification, k.name, app); err != nil {
+			return err
+		}
+	}
+	return nil
 }
