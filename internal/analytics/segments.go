@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,9 +44,10 @@ func (s *Store) segmentSQL(app string, rules model.SegmentRules) (string, []any)
 			if min < 1 {
 				min = 1
 			}
-			q = `SELECT user_id FROM hits INDEXED BY hits_event WHERE app_id = ? AND kind = 1 AND name = ? AND ts >= ? AND user_id <> ''
+			ev, ea := eventWhere(c.EventFilter())
+			q = `SELECT user_id FROM hits INDEXED BY hits_event WHERE app_id = ? AND kind = 1 AND ` + ev + ` AND ts >= ? AND user_id <> ''
 GROUP BY user_id HAVING COUNT(*) >= ?`
-			a = []any{app, c.Event, since(c.Days), min}
+			a = append(append([]any{app}, ea...), since(c.Days), min)
 			if c.Type == model.CondDidNot {
 				q, a = all+` EXCEPT `+q, append([]any{app}, a...)
 			}
@@ -60,10 +62,14 @@ GROUP BY user_id HAVING COUNT(*) >= ?`
 				q, a = known+` EXCEPT `+has+` AND value = ?`, []any{app, app, app, c.Key, c.Value}
 			case "contains":
 				q, a = has+` AND instr(lower(value), lower(?)) > 0`, []any{app, c.Key, c.Value}
-			case "gt":
-				q, a = has+` AND CAST(value AS REAL) > CAST(? AS REAL)`, []any{app, c.Key, c.Value}
-			case "lt":
-				q, a = has+` AND CAST(value AS REAL) < CAST(? AS REAL)`, []any{app, c.Key, c.Value}
+			case "gt", "lt":
+				// Numbers, and text that is a number; never true or false.
+				op := ">"
+				if c.Op == "lt" {
+					op = "<"
+				}
+				n, _ := strconv.ParseFloat(c.Value, 64)
+				q, a = has+` AND kind <> 'boolean' AND nc_num(value) `+op+` ?`, []any{app, c.Key, n}
 			case "exists":
 				q, a = has, []any{app, c.Key}
 			case "notExists":
@@ -142,10 +148,14 @@ WHERE app_id = ? AND last_seen >= ? AND last_seen < ? ORDER BY last_seen LIMIT ?
 	return out, rows.Err()
 }
 
-// DidSince reports whether user of app did event at or after since.
-func (s *Store) DidSince(ctx context.Context, app, user, event string, since time.Time) (bool, error) {
+// DidSince reports whether user of app did an event of f after since. The
+// event that started an automation at since is not one of them, even when
+// it matches f.
+func (s *Store) DidSince(ctx context.Context, app, user string, f model.EventFilter, since time.Time) (bool, error) {
+	ev, ea := eventWhere(f)
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM hits INDEXED BY hits_user
-WHERE app_id = ? AND user_id = ? AND user_id <> '' AND ts >= ? AND kind = 1 AND name = ?)`, app, user, ms(since), event).Scan(&n)
+WHERE app_id = ? AND user_id = ? AND user_id <> '' AND ts > ? AND kind = 1 AND `+ev+`)`,
+		append([]any{app, user, ms(since)}, ea...)...).Scan(&n)
 	return n == 1, err
 }

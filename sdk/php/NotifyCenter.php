@@ -210,10 +210,11 @@ final class Client
     }
 
     /**
-     * What is known about a user, such as ['name' => 'Sara', 'plan' => 'pro'].
+     * What is known about a user, as it was given, such as
+     * ['name' => 'Sara', 'seats' => 3, 'trial' => true].
      * With the admin token, pass the app ID.
      *
-     * @return array<string, string>
+     * @return array<string, string|int|float|bool>
      */
     public function properties(string|int $user, ?string $app = null): array
     {
@@ -227,7 +228,7 @@ final class Client
      * The others stay. Returns them all.
      *
      * @param array<string, string|int|float|bool|null> $props
-     * @return array<string, string>
+     * @return array<string, string|int|float|bool>
      */
     public function setProperties(string|int $user, array $props, ?string $app = null): array
     {
@@ -459,15 +460,48 @@ final class Client
     }
 
     /**
+     * An event in total and per value of one of its properties:
+     * eventBreakdown('practice', ['by' => 'lang', 'where' => ['collection' => 'b_colours'], 'days' => 30]).
+     * Options: by, where (property => value), match ('prefix' counts every
+     * event whose name starts with $event), days, or from and to, limit, and
+     * app with the admin token. Has 'total', 'days' and 'rows' with 'value',
+     * 'hits', 'visitors', 'amount' and 'daily'.
+     *
+     * @param array<string, mixed> $options
+     * @return array<string, mixed>
+     */
+    public function eventBreakdown(string $event, array $options = []): array
+    {
+        $options['where'] = self::where($options['where'] ?? []);
+        return $this->request('GET', '/v1/analytics/events/' . rawurlencode($event) . self::query($options)) ?? [];
+    }
+
+    /**
+     * The properties an event was sent with, the most used first. Each has
+     * 'key', 'events', 'values' and 'top'.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function eventProps(string $event, ?int $days = null, ?string $app = null): array
+    {
+        return $this->request('GET', '/v1/analytics/events/' . rawurlencode($event) . '/props' . self::query(['app' => $app, 'days' => $days]))['props'] ?? [];
+    }
+
+    /**
      * A CSV file as a string, for Excel or Google Sheets. $what is days,
      * notifications, or a list of the report: page, entry, source, medium,
      * campaign, device, browser, os, country, event, conversion. Query:
-     * days, or from and to, and app with the admin token.
+     * days, or from and to, and app with the admin token. With what=event,
+     * event (and by and where, as in eventBreakdown) gives one event per
+     * day or per value of a property.
      *
-     * @param array<string, string|int> $query
+     * @param array<string, mixed> $query
      */
     public function exportCsv(string $what = 'days', array $query = []): string
     {
+        if (isset($query['where'])) {
+            $query['where'] = self::where($query['where']);
+        }
         [$status, $raw] = $this->exchange('GET', '/v1/export' . self::query(['what' => $what] + $query), null, [], true);
         if ($status >= 400) {
             self::fail($status, $raw);
@@ -494,11 +528,41 @@ final class Client
         return '/v1/users/' . rawurlencode((string) $user) . '/' . $what . self::appQuery($app);
     }
 
-    /** @param array<string, mixed> $query */
+    /** @param array<string, mixed> $query A list repeats the name. */
     private static function query(array $query): string
     {
-        $query = array_filter($query, static fn ($v) => $v !== null && $v !== '');
-        return $query === [] ? '' : '?' . http_build_query($query);
+        $pairs = [];
+        foreach ($query as $name => $value) {
+            foreach (is_array($value) ? $value : [$value] as $v) {
+                if ($v === null || $v === '') {
+                    continue;
+                }
+                $pairs[] = rawurlencode((string) $name) . '=' . rawurlencode(is_bool($v) ? ($v ? 'true' : 'false') : (string) $v);
+            }
+        }
+        return $pairs === [] ? '' : '?' . implode('&', $pairs);
+    }
+
+    /**
+     * @param array<string, mixed>|array<int, string> $where
+     * @return array<int, string>
+     */
+    private static function where(array $where): array
+    {
+        $out = [];
+        foreach ($where as $key => $value) {
+            if (is_int($key)) {
+                $out[] = (string) $value; // already "key:value"
+                continue;
+            }
+            if (is_bool($value)) {
+                $value = $value ? 'true' : 'false';
+            } elseif (is_float($value) && floor($value) === $value && abs($value) < 1e15) {
+                $value = (string) (int) $value;
+            }
+            $out[] = $key . ':' . $value;
+        }
+        return $out;
     }
 
     private static function appQuery(?string $app): string

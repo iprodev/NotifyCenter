@@ -8,10 +8,11 @@ import (
 )
 
 // Properties returns what is known about a user, such as a name or a
-// plan. With the admin token, give the app.
-func (c *Client) Properties(ctx context.Context, user, app string) (map[string]string, error) {
+// plan, as it was given: a string, a float64 or a bool. With the admin
+// token, give the app.
+func (c *Client) Properties(ctx context.Context, user, app string) (map[string]any, error) {
 	var out struct {
-		Props map[string]string `json:"props"`
+		Props map[string]any `json:"props"`
 	}
 	if err := c.do(ctx, http.MethodGet, userPath(user, "/properties", app), nil, &out, "", true); err != nil {
 		return nil, err
@@ -21,10 +22,11 @@ func (c *Client) Properties(ctx context.Context, user, app string) (map[string]s
 
 // SetProperties sets properties of a user, for {{placeholders}} in
 // notifications and for segments. Values are text, numbers or booleans;
-// nil removes one. The others stay. It returns them all.
-func (c *Client) SetProperties(ctx context.Context, user, app string, props map[string]any) (map[string]string, error) {
+// nil removes one. The others stay. It returns them all, as Properties
+// does.
+func (c *Client) SetProperties(ctx context.Context, user, app string, props map[string]any) (map[string]any, error) {
 	var out struct {
-		Props map[string]string `json:"props"`
+		Props map[string]any `json:"props"`
 	}
 	if err := c.do(ctx, http.MethodPut, userPath(user, "/properties", app), props, &out, "", true); err != nil {
 		return nil, err

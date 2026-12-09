@@ -268,6 +268,9 @@ export interface Device {
 
 export type PropValue = string | number | boolean | null;
 
+/** Property values an event must have. Compared as text: "2" matches 2. */
+export type EventProps = Record<string, string | number | boolean>;
+
 export interface UserEmail {
   user: string;
   /** With most of it hidden; empty when there is none. */
@@ -302,8 +305,11 @@ export interface Condition {
   type: 'active' | 'inactive' | 'new' | 'visited' | 'notVisited' | 'did' | 'didNot' | 'prop';
   days?: number;
   path?: string;
+  /** For paths and event names. */
   match?: 'exact' | 'prefix';
   event?: string;
+  /** For did and didNot: only events with these values. */
+  props?: EventProps;
   min?: number;
   key?: string;
   op?: 'is' | 'isNot' | 'contains' | 'gt' | 'lt' | 'exists' | 'notExists';
@@ -331,7 +337,7 @@ export interface Segment extends SegmentInput {
 }
 
 export type Trigger =
-  | { type: 'event'; event: string }
+  | { type: 'event'; event: string; match?: 'exact' | 'prefix'; props?: EventProps }
   | { type: 'pageview'; path: string; match?: 'exact' | 'prefix' }
   | { type: 'inactive'; days: number };
 
@@ -346,6 +352,10 @@ export interface AutomationInput {
   delayMinutes?: number;
   /** An event that cancels the send when the user does it meanwhile. */
   unless?: string;
+  /** prefix: any event whose name starts with unless. */
+  unlessMatch?: 'exact' | 'prefix';
+  /** Only events with these values cancel. */
+  unlessProps?: EventProps;
   cooldownDays?: number;
   enabled?: boolean;
   notification: AutomationNotification;
@@ -363,7 +373,7 @@ export interface Automation extends AutomationInput {
   updatedAt: string;
 }
 
-export type FunnelStep = { type: 'page'; path: string; match?: 'exact' | 'prefix' } | { type: 'event'; event: string };
+export type FunnelStep = { type: 'page'; path: string; match?: 'exact' | 'prefix' } | { type: 'event'; event: string; match?: 'exact' | 'prefix'; props?: EventProps };
 
 export interface FunnelInput {
   app?: string;
@@ -385,6 +395,41 @@ export interface FunnelReport extends Funnel {
   /** visitors[i] took steps 1 to i+1 in order. */
   result: { from: string; to: string; visitors: number[]; truncated?: boolean };
   keptDays: number;
+}
+
+export interface PropRow {
+  /** null for the events without the property. */
+  value: string | null;
+  hits: number;
+  visitors: number;
+  amount: number;
+  /** hits on each of the breakdown's days. */
+  daily: number[];
+}
+
+export interface EventBreakdown {
+  app: string;
+  event: string;
+  match?: 'prefix';
+  by?: string;
+  where?: Record<string, string>;
+  from: string;
+  to: string;
+  days: string[];
+  total: PropRow;
+  /** With by: the most common values first. */
+  rows: PropRow[];
+  /** Values left out of rows. */
+  more: number;
+  keptDays: number;
+}
+
+export interface EventPropKey {
+  key: string;
+  events: number;
+  /** -1 for more than 1,000. */
+  values: number;
+  top: string[];
 }
 
 export interface Retention {
@@ -438,8 +483,9 @@ export class NotifyCenter {
 
   devices(user: string | number, options?: CallOptions): Promise<Device[]>;
   deleteDevices(user: string | number, options?: CallOptions): Promise<number>;
-  properties(user: string | number, options?: CallOptions): Promise<Record<string, string>>;
-  setProperties(user: string | number, props: Record<string, PropValue>, options?: CallOptions): Promise<Record<string, string>>;
+  /** As they were given: text, numbers and booleans. */
+  properties(user: string | number, options?: CallOptions): Promise<Record<string, string | number | boolean>>;
+  setProperties(user: string | number, props: Record<string, PropValue>, options?: CallOptions): Promise<Record<string, string | number | boolean>>;
   email(user: string | number, options?: CallOptions): Promise<UserEmail>;
   setEmail(user: string | number, email: string, options?: CallOptions & { locale?: string; tags?: string[]; resubscribe?: boolean }): Promise<UserEmail>;
   deleteEmail(user: string | number, options?: CallOptions): Promise<number>;
@@ -449,8 +495,12 @@ export class NotifyCenter {
   track(user: string | number, events: TrackEvent[], options?: CallOptions): Promise<Tracked>;
   analytics(options?: CallOptions & Period & { limit?: number }): Promise<Record<string, any>>;
   retention(options?: CallOptions & { weeks?: number }): Promise<Retention>;
+  /** An event in total and per value of a property: `eventBreakdown('practice', { by: 'lang' })`. */
+  eventBreakdown(event: string, options?: CallOptions & Period & { by?: string; where?: EventProps; match?: 'exact' | 'prefix'; limit?: number }): Promise<EventBreakdown>;
+  /** The properties an event was sent with. */
+  eventProps(event: string, options?: CallOptions & Period): Promise<EventPropKey[]>;
   /** `what`: days, notifications, page, entry, source, medium, campaign, device, browser, os, country, event or conversion. */
-  exportCsv(what?: string, options?: CallOptions & Period): Promise<string>;
+  exportCsv(what?: string, options?: CallOptions & Period & { event?: string; by?: string; where?: EventProps }): Promise<string>;
 
   readonly segments: Resource<Segment, SegmentInput, { segment: Segment; users: string[] }, CallOptions & { count?: 1 }, { users?: number; signal?: AbortSignal }> & {
     preview(input: { app?: string; rules: Rules }, options?: CallOptions): Promise<{ users: number; sample: string[] }>;
@@ -462,7 +512,7 @@ export class NotifyCenter {
 
   /** Any other call of the API: `nc.request('GET', '/v1/apps')`. */
   request<T = any>(method: string, path: string, options?: {
-    query?: Record<string, string | number | boolean | undefined | null>;
+    query?: Record<string, string | number | boolean | undefined | null | (string | number)[]>;
     body?: unknown;
     idempotencyKey?: string;
     signal?: AbortSignal;

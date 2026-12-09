@@ -32,53 +32,48 @@ func (s *Store) Funnel(ctx context.Context, app string, steps []model.FunnelStep
 	if len(steps) == 0 {
 		return res, nil
 	}
-	// Only the hits that can be a step are read, in the order they happened.
+	// Only the hits that can be a step are read, in the order they happened,
+	// each with which steps it is.
 	var conds []string
-	args := []any{app, ms(from), ms(to.Add(24 * time.Hour))}
+	var cargs []any
 	for _, st := range steps {
 		switch {
 		case st.Type == model.StepEvent:
-			conds = append(conds, `(kind = 1 AND name = ?)`)
-			args = append(args, st.Event)
+			ev, ea := eventWhere(st.EventFilter())
+			conds = append(conds, `(kind = 1 AND `+ev+`)`)
+			cargs = append(cargs, ea...)
 		case st.Match == "prefix":
 			conds = append(conds, `(kind = 0 AND path >= ? AND path < ?)`)
-			args = append(args, st.Path, st.Path+"\U0010FFFF")
+			cargs = append(cargs, st.Path, st.Path+"\U0010FFFF")
 		default:
 			conds = append(conds, `(kind = 0 AND path = ?)`)
-			args = append(args, st.Path)
+			cargs = append(cargs, st.Path)
 		}
 	}
+	args := append(append([]any{}, cargs...), app, ms(from), ms(to.Add(24*time.Hour)))
+	args = append(args, cargs...)
 	rows, err := s.db.QueryContext(ctx, `
-SELECT visitor, kind, name, path FROM hits INDEXED BY hits_app_ts
+SELECT visitor, COALESCE(`+strings.Join(conds, ", 0), COALESCE(")+`, 0) FROM hits INDEXED BY hits_app_ts
 WHERE app_id = ? AND ts >= ? AND ts < ? AND (`+strings.Join(conds, " OR ")+`)
 ORDER BY ts, id`, args...)
 	if err != nil {
 		return res, err
 	}
 	defer rows.Close()
-	matches := func(st model.FunnelStep, kind int, name, path string) bool {
-		switch {
-		case st.Type == model.StepEvent:
-			return kind == 1 && name == st.Event
-		case kind != 0:
-			return false
-		case st.Match == "prefix":
-			return strings.HasPrefix(path, st.Path)
-		}
-		return path == st.Path
+	is := make([]bool, len(steps))
+	dest := make([]any, 1+len(steps))
+	var visitor string
+	dest[0] = &visitor
+	for i := range is {
+		dest[i+1] = &is[i]
 	}
 	done := map[string]int{} // steps each visitor has taken
 	for rows.Next() {
-		var visitor, name, path string
-		var kind int
-		if err := rows.Scan(&visitor, &kind, &name, &path); err != nil {
+		if err := rows.Scan(dest...); err != nil {
 			return res, err
 		}
 		n, known := done[visitor]
-		if n >= len(steps) {
-			continue
-		}
-		if !matches(steps[n], kind, name, path) {
+		if n >= len(steps) || !is[n] {
 			continue
 		}
 		if !known && len(done) >= maxFunnelVisitors {

@@ -62,7 +62,7 @@ func (s *Server) automationHits(ctx context.Context, app, user string, inputs []
 			if in.Kind == analytics.KindPageview {
 				name = analytics.PagePath(in.URL)
 			}
-			if !a.Trigger.Matches(in.Kind, name) {
+			if !a.Trigger.Matches(in.Kind, name, in.Props) {
 				continue
 			}
 			due := now.Add(time.Duration(a.DelayMinutes) * time.Minute)
@@ -213,8 +213,8 @@ func (s *Server) sendDueAutomations(ctx context.Context) (int, error) {
 			if at, ok := last[j.User]; ok && a.CooldownDays > 0 && now.Sub(at) < time.Duration(a.CooldownDays)*24*time.Hour {
 				continue
 			}
-			if a.Unless != "" {
-				did, err := s.analytics.DidSince(ctx, a.App, j.User, a.Unless, j.TriggerAt)
+			if unless, ok := a.UnlessFilter(); ok {
+				did, err := s.analytics.DidSince(ctx, a.App, j.User, unless, j.TriggerAt)
 				if err != nil {
 					return 0, err
 				}
@@ -347,12 +347,28 @@ func (s *Server) handleUpdateAutomation(w http.ResponseWriter, r *http.Request) 
 	}
 	enabled, cooldown := a.Enabled, a.CooldownDays
 	in := model.AutomationInput{App: a.App, Name: a.Name, Enabled: &enabled, Trigger: a.Trigger, DelayMinutes: a.DelayMinutes,
-		Unless: a.Unless, CooldownDays: &cooldown, Notification: a.Notification, Steps: a.Steps}
-	// Follow-ups are replaced as a whole when sent.
+		Unless: a.Unless, UnlessMatch: a.UnlessMatch, UnlessProps: a.UnlessProps, CooldownDays: &cooldown,
+		Notification: a.Notification, Steps: a.Steps}
+	// Follow-ups and property filters are replaced as a whole when sent.
 	var present map[string]json.RawMessage
 	if err := json.Unmarshal(body, &present); err == nil {
 		if _, ok := present["steps"]; ok {
 			in.Steps = nil
+		}
+		if _, ok := present["unlessProps"]; ok {
+			in.UnlessProps = nil
+		}
+		if _, ok := present["unless"]; ok {
+			in.UnlessMatch, in.UnlessProps = "", nil
+		}
+		var trig map[string]json.RawMessage
+		if json.Unmarshal(present["trigger"], &trig) == nil {
+			if _, ok := trig["props"]; ok {
+				in.Trigger.Props = nil
+			}
+			if _, ok := trig["type"]; ok {
+				in.Trigger = model.Trigger{}
+			}
 		}
 	}
 	if err := decodeStrict(body, &in); err != nil {

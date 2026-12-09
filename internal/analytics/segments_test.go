@@ -72,10 +72,10 @@ func TestSegments(t *testing.T) {
 	if err != nil || len(lapsed) != 2 || lapsed[0].User != "a" {
 		t.Fatalf("lapsed: %v %v", lapsed, err)
 	}
-	if did, err := st.DidSince(ctx, "shop", "d", "purchase", clk.t.AddDate(0, 0, -3)); err != nil || !did {
+	if did, err := st.DidSince(ctx, "shop", "d", model.EventFilter{Event: "purchase"}, clk.t.AddDate(0, 0, -3)); err != nil || !did {
 		t.Fatal("d bought within three days")
 	}
-	if did, _ := st.DidSince(ctx, "shop", "a", "purchase", clk.t.AddDate(0, 0, -3)); did {
+	if did, _ := st.DidSince(ctx, "shop", "a", model.EventFilter{Event: "purchase"}, clk.t.AddDate(0, 0, -3)); did {
 		t.Fatal("a bought ten days ago, not within three")
 	}
 }

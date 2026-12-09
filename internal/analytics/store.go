@@ -139,6 +139,9 @@ CREATE TABLE props (
   PRIMARY KEY (app_id, user_id, key)
 ) WITHOUT ROWID;
 CREATE INDEX props_value ON props(app_id, key, value);
+`, `
+-- What a property was given as: '' text, 'number' or 'boolean'.
+ALTER TABLE props ADD COLUMN kind TEXT NOT NULL DEFAULT '';
 `}
 
 // Open opens or creates the analytics database at path.

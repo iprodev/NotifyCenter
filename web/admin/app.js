@@ -498,6 +498,7 @@ async function viewAnalytics(parts, query) {
   }
   if (parts[0] === 'funnels') return viewFunnels(parts.slice(1));
   if (parts[0] === 'retention') return viewRetention();
+  if (parts[0] === 'event' && parts[1]) return viewEvent(decodeURIComponent(parts.slice(1).join('/')), query);
   setTop({ title: t('analytics'), nav: 'analytics' });
   if (!currentApp()) return onboarding();
   const appId = currentApp().id;
@@ -570,7 +571,8 @@ async function viewAnalytics(parts, query) {
             r.amount ? h('small', { class: 'tl-sub', text: `${t('value')}: ${num(Math.round(r.amount * 100) / 100)}` }) : null] }]),
       topCard(t('events'), 'click', [
         { label: t('events'), rows: L.event, col: t('event'), metric: 'hits', metricLabel: t('count'),
-          label2: (r) => [h('span', { text: r.value }), r.amount ? h('small', { class: 'tl-sub', text: `${t('value')}: ${num(Math.round(r.amount * 100) / 100)}` }) : null] }]),
+          label2: (r) => [h('a', { class: 'tl-link', href: '#/analytics/event/' + encodeURIComponent(r.value), text: r.value }),
+            r.amount ? h('small', { class: 'tl-sub', text: `${t('value')}: ${num(Math.round(r.amount * 100) / 100)}` }) : null] }]),
       h('div', { class: 'card' },
         h('div', { class: 'card-head' }, icon('users', 18), h('h2', { text: t('knownUsers') })),
         h('div', { class: 'card-body' },
@@ -584,7 +586,122 @@ async function viewAnalytics(parts, query) {
   return h('div', { class: 'stack' }, analyticsTabs(''), head, box);
 }
 
-const stepText = (st) => (st.type === 'event' ? st.event : st.path + (st.match === 'prefix' ? '*' : ''));
+/**
+ * One event: how often it happened over the days, and per value of one of
+ * its properties. A value can be opened to break it down further.
+ */
+async function viewEvent(name, query) {
+  setTop({ title: name, back: 'analytics', nav: 'analytics' });
+  if (!currentApp()) return onboarding();
+  const appId = currentApp().id;
+  let days = Number(store.get('nc-admin-an-days')) || 7;
+  let by = query.get('by') || '';
+  const where = query.getAll('where').filter((w) => w.includes(':'));
+  let mode = 'values';
+  const box = h('div', { class: 'stack' });
+  const qs = (extra = {}) => {
+    const p = new URLSearchParams({ app: appId, days: String(days) });
+    if (by) p.set('by', by);
+    where.forEach((w) => p.append('where', w));
+    Object.entries(extra).forEach(([k, v]) => p.set(k, v));
+    return p.toString();
+  };
+  // Keep the choice in the address, so it can be shared and survives a reload.
+  const remember = () => {
+    const p = new URLSearchParams();
+    if (by) p.set('by', by);
+    where.forEach((w) => p.append('where', w));
+    const next = '#/analytics/event/' + encodeURIComponent(name) + (p.toString() ? '?' + p : '');
+    if (location.hash !== next) history.replaceState(null, '', next);
+  };
+  const periods = h('div', { class: 'seg' }, AN_PERIODS.map(([d, k]) => h('button', { type: 'button', class: d === days ? 'on' : '',
+    onclick: (e) => { days = d; store.set('nc-admin-an-days', String(d)); periods.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.target)); load(); } }, t(k))));
+  const head = h('div', { class: 'an-head' }, periods,
+    h('button', { type: 'button', class: 'icon-btn', title: t('exportCsv'), 'aria-label': t('exportCsv'),
+      onclick: () => { window.location.href = '/v1/export?' + qs({ what: 'event', event: name }); } }, icon('download', 18)),
+    h('button', { type: 'button', class: 'icon-btn', title: t('refresh'), 'aria-label': t('refresh'), onclick: () => load() }, icon('refresh', 18)));
+
+  const valueText = (v) => (v === null ? t('notSet') : v === '' ? '""' : v);
+  async function load() {
+    remember();
+    clear(box).appendChild(loading());
+    let rep, keys;
+    try {
+      [rep, keys] = await Promise.all([
+        api('GET', `/v1/analytics/events/${encodeURIComponent(name)}?${qs()}`),
+        api('GET', `/v1/analytics/events/${encodeURIComponent(name)}/props?${qs()}`)]);
+    } catch (err) { clear(box).appendChild(errorBox(err, load)); return; }
+    clear(box);
+    const tot = rep.total;
+
+    // Filters in use, each removable.
+    if (where.length) {
+      box.appendChild(h('div', { class: 'chips ev-where' }, h('span', { class: 'hint', text: t('onlyWhere') }),
+        where.map((w, i) => {
+          const [k, ...v] = w.split(':');
+          return h('button', { type: 'button', class: 'chip on', title: t('remove'), onclick: () => { where.splice(i, 1); load(); } },
+            h('bdi', { text: `${k} = ${v.join(':')}` }), icon('x', 13));
+        })));
+    }
+    box.appendChild(h('div', { class: 'stats an-stats' },
+      h('div', { class: 'card stat' }, h('div', { class: 'k' }, icon('click', 15), t('count')), h('div', { class: 'v', text: num(tot.hits) })),
+      h('div', { class: 'card stat' }, h('div', { class: 'k' }, icon('users', 15), t('visitors')), h('div', { class: 'v', text: num(tot.visitors) })),
+      tot.amount ? h('div', { class: 'card stat' }, h('div', { class: 'k' }, icon('chart', 15), t('value')), h('div', { class: 'v', text: num(tot.amount) })) : null));
+    box.appendChild(h('div', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h2', { text: t('eventOverDays') }), h('span', { class: 'sub', text: t(AN_PERIODS.find(([d]) => d === days)[1]) })),
+      h('div', { class: 'card-body' }, chart(rep.days.map((d, i) => ({ day: d, hits: tot.daily[i], none: 0 })),
+        { a: 'hits', b: 'none', tip: (d) => `${d.day}: ${num(d.hits)}` }))));
+
+    // The properties to break down by.
+    const usable = keys.props.filter((k) => !where.some((w) => w.split(':')[0] === k.key));
+    const card = h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('apps', 18), h('h2', { text: t('byProp') })));
+    const body = h('div', { class: 'card-body' });
+    card.appendChild(body);
+    box.appendChild(card);
+    if (!keys.props.length) {
+      body.appendChild(h('div', { class: 'hint', text: t('noEventProps') }));
+      return;
+    }
+    body.appendChild(h('div', { class: 'chips ev-keys' }, usable.map((k) => h('button', { type: 'button', class: 'chip' + (k.key === by ? ' on' : ''),
+      onclick: () => { by = k.key === by ? '' : k.key; load(); } }, h('bdi', { text: k.key }), h('small', { text: num(k.values < 0 ? 1000 : k.values) + (k.values < 0 ? '+' : '') })))));
+    if (!by || !rep.rows.length) {
+      body.appendChild(h('div', { class: 'hint', style: 'margin-top:8px', text: by ? t('noData') : t('byPropHint') }));
+      return;
+    }
+    const modes = h('div', { class: 'seg', style: 'margin:12px 0 8px' }, [['values', t('byValue')], ['days', t('byDay')]].map(([m, l]) => h('button', {
+      type: 'button', class: m === mode ? 'on' : '', onclick: () => { mode = m; load(); } }, l)));
+    body.appendChild(modes);
+    if (mode === 'values') {
+      const max = Math.max(...rep.rows.map((r) => r.hits), 1);
+      const amounts = rep.rows.some((r) => r.amount);
+      body.appendChild(h('div', { class: 'toplist' },
+        h('div', { class: 'tl-head' }, h('span', { text: by }), h('span', { class: 'tl-nums' }, h('span', { text: t('count') }), h('span', { class: 'tl-vis', text: t('visitors') }))),
+        rep.rows.map((r) => {
+          const open = r.value === null ? null : () => { where.push(`${by}:${r.value}`); by = ''; load(); };
+          return h(open ? 'button' : 'div', { type: open ? 'button' : undefined, class: 'tl-row' + (open ? ' tl-open' : ''), onclick: open, title: open ? t('openValue') : '' },
+            h('i', { class: 'tl-bar', style: `width:${Math.max(2, (100 * r.hits) / max)}%` }),
+            h('span', { class: 'tl-label' }, h('bdi', { text: valueText(r.value) }),
+              amounts && r.amount ? h('small', { class: 'tl-sub', text: `${t('value')}: ${num(r.amount)}` }) : null),
+            h('span', { class: 'tl-nums' }, h('b', { text: num(r.hits) }), h('span', { class: 'tl-vis', text: num(r.visitors) })));
+        })));
+      body.appendChild(h('div', { class: 'hint', style: 'margin-top:8px', text: (rep.more ? t('moreValues', { n: num(rep.more) }) + ' ' : '') + t('openValueHint') }));
+    } else {
+      const top = rep.rows.slice(0, 5);
+      body.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
+        h('thead', null, h('tr', null, h('th', { text: t('day') }), top.map((r) => h('th', null, h('bdi', { text: valueText(r.value) }))), h('th', { text: t('totalWord') }))),
+        h('tbody', null, rep.days.map((d, i) => ({ d, i })).reverse().map(({ d, i }) => h('tr', null,
+          h('td', { text: dayLabel(d, true) }),
+          top.map((r) => h('td', { class: 'num', text: r.daily[i] ? num(r.daily[i]) : '·' })),
+          h('td', { class: 'num', text: num(rep.total.daily[i]) })))))));
+      if (rep.rows.length > 5) body.appendChild(h('div', { class: 'hint', style: 'margin-top:8px', text: t('topFiveByDay') }));
+    }
+    if (rep.keptDays && days > rep.keptDays) body.appendChild(h('div', { class: 'hint', style: 'margin-top:8px', text: t('keptOnly', { n: num(rep.keptDays) }) }));
+  }
+  load();
+  return h('div', { class: 'stack' }, head, box);
+}
+
+const stepText = (st) => (st.type === 'event' ? eventText(st.event, st.match, st.props) : st.path + (st.match === 'prefix' ? '*' : ''));
 
 /** Funnels: the list, or one funnel with its steps and numbers. */
 async function viewFunnels(parts) {
@@ -617,7 +734,8 @@ async function funnelPage(id, appId) {
   const result = h('div');
   const errEl = h('div', { class: 'err-text', hidden: true });
   const ready = () => steps.length >= 2 && steps.every((st) => (st.type === 'event' ? (st.event || '').trim() : (st.path || '').startsWith('/')));
-  const payload = () => steps.map((st) => (st.type === 'event' ? { type: 'event', event: (st.event || '').trim() } : { type: 'page', path: (st.path || '').trim(), match: st.match || 'exact' }));
+  const payload = () => steps.map((st) => (st.type === 'event' ? { type: 'event', event: (st.event || '').trim(), match: st.match || 'exact', ...(st.props ? { props: st.props } : {}) }
+    : { type: 'page', path: (st.path || '').trim(), match: st.match || 'exact' }));
   let timer; let run = 0;
   const count = () => {
     clearTimeout(timer);
@@ -656,12 +774,13 @@ async function funnelPage(id, appId) {
         : h('input', { class: 'input mono', dir: 'ltr', value: st.path || '', placeholder: '/pricing', 'aria-label': t('page'), oninput: (e) => { st.path = e.target.value; count(); } });
       stepsBox.appendChild(h('div', { class: 'ab-variant' },
         h('div', { class: 'ab-head' }, h('span', { class: 'ab-letter', text: num(i + 1) }),
-          h('select', { class: 'select', style: 'width:auto', 'aria-label': t('stepKind'), onchange: (e) => { st.type = e.target.value; drawSteps(); count(); } },
+          h('select', { class: 'select', style: 'width:auto', 'aria-label': t('stepKind'), onchange: (e) => { st.type = e.target.value; st.match = 'exact'; delete st.props; drawSteps(); count(); } },
             [['page', t('stepPage')], ['event', t('stepEvent')]].map(([k, l]) => h('option', { value: k, text: l, selected: st.type === k }))),
           h('span', { class: 'grow' }),
           steps.length > 2 ? h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('delete'), onclick: () => { steps.splice(i, 1); drawSteps(); count(); } }, icon('x', 18)) : null),
         value,
-        st.type === 'page' ? sw(t('includeSubpages'), st.match === 'prefix', (on) => { st.match = on ? 'prefix' : 'exact'; count(); }) : null));
+        st.type === 'page' ? sw(t('includeSubpages'), st.match === 'prefix', (on) => { st.match = on ? 'prefix' : 'exact'; count(); })
+          : [prefixSwitch(st, 'match', count), eventPropsEditor(st, 'props', count)]));
     });
     if (steps.length < 6) {
       stepsBox.appendChild(h('button', { type: 'button', class: 'btn sm', style: 'align-self:flex-start', onclick: () => { steps.push({ type: 'event', event: '' }); drawSteps(); count(); } },
@@ -751,12 +870,52 @@ const PROP_OPS = ['is', 'isNot', 'contains', 'gt', 'lt', 'exists', 'notExists'];
 // it doesn't reorder the Persian around it.
 const iso = (v) => `\u2068${v}\u2069`;
 
+/** What an event filter picks, in a line: practice* (lang = fa, level = 2). */
+function eventText(event, match, props) {
+  const p = Object.entries(props || {}).map(([k, v]) => `${k} = ${v}`).join(', ');
+  return iso(event + (match === 'prefix' ? '*' : '') + (p ? ` (${p})` : ''));
+}
+
+/**
+ * The property values an event filter asks for, edited as rows of a name
+ * and a value, up to five: obj[key] becomes { name: value }, or goes away
+ * when empty. Values are text; the server compares "2" with 2.
+ */
+function eventPropsEditor(obj, key, onChange) {
+  const rows = Object.entries(obj[key] || {}).map(([k, v]) => ({ k, v: String(v) }));
+  const box = h('div', { class: 'ev-props' });
+  const sync = () => {
+    const out = {};
+    rows.forEach((r) => { const k = r.k.trim(); const v = r.v.trim(); if (k && v) out[k] = v; });
+    if (Object.keys(out).length) obj[key] = out; else delete obj[key];
+    onChange();
+  };
+  const draw = () => {
+    clear(box);
+    rows.forEach((r, i) => box.appendChild(h('div', { class: 'ev-prop' },
+      h('input', { class: 'input mono', dir: 'ltr', placeholder: 'lang', value: r.k, maxlength: 64, autocapitalize: 'off', spellcheck: 'false', 'aria-label': t('propKey'),
+        oninput: (e) => { r.k = e.target.value; sync(); } }),
+      h('span', { class: 'ev-eq', text: '=' }),
+      h('input', { class: 'input', dir: 'auto', placeholder: 'fa', value: r.v, maxlength: 200, 'aria-label': t('propValue'), oninput: (e) => { r.v = e.target.value; sync(); } }),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('remove'), onclick: () => { rows.splice(i, 1); sync(); draw(); } }, icon('x', 16)))));
+    if (rows.length < 5) {
+      box.appendChild(h('button', { type: 'button', class: 'btn sm ghost ev-add', onclick: () => { rows.push({ k: '', v: '' }); draw(); box.querySelectorAll('input')[rows.length * 2 - 2]?.focus(); } },
+        icon('plus', 14), t(rows.length ? 'addPropFilter' : 'withProps')));
+    }
+  };
+  draw();
+  return box;
+}
+
+/** The switch for matching every event whose name starts with the one given. */
+const prefixSwitch = (obj, key, onChange) => sw(t('eventPrefix'), obj[key] === 'prefix', (on) => { obj[key] = on ? 'prefix' : 'exact'; onChange(); });
+
 function condText(c) {
   const days = t('inDays', { n: num(c.days) });
   switch (c.type) {
     case 'visited': case 'notVisited': return `${t('cond-' + c.type)} ${iso(c.path + (c.match === 'prefix' ? '*' : ''))} · ${days}`;
-    case 'did': return `${t('cond-did')} ${iso(c.event)}${c.min > 1 ? ' ×' + num(c.min) : ''} · ${days}`;
-    case 'didNot': return `${t('cond-didNot')} ${iso(c.event)} · ${days}`;
+    case 'did': return `${t('cond-did')} ${eventText(c.event, c.match, c.props)}${c.min > 1 ? ' ×' + num(c.min) : ''} · ${days}`;
+    case 'didNot': return `${t('cond-didNot')} ${eventText(c.event, c.match, c.props)} · ${days}`;
     case 'prop': return `${iso(c.key)} ${t('op-' + (c.op || 'is'))}${c.value ? ' ' + iso(c.value) : ''}`;
     default: return `${t('cond-' + c.type)} · ${days}`;
   }
@@ -823,6 +982,7 @@ async function segmentEditor(id, apps, query) {
       const set = (k, v) => { c[k] = v; refreshCount(); };
       const typeSel = h('select', { class: 'select', onchange: (e) => {
         c.type = e.target.value;
+        if (c.type !== 'did' && c.type !== 'didNot') delete c.props;
         if (c.type === 'prop') { c.op = c.op || 'is'; delete c.days; } else if (!c.days) c.days = 7;
         drawConds(); refreshCount();
       } },
@@ -835,6 +995,8 @@ async function segmentEditor(id, apps, query) {
       }
       if (c.type === 'did' || c.type === 'didNot') {
         extra.push(h('input', { class: 'input', dir: 'ltr', placeholder: 'purchase', value: c.event || '', oninput: (e) => set('event', e.target.value) }));
+        extra.push(prefixSwitch(c, 'match', refreshCount));
+        extra.push(eventPropsEditor(c, 'props', refreshCount));
         if (c.type === 'did') extra.push(h('label', { class: 'inline-field' }, t('atLeast'), h('input', { class: 'input', type: 'number', min: 1, inputmode: 'numeric', dir: 'ltr', style: 'max-width:80px', value: c.min || 1, oninput: (e) => set('min', Number(e.target.value) || 1) }), t('times')));
       }
       if (c.type === 'prop') {
@@ -889,9 +1051,9 @@ async function segmentEditor(id, apps, query) {
 
 function triggerText(a) {
   const tr = a.trigger;
-  let s = tr.type === 'event' ? t('trig-event', { e: iso(tr.event) }) : tr.type === 'pageview' ? t('trig-pageview', { p: iso(tr.path + (tr.match === 'prefix' ? '*' : '')) }) : t('trig-inactive', { n: num(tr.days) });
+  let s = tr.type === 'event' ? t('trig-event', { e: eventText(tr.event, tr.match, tr.props) }) : tr.type === 'pageview' ? t('trig-pageview', { p: iso(tr.path + (tr.match === 'prefix' ? '*' : '')) }) : t('trig-inactive', { n: num(tr.days) });
   if (a.delayMinutes) s += ' · ' + t('afterDelay', { d: delayText(a.delayMinutes) });
-  if (a.unless) s += ' · ' + t('unlessText', { e: iso(a.unless) });
+  if (a.unless) s += ' · ' + t('unlessText', { e: eventText(a.unless, a.unlessMatch, a.unlessProps) });
   if ((a.steps || []).length) s += ' · ' + t('stepsN', { n: num(a.steps.length + 1) });
   return s;
 }
@@ -972,7 +1134,8 @@ async function automationEditor(id, apps, query) {
     const typeSel = h('select', { class: 'select', onchange: (e) => { tr.type = e.target.value; drawTrigger(); } },
       ['event', 'pageview', 'inactive'].map((k) => h('option', { value: k, text: t('trigType-' + k), selected: tr.type === k })));
     trigBox.appendChild(h('div', { class: 'field' }, h('span', { class: 'label', text: t('when') }), typeSel));
-    if (tr.type === 'event') trigBox.appendChild(h('div', { class: 'field' }, h('label', { class: 'label', text: t('event') }), input(tr, 'event', { dir: 'ltr', placeholder: 'signup' })));
+    if (tr.type === 'event') trigBox.appendChild(h('div', { class: 'field' }, h('label', { class: 'label', text: t('event') }), input(tr, 'event', { dir: 'ltr', placeholder: 'signup' }),
+      prefixSwitch(tr, 'match', () => {}), eventPropsEditor(tr, 'props', () => {})));
     if (tr.type === 'pageview') trigBox.appendChild(h('div', { class: 'field' }, h('label', { class: 'label', text: t('page') }), input(tr, 'path', { dir: 'ltr', placeholder: '/pricing', class: 'input mono' }),
       sw(t('includeSubpages'), tr.match === 'prefix', (v) => { tr.match = v ? 'prefix' : 'exact'; })));
     if (tr.type === 'inactive') trigBox.appendChild(h('div', { class: 'field' }, h('label', { class: 'inline-field' }, t('notBackFor'), input(tr, 'days', { type: 'number', min: 1, max: 365, dir: 'ltr', style: 'max-width:90px' }), t('daysWord'))));
@@ -1073,6 +1236,7 @@ async function automationEditor(id, apps, query) {
     if (bad >= 0) { moreOpen = true; show(bad); return; }
     const payload = {
       name: a.name, enabled: a.enabled, trigger: tr, delayMinutes: Math.round((Number(delayVal.v) || 0) * unit), unless: a.unless || '',
+      unlessMatch: a.unlessMatch || 'exact', unlessProps: a.unlessProps || null,
       cooldownDays: Number(a.cooldownDays) || 0,
       notification: { ...msgs[0].from, ...templatePayload(msgs[0].f) },
       steps: msgs.slice(1).map((m) => ({ delayMinutes: Math.max(1, Math.round((Number(m.v) || 0) * m.unit)), notification: { ...m.from, ...templatePayload(m.f) } })),
@@ -1116,7 +1280,8 @@ async function automationEditor(id, apps, query) {
     h('div', { class: 'card' }, h('div', { class: 'card-head' }, icon('ring', 18), h('h2', { text: t('trigger') })), h('div', { class: 'card-body' },
       trigBox,
       h('div', { class: 'field' }, h('span', { class: 'label', text: t('waitBefore') }), h('div', { class: 'inline-field' }, delayIn, unitSel), h('div', { class: 'hint', text: t('waitHint') })),
-      h('div', { class: 'field' }, h('label', { class: 'label', text: t('unlessLabel') }), input(a, 'unless', { dir: 'ltr', placeholder: 'purchase' }), h('div', { class: 'hint', text: t('unlessHint') })),
+      h('div', { class: 'field' }, h('label', { class: 'label', text: t('unlessLabel') }), input(a, 'unless', { dir: 'ltr', placeholder: 'purchase' }), h('div', { class: 'hint', text: t('unlessHint') }),
+        prefixSwitch(a, 'unlessMatch', () => {}), eventPropsEditor(a, 'unlessProps', () => {})),
       h('div', { class: 'field' }, h('label', { class: 'inline-field' }, t('cooldownLabel'), input(a, 'cooldownDays', { type: 'number', min: 0, max: 365, dir: 'ltr', style: 'max-width:90px' }), t('daysWord')),
         h('div', { class: 'hint', text: t('cooldownHint') })))),
     msgBox,

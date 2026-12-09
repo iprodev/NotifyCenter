@@ -157,6 +157,9 @@ func (s *Server) handleUpdateSegment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := model.SegmentInput{App: g.App, Name: g.Name, Rules: g.Rules}
+	if sent(body, "rules") {
+		in.Rules = model.SegmentRules{} // replaced as a whole
+	}
 	if err := decodeStrict(body, &in); err != nil {
 		badJSON(w, err)
 		return

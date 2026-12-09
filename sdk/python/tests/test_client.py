@@ -116,6 +116,16 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(b2["body"], {"title": "a", "apps": ["a", "b"]})
         self.assertEqual(an["path"], "/v1/analytics?app=shop&from=2026-12-01&to=2026-12-07")
 
+    def test_breakdowns_repeat_where_in_the_query(self):
+        self.fake.answers = [{"body": {"rows": [], "props": [{"key": "lang"}]}}]
+        nc = self.client(app="shop")
+        nc.event_breakdown("practice: a", by="lang", where={"collection": "b_colours", "level": 2.0}, days=7)
+        self.assertEqual(nc.event_props("practice"), [{"key": "lang"}])
+        nc.export_csv("event", event="practice", by="lang", where={"installed": True})
+        self.assertEqual(self.fake.calls[0]["path"], "/v1/analytics/events/practice%3A%20a?app=shop&by=lang&where=collection%3Ab_colours&where=level%3A2&days=7")
+        self.assertEqual(self.fake.calls[1]["path"], "/v1/analytics/events/practice/props?app=shop")
+        self.assertEqual(self.fake.calls[2]["path"], "/v1/export?app=shop&what=event&event=practice&by=lang&where=installed%3Atrue")
+
     def test_without_an_app_nothing_is_added(self):
         self.fake.answers = [{"body": {"items": [], "nextCursor": ""}}]
         nc = self.client()

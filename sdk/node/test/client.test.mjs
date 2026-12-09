@@ -75,6 +75,18 @@ test('without an app nothing is added', async () => {
   assert.deepEqual(f.calls[1].body, { display: 'toast', title: 'T', body: 'B', target: { platforms: ['web'], users: ['7'] } });
 });
 
+test('breakdowns repeat where in the query', async () => {
+  const f = fake({ body: { rows: [], props: [{ key: 'lang' }] } });
+  const nc = client(f, { app: 'shop' });
+  await nc.eventBreakdown('practice: a', { by: 'lang', where: { collection: 'b_colours', level: 2 }, days: 7 });
+  const keys = await nc.eventProps('practice');
+  await nc.exportCsv('event', { event: 'practice', by: 'lang', where: { lang: 'fa' } });
+  assert.equal(f.calls[0].url, 'https://nc.test/v1/analytics/events/practice%3A%20a?app=shop&by=lang&days=7&where=collection%3Ab_colours&where=level%3A2');
+  assert.deepEqual(keys, [{ key: 'lang' }]);
+  assert.equal(f.calls[1].url, 'https://nc.test/v1/analytics/events/practice/props?app=shop');
+  assert.equal(f.calls[2].url, 'https://nc.test/v1/export?app=shop&what=event&event=practice&by=lang&where=lang%3Afa');
+});
+
 test('all() follows the cursor', async () => {
   const f = fake({ body: { items: [{ id: 'a' }, { id: 'b' }], nextCursor: 'c1' } }, { body: { items: [{ id: 'c' }], nextCursor: '' } });
   const ids = [];

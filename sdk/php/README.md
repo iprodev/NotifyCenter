@@ -135,6 +135,9 @@ $nc->funnel($funnel['id'], 30)['result']['visitors'];   // [964, 148]
 
 $nc->analytics(['days' => 30]);
 $nc->retention(8);
+// One event per value of one of its properties, e.g. practice by lang.
+$nc->eventBreakdown('practice', ['by' => 'lang', 'where' => ['collection' => 'b_colours'], 'days' => 30]);
+$nc->eventProps('practice');
 file_put_contents('days.csv', $nc->exportCsv('days', ['days' => 30]));
 ```
 

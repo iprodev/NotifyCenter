@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Events by property
+- **Breakdowns.** `GET /v1/analytics/events/{name}?by=lang` counts an event per value of one of its properties: hits, visitors, amount, and each day. `where=collection:b_colours` (repeatable) looks inside a value, and `GET /v1/analytics/events/{name}/props` lists the properties an event was sent with. In the panel, an event in the statistics opens into its properties and values, by value or by day.
+- **Filters by property and by name prefix** in segment conditions (`did`, `didNot`), automation triggers and `unless` (`unlessMatch`, `unlessProps`), and funnel steps: `{ "type": "did", "event": "practice", "props": { "lang": "fa" }, "min": 3, "days": 7 }`. Values compare as text, so `"2"` matches `2`. The panel edits them in each of the three.
+- **CSV**: `what=event&event=practice&by=lang`, or per day without `by`.
+- **SDKs**: `EventBreakdown`/`EventProps` (Go), `eventBreakdown`/`eventProps` (Node, PHP), `event_breakdown`/`event_props` (Python), with `where` in their CSV exports.
+- **User properties keep their type**: numbers and booleans come back as numbers and booleans (`{"installed": true}`, not `"true"`), from `identify()` and `GET`/`PUT /v1/users/{user}/properties`. `gt` and `lt` in segments compare numbers only, never `true`/`false` or text that is not a number. Properties stored before stay text until they are set again. **Go SDK**: `Properties` and `SetProperties` now return `map[string]any`; earlier versions of it cannot read a property that is a number or a boolean, so update it with the server.
+- An automation's `unless` no longer counts the event that started it, which matters when both are the same event with different properties.
+- Updating a segment's rules or a funnel's steps replaces them as a whole; before, properties of an old condition could stay in a new one at the same place.
+
 ## 1.9.0 — 2026-12-07
 
 Each app gets its own mail server and sender. Upgrading migrates the database by itself, and a mail server that was set for the whole server keeps working as the default.

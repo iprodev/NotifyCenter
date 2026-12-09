@@ -15,8 +15,11 @@ type Condition struct {
 	// Days is how far back to look; not used by prop.
 	Days  int    `json:"days,omitempty"`
 	Path  string `json:"path,omitempty"`
-	Match string `json:"match,omitempty"` // "exact" (default) or "prefix"
+	Match string `json:"match,omitempty"` // "exact" (default) or "prefix", for paths and event names
 	Event string `json:"event,omitempty"`
+	// Props, for did and didNot, counts only the events with these values:
+	// text, numbers or booleans, compared as text.
+	Props map[string]any `json:"props,omitempty"`
 	// Min is how many times at least, for did.
 	Min int `json:"min,omitempty"`
 	// Key, Op and Value compare a user property: is, isNot, contains, gt,
@@ -114,8 +117,11 @@ type Trigger struct {
 	Type  string `json:"type"`
 	Event string `json:"event,omitempty"`
 	Path  string `json:"path,omitempty"`
+	// Match is "exact" or "prefix", for the path or the event name.
 	Match string `json:"match,omitempty"`
-	Days  int    `json:"days,omitempty"`
+	// Props, for events, starts it only for events with these values.
+	Props map[string]any `json:"props,omitempty"`
+	Days  int            `json:"days,omitempty"`
 }
 
 // Message is what an automation sends: the content of a notification.
@@ -160,6 +166,10 @@ type Automation struct {
 	// Unless is an event that cancels the send when the user does it
 	// meanwhile.
 	Unless string `json:"unless,omitempty"`
+	// UnlessMatch "prefix" cancels on any event whose name starts with
+	// Unless; UnlessProps only on events with these values.
+	UnlessMatch string         `json:"unlessMatch,omitempty"`
+	UnlessProps map[string]any `json:"unlessProps,omitempty"`
 	// CooldownDays: a user gets it at most once in so many days. 7 when nil.
 	CooldownDays *int    `json:"cooldownDays,omitempty"`
 	Notification Message `json:"notification"`
@@ -226,6 +236,8 @@ type FunnelStep struct {
 	Path  string `json:"path,omitempty"`
 	Match string `json:"match,omitempty"`
 	Event string `json:"event,omitempty"`
+	// Props, for events, counts only the events with these values.
+	Props map[string]any `json:"props,omitempty"`
 }
 
 // Funnel counts how many visitors take two to six steps in order.
@@ -350,4 +362,111 @@ func (c *Client) ExportCSV(ctx context.Context, app, what string, days int) ([]b
 		return nil, err
 	}
 	return out, nil
+}
+
+// BreakdownOptions choose what EventBreakdown counts.
+type BreakdownOptions struct {
+	// By is the property to count by. Without it only the total is given.
+	By string
+	// Where keeps only the events with these property values.
+	Where map[string]string
+	// Prefix counts every event whose name starts with the one given.
+	Prefix bool
+	// Days is the period ending today (30 when 0).
+	Days int
+	// Limit is how many values to list (20 when 0, at most 200).
+	Limit int
+}
+
+// PropRow is one value of a property: how often the events with it
+// happened, by how many visitors, with their amounts, and each day.
+type PropRow struct {
+	// Value is nil for the events without the property.
+	Value    *string `json:"value"`
+	Hits     int     `json:"hits"`
+	Visitors int     `json:"visitors"`
+	Amount   float64 `json:"amount"`
+	Daily    []int   `json:"daily"`
+}
+
+// Breakdown is an event in total and per value of one of its properties.
+type Breakdown struct {
+	Event string            `json:"event"`
+	By    string            `json:"by"`
+	Where map[string]string `json:"where"`
+	From  string            `json:"from"`
+	To    string            `json:"to"`
+	// Days are the days of Daily, oldest first.
+	Days  []string  `json:"days"`
+	Total PropRow   `json:"total"`
+	Rows  []PropRow `json:"rows"`
+	// More counts the values left out of Rows.
+	More     int `json:"more"`
+	KeptDays int `json:"keptDays"`
+}
+
+// EventBreakdown counts an event, such as practice, per value of one of
+// its properties, such as lang. With the admin token, give the app.
+func (c *Client) EventBreakdown(ctx context.Context, app, event string, o BreakdownOptions) (*Breakdown, error) {
+	q := url.Values{}
+	if app != "" {
+		q.Set("app", app)
+	}
+	if o.By != "" {
+		q.Set("by", o.By)
+	}
+	for k, v := range o.Where {
+		q.Add("where", k+":"+v)
+	}
+	if o.Prefix {
+		q.Set("match", "prefix")
+	}
+	if o.Days > 0 {
+		q.Set("days", strconv.Itoa(o.Days))
+	}
+	if o.Limit > 0 {
+		q.Set("limit", strconv.Itoa(o.Limit))
+	}
+	path := "/v1/analytics/events/" + url.PathEscape(event)
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	var out Breakdown
+	if err := c.do(ctx, http.MethodGet, path, nil, &out, "", true); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// EventProp is a property an event was sent with.
+type EventProp struct {
+	Key    string `json:"key"`
+	Events int    `json:"events"`
+	// Values is how many different values it has; -1 for more than 1,000.
+	Values int `json:"values"`
+	// Top are the most common values, up to 5.
+	Top []string `json:"top"`
+}
+
+// EventProps lists the properties an event was sent with in the last days
+// days (30 when 0), the most used first.
+func (c *Client) EventProps(ctx context.Context, app, event string, days int) ([]EventProp, error) {
+	q := url.Values{}
+	if app != "" {
+		q.Set("app", app)
+	}
+	if days > 0 {
+		q.Set("days", strconv.Itoa(days))
+	}
+	path := "/v1/analytics/events/" + url.PathEscape(event) + "/props"
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	var out struct {
+		Props []EventProp `json:"props"`
+	}
+	if err := c.do(ctx, http.MethodGet, path, nil, &out, "", true); err != nil {
+		return nil, err
+	}
+	return out.Props, nil
 }

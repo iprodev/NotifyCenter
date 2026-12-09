@@ -187,7 +187,7 @@ declare namespace NotifyCenter {
     pageview(url?: string): void;
     setUser(user: string | null, userHash?: string): void;
     /** Tells the server about the user (name, plan…), for {{placeholders}} and segments. null removes a property. */
-    identify(props: Record<string, string | number | boolean | null>): Promise<Record<string, string>>;
+    identify(props: Record<string, string | number | boolean | null>): Promise<Record<string, string | number | boolean>>;
     setLocale(locale: string): void;
     setTags(tags: string[]): void;
     setVersion(version: string): void;
@@ -219,7 +219,7 @@ declare namespace NotifyCenter {
     pageview(url?: string): Instance;
     setUser(user: string | null, userHash?: string): void;
     /** Tells the server about the user (name, plan…), for {{placeholders}} and segments. null removes a property. */
-    identify(props: Record<string, string | number | boolean | null>): Promise<Record<string, string>>;
+    identify(props: Record<string, string | number | boolean | null>): Promise<Record<string, string | number | boolean>>;
     setLocale(locale: string): void;
     setTags(tags: string[]): void;
     setVersion(version: string): void;

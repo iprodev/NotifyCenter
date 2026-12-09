@@ -17,12 +17,37 @@ const (
 // PropKeyRe matches the names of user properties.
 var PropKeyRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 
+// Kinds of user property values. Text is stored with no kind.
+const (
+	PropNumber  = "number"
+	PropBoolean = "boolean"
+)
+
+// Prop is a user property as it is stored: its text and what it was.
+type Prop struct {
+	Text string
+	Kind string // "" for text, PropNumber or PropBoolean
+}
+
+// Value returns the property as it was given: text, a number or a boolean.
+func (p Prop) Value() any {
+	switch p.Kind {
+	case PropNumber:
+		if f, err := strconv.ParseFloat(p.Text, 64); err == nil {
+			return f
+		}
+	case PropBoolean:
+		return p.Text == "true"
+	}
+	return p.Text
+}
+
 // NormalizeProps turns a JSON object of user properties into what to store
-// and what to remove. Values are text, numbers or booleans; null removes a
-// property.
-func NormalizeProps(raw map[string]any) (set map[string]string, remove []string, err error) {
+// and what to remove. Values are text, numbers or booleans, and keep what
+// they are; null removes a property.
+func NormalizeProps(raw map[string]any) (set map[string]Prop, remove []string, err error) {
 	ve := &ValidationError{}
-	set = map[string]string{}
+	set = map[string]Prop{}
 	if len(raw) > MaxProps {
 		ve.add("props", "at most %d properties are allowed", MaxProps)
 	}
@@ -42,12 +67,12 @@ func NormalizeProps(raw map[string]any) (set map[string]string, remove []string,
 			} else if x == "" {
 				remove = append(remove, k)
 			} else {
-				set[k] = x
+				set[k] = Prop{Text: x}
 			}
 		case float64:
-			set[k] = strconv.FormatFloat(x, 'f', -1, 64)
+			set[k] = Prop{Text: strconv.FormatFloat(x, 'f', -1, 64), Kind: PropNumber}
 		case bool:
-			set[k] = strconv.FormatBool(x)
+			set[k] = Prop{Text: strconv.FormatBool(x), Kind: PropBoolean}
 		default:
 			ve.add("props."+key, "must be text, a number, true, false or null")
 		}

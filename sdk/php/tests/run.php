@@ -172,8 +172,8 @@ if ($admin !== '') {
     $root->call('PATCH', '/v1/apps/' . $appId, ['analytics' => ['enabled' => true]]);
     try {
         $u = 'php-more-' . bin2hex(random_bytes(4));
-        check($nc->setProperties($u, ['name' => 'سارا', 'seats' => 3, 'old' => 'x']) === ['name' => 'سارا', 'old' => 'x', 'seats' => '3'], 'setProperties stores values as text');
-        check($nc->setProperties($u, ['old' => null]) === ['name' => 'سارا', 'seats' => '3'], 'null removes a property');
+        check($nc->setProperties($u, ['name' => 'سارا', 'seats' => 3, 'trial' => true, 'old' => 'x']) === ['name' => 'سارا', 'old' => 'x', 'seats' => 3, 'trial' => true], 'setProperties keeps numbers and booleans');
+        check($nc->setProperties($u, ['old' => null, 'trial' => null]) === ['name' => 'سارا', 'seats' => 3], 'null removes a property');
         check($nc->setProperties($u, []) === $nc->properties($u), 'no properties changes nothing');
         check(($root->properties($u, $appId)['name'] ?? '') === 'سارا', 'properties with the admin token');
 
@@ -199,9 +199,11 @@ if ($admin !== '') {
         $nc->deleteSegment($seg['id']);
         check(!in_array($seg['id'], array_column($nc->segments(), 'id'), true), 'deleteSegment');
 
-        $auto = $nc->createAutomation(['name' => "Welcome $u", 'trigger' => ['type' => 'event', 'event' => 'signup'], 'delayMinutes' => 5,
+        $auto = $nc->createAutomation(['name' => "Welcome $u", 'trigger' => ['type' => 'event', 'event' => 'signup', 'props' => ['plan' => 'pro']], 'delayMinutes' => 5,
+            'unless' => 'purchase', 'unlessMatch' => 'prefix', 'unlessProps' => ['plan' => 'pro'],
             'notification' => ['title' => 'Welcome {{name|}}'], 'steps' => [['delayMinutes' => 1440, 'notification' => ['title' => 'A tip']]]]);
         check(count($auto['steps']) === 1 && $auto['enabled'] === true, 'createAutomation with a follow-up');
+        check($auto['trigger']['props'] === ['plan' => 'pro'] && $auto['unlessMatch'] === 'prefix' && $auto['unlessProps'] === ['plan' => 'pro'], 'automations with event properties');
         check($nc->updateAutomation($auto['id'], ['enabled' => false])['enabled'] === false, 'updateAutomation');
         check($nc->automation($auto['id'])['name'] === "Welcome $u" && in_array($auto['id'], array_column($nc->automations(), 'id'), true), 'automation and automations');
         $nc->deleteAutomation($auto['id']);
@@ -212,6 +214,20 @@ if ($admin !== '') {
         check($nc->updateFunnel($funnel['id'], ['name' => "Checkout $u", 'steps' => $steps])['name'] === "Checkout $u", 'updateFunnel');
         check(in_array($funnel['id'], array_column($nc->funnels(), 'id'), true), 'funnels');
         $nc->deleteFunnel($funnel['id']);
+
+        $nc->track($u, 'practice', ['lang' => 'fa', 'level' => 2]);
+        $nc->track($u, 'practice', ['lang' => 'ar', 'level' => 1]);
+        $nc->track($u, 'practice: b_colours');
+        usleep(1500000); // statistics are written every second
+        $b = $nc->eventBreakdown('practice', ['by' => 'lang', 'where' => ['level' => 2.0], 'days' => 7]);
+        check(array_map(static fn ($r) => [$r['value'], $r['hits']], $b['rows']) === [['fa', 1]] && count($b['days']) === 7, 'eventBreakdown by a property');
+        check($nc->eventBreakdown('practice', ['match' => 'prefix'])['total']['hits'] === 3, 'eventBreakdown with a prefix');
+        $keys = array_column($nc->eventProps('practice'), 'key');
+        sort($keys);
+        check($keys === ['lang', 'level'], 'eventProps');
+        check(str_starts_with(ltrim($nc->exportCsv('event', ['event' => 'practice', 'by' => 'lang', 'where' => ['level' => 1]]), "\u{FEFF}"), 'lang,count,visitors,value'), 'exportCsv of an event by a property');
+        $did = ['conditions' => [['type' => 'did', 'event' => 'practice', 'props' => ['lang' => 'fa'], 'days' => 7]]];
+        check(($nc->call('POST', '/v1/segments/preview', ['rules' => $did])['users'] ?? 0) === 1, 'segments by event properties');
 
         check(($nc->analytics(['days' => 7])['app'] ?? '') === $appId, 'analytics');
         check(is_array($nc->retention(4)), 'retention');

@@ -99,7 +99,7 @@ func (s *Server) handleUserProps(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	props, err := s.analytics.Props(r.Context(), app, user)
+	props, err := s.analytics.TypedProps(r.Context(), app, user)
 	if err != nil {
 		s.internal(w, err)
 		return

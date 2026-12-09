@@ -81,6 +81,22 @@ def _seg(value: Any) -> str:
     return urllib.parse.quote(str(value), safe="")
 
 
+def _text(v: Any) -> str:
+    if v is True or v is False:
+        return "true" if v else "false"
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v)
+
+
+def _plain(v: Any) -> str:
+    return "true" if v is True else "false" if v is False else str(v)
+
+
+def _where(where: Optional[Mapping[str, Any]]) -> List[str]:
+    return ["%s:%s" % (k, _text(v)) for k, v in (where or {}).items()]
+
+
 class _Resource:
     """Saved things with the usual calls: segments, automations, funnels."""
 
@@ -248,11 +264,11 @@ class NotifyCenter:
         """Removes them all, for example when the account is deleted. Returns how many."""
         return self.request("DELETE", "/v1/users/%s/devices" % _seg(user), query={"app": self._app(app)})["removed"]
 
-    def properties(self, user: UserID, *, app: Optional[str] = None) -> Dict[str, str]:
-        """What is known about the user: ``{"name": "Sara", "plan": "pro"}``."""
+    def properties(self, user: UserID, *, app: Optional[str] = None) -> Dict[str, Any]:
+        """What is known about the user, as it was given: ``{"name": "Sara", "seats": 3, "trial": True}``."""
         return self.request("GET", "/v1/users/%s/properties" % _seg(user), query={"app": self._app(app)})["props"]
 
-    def set_properties(self, user: UserID, props: Mapping[str, Any], *, app: Optional[str] = None) -> Dict[str, str]:
+    def set_properties(self, user: UserID, props: Mapping[str, Any], *, app: Optional[str] = None) -> Dict[str, Any]:
         """Sets properties for {{placeholders}} and segments. Others stay; ``None`` removes one."""
         return self.request("PUT", "/v1/users/%s/properties" % _seg(user), body=props, query={"app": self._app(app)})["props"]
 
@@ -300,19 +316,38 @@ class NotifyCenter:
         """The statistics report, for ``days`` ending today or from ``from_day`` to ``to_day`` (YYYY-MM-DD)."""
         return self.request("GET", "/v1/analytics", query={"app": self._app(app), "days": days, "from": from_day, "to": to_day, "limit": limit})
 
+    def event_breakdown(self, event: str, *, by: Optional[str] = None, where: Optional[Mapping[str, Any]] = None, prefix: bool = False,
+                        days: Optional[int] = None, from_day: Optional[str] = None, to_day: Optional[str] = None, limit: Optional[int] = None,
+                        app: Optional[str] = None) -> JSON:
+        """An event in total and per value of one of its properties.
+
+        ``event_breakdown("practice", by="lang", where={"collection": "b_colours"}, days=30)``.
+        With ``prefix`` it counts every event whose name starts with ``event``.
+        """
+        return self.request("GET", "/v1/analytics/events/" + _seg(event), query={
+            "app": self._app(app), "by": by, "where": _where(where), "match": "prefix" if prefix else None,
+            "days": days, "from": from_day, "to": to_day, "limit": limit})
+
+    def event_props(self, event: str, *, days: Optional[int] = None, app: Optional[str] = None) -> List[JSON]:
+        """The properties an event was sent with, the most used first."""
+        return self.request("GET", "/v1/analytics/events/%s/props" % _seg(event), query={"app": self._app(app), "days": days})["props"]
+
     def retention(self, *, weeks: Optional[int] = None, app: Optional[str] = None) -> JSON:
         """Weekly cohorts: of the users first seen in a week, how many came back in each week after."""
         return self.request("GET", "/v1/analytics/retention", query={"app": self._app(app), "weeks": weeks})
 
     def export_csv(self, what: str = "days", *, days: Optional[int] = None, from_day: Optional[str] = None, to_day: Optional[str] = None,
+                   event: Optional[str] = None, by: Optional[str] = None, where: Optional[Mapping[str, Any]] = None,
                    app: Optional[str] = None) -> str:
         """A CSV file as text.
 
         ``what`` is ``days``, ``notifications``, or a list of the report:
         page, entry, source, medium, campaign, device, browser, os,
-        country, event, conversion.
+        country, event, conversion. With ``what="event"`` and ``event``,
+        one event per day, or per value of the property ``by``.
         """
-        return self.request("GET", "/v1/export", query={"app": self._app(app), "what": what, "days": days, "from": from_day, "to": to_day}, text=True)
+        return self.request("GET", "/v1/export", query={"app": self._app(app), "what": what, "days": days, "from": from_day, "to": to_day,
+                                                       "event": event, "by": by, "where": _where(where)}, text=True)
 
     # ---- Any other call ----
 
@@ -321,13 +356,13 @@ class NotifyCenter:
         """Calls the API directly, for anything this client has no method for.
 
         ``nc.request("GET", "/v1/apps")``. ``query`` values that are ``None``
-        or empty are left out. ``safe`` says whether the call may be sent
+        or empty are left out; a list repeats the name. ``safe`` says whether the call may be sent
         again after a failure; by default everything but a POST without an
         idempotency key. With ``text`` the answer comes back as a string.
         """
         url = self.server + path
         if query:
-            pairs = [(k, "true" if v is True else "false" if v is False else str(v)) for k, v in query.items() if v is not None and v != ""]
+            pairs = [(k, _plain(x)) for k, v in query.items() for x in (v if isinstance(v, (list, tuple)) else [v]) if x is not None and x != ""]
             if pairs:
                 url += ("&" if "?" in url else "?") + urllib.parse.urlencode(pairs)
         headers = {"Authorization": "Bearer " + self._key, "Accept": "*/*" if text else "application/json", "User-Agent": self.user_agent}

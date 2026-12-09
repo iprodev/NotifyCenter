@@ -103,16 +103,30 @@ func (s *Store) DeleteSegment(ctx context.Context, id string) error {
 
 const automationCols = `a.id, a.app_id, a.name, a.enabled, a.trigger, a.delay_minutes, a.unless_event, a.cooldown_days,
   a.template, a.sent, a.last_sent_at, a.created_at, a.updated_at,
-  (SELECT COUNT(*) FROM automation_jobs j WHERE j.automation_id = a.id), a.steps`
+  (SELECT COUNT(*) FROM automation_jobs j WHERE j.automation_id = a.id), a.steps, a.unless_filter`
+
+// unlessFilter is how the cancelling event of an automation is matched,
+// besides its name.
+type unlessFilter struct {
+	Match string         `json:"match,omitempty"`
+	Props map[string]any `json:"props,omitempty"`
+}
+
+func unlessJSON(in model.AutomationInput) string {
+	if in.UnlessMatch == "" && len(in.UnlessProps) == 0 {
+		return ""
+	}
+	return mustJSON(unlessFilter{Match: in.UnlessMatch, Props: in.UnlessProps})
+}
 
 func scanAutomation(row interface{ Scan(...any) error }) (model.Automation, error) {
 	var a model.Automation
-	var trigger, template, steps string
+	var trigger, template, steps, unless string
 	var enabled int
 	var last sql.NullInt64
 	var created, updated int64
 	if err := row.Scan(&a.ID, &a.App, &a.Name, &enabled, &trigger, &a.DelayMinutes, &a.Unless, &a.CooldownDays,
-		&template, &a.Sent, &last, &created, &updated, &a.Pending, &steps); err != nil {
+		&template, &a.Sent, &last, &created, &updated, &a.Pending, &steps, &unless); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return a, ErrNotFound
 		}
@@ -122,6 +136,12 @@ func scanAutomation(row interface{ Scan(...any) error }) (model.Automation, erro
 	_ = json.Unmarshal([]byte(trigger), &a.Trigger)
 	_ = json.Unmarshal([]byte(template), &a.Notification)
 	_ = json.Unmarshal([]byte(steps), &a.Steps)
+	if unless != "" {
+		var f unlessFilter
+		if json.Unmarshal([]byte(unless), &f) == nil {
+			a.UnlessMatch, a.UnlessProps = f.Match, f.Props
+		}
+	}
 	if a.Steps == nil {
 		a.Steps = []model.AutomationStep{}
 	}
@@ -135,8 +155,8 @@ func (s *Store) CreateAutomation(ctx context.Context, in model.AutomationInput) 
 	id := "aut_" + ids.New()
 	now := ms(s.Now())
 	_, err := s.db.ExecContext(ctx, `INSERT INTO automations(id, app_id, name, enabled, trigger, delay_minutes, unless_event,
-  cooldown_days, template, steps, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, in.App, in.Name, boolInt(*in.Enabled), mustJSON(in.Trigger), in.DelayMinutes, in.Unless, *in.CooldownDays,
+  unless_filter, cooldown_days, template, steps, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, in.App, in.Name, boolInt(*in.Enabled), mustJSON(in.Trigger), in.DelayMinutes, in.Unless, unlessJSON(in), *in.CooldownDays,
 		mustJSON(templateOf(in.Notification)), stepsJSON(in.Steps), now, now)
 	if err != nil {
 		if isForeignKey(err) {
@@ -195,8 +215,8 @@ func (s *Store) UpdateAutomation(ctx context.Context, id string, in model.Automa
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx, `UPDATE automations SET name = ?, enabled = ?, trigger = ?, delay_minutes = ?, unless_event = ?,
-  cooldown_days = ?, template = ?, steps = ?, updated_at = ? WHERE id = ?`,
-		in.Name, boolInt(*in.Enabled), mustJSON(in.Trigger), in.DelayMinutes, in.Unless, *in.CooldownDays,
+  unless_filter = ?, cooldown_days = ?, template = ?, steps = ?, updated_at = ? WHERE id = ?`,
+		in.Name, boolInt(*in.Enabled), mustJSON(in.Trigger), in.DelayMinutes, in.Unless, unlessJSON(in), *in.CooldownDays,
 		mustJSON(templateOf(in.Notification)), stepsJSON(in.Steps), ms(s.Now()), id)
 	if err != nil {
 		return model.Automation{}, err

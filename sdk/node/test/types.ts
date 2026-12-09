@@ -8,7 +8,7 @@ async function main() {
   await nc.sendToUser(42, { title: 'x', push: false });
   const all: Notification[] = [];
   for await (const x of nc.all({ status: 'active' })) all.push(x);
-  const props: Record<string, string> = await nc.setProperties(42, { plan: 'pro', trial: null });
+  const props: Record<string, string | number | boolean> = await nc.setProperties(42, { plan: 'pro', trial: null });
   const hash: string = await userHash('s', 42);
   await nc.track(42, 'purchase', { plan: 'pro' }, 29);
   await nc.track(42, [{ name: 'signup' }], { app: 'x' });
@@ -22,12 +22,19 @@ async function main() {
   const leader: number | null = rep.leader;
   await nc.automations.create({ name: 'a', trigger: { type: 'inactive', days: 14 }, notification: { title: 'Back?' } });
   const csv: string = await nc.exportCsv('days', { days: 30 });
+  const bd = await nc.eventBreakdown('practice', { by: 'lang', where: { level: 2 }, days: 7 });
+  const firstValue: string | null = bd.rows[0].value;
+  const keys = await nc.eventProps('practice');
+  const seats: string | number | boolean = (await nc.properties(42)).seats;
+  await nc.segments.create({ name: 's', rules: { match: 'all', conditions: [{ type: 'did', event: 'practice', match: 'prefix', props: { lang: 'fa' }, days: 7 }] } });
+  await nc.funnels.preview({ steps: [{ type: 'event', event: 'practice', props: { lang: 'fa' } }, { type: 'event', event: 'buy' }] });
+  await nc.automations.create({ name: 'a', trigger: { type: 'event', event: 'practice', props: { lang: 'fa' } }, unlessProps: { lang: 'fa' }, notification: { title: 'x' } });
   const apps = await nc.request<{ items: { id: string }[] }>('GET', '/v1/apps');
   try { await nc.get('x'); } catch (e) { if (e instanceof NotifyCenterError && e.notFound) console.log(e.code, e.fields, e.status); }
   // @ts-expect-error title is required
   await nc.publish({ body: 'x' });
   // @ts-expect-error not a display type
   await nc.publish({ title: 'x', display: 'popup' });
-  return [all, props, hash, segs, users, v, p, leader, csv, apps];
+  return [all, props, hash, segs, users, v, p, leader, csv, apps, firstValue, keys, seats];
 }
 main();

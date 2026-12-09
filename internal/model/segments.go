@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
@@ -42,9 +43,11 @@ type Condition struct {
 	Type  string `json:"type"`
 	Days  int    `json:"days"`
 	Path  string `json:"path,omitempty"`
-	Match string `json:"match,omitempty"` // "exact" (default) or "prefix", for paths
+	Match string `json:"match,omitempty"` // "exact" (default) or "prefix", for paths and event names
 	Event string `json:"event,omitempty"`
-	Min   int    `json:"min,omitempty"` // for did: how many times, at least
+	// Props, for did and didNot, counts only the events with these values.
+	Props map[string]any `json:"props,omitempty"`
+	Min   int            `json:"min,omitempty"` // for did: how many times, at least
 	// For prop: the property, how it is compared (see PropOps) and with what.
 	Key   string `json:"key,omitempty"`
 	Op    string `json:"op,omitempty"`
@@ -134,10 +137,7 @@ func (c *Condition) normalize(field string, ve *ValidationError) {
 		}
 		c.Event, c.Min = "", 0
 	case CondDid, CondDidNot:
-		c.Event = strings.TrimSpace(c.Event)
-		if !EventNameRe.MatchString(c.Event) {
-			ve.add(field+".event", "must be an event name")
-		}
+		normalizeEventFilter(field+".event", field+".match", field+".props", &c.Event, &c.Match, &c.Props, ve)
 		if c.Type == CondDid && c.Min == 0 {
 			c.Min = 1
 		}
@@ -147,10 +147,18 @@ func (c *Condition) normalize(field string, ve *ValidationError) {
 		if c.Type == CondDidNot {
 			c.Min = 0
 		}
-		c.Path, c.Match = "", ""
+		c.Path = ""
 	default:
-		c.Path, c.Match, c.Event, c.Min = "", "", "", 0
+		c.Path, c.Match, c.Event, c.Min, c.Props = "", "", "", 0, nil
 	}
+	if c.Type == CondVisited || c.Type == CondNotVisited {
+		c.Props = nil
+	}
+}
+
+// EventFilter returns what a did or didNot condition counts.
+func (c Condition) EventFilter() EventFilter {
+	return EventFilter{Event: c.Event, Match: c.Match, Props: c.Props}
 }
 
 // Kinds of automation triggers.
@@ -165,16 +173,18 @@ type Trigger struct {
 	Type  string `json:"type"`
 	Event string `json:"event,omitempty"`
 	Path  string `json:"path,omitempty"`
-	Match string `json:"match,omitempty"` // exact or prefix
-	Days  int    `json:"days,omitempty"`
+	Match string `json:"match,omitempty"` // exact or prefix, for paths and event names
+	// Props, for events, starts it only for events with these values.
+	Props map[string]any `json:"props,omitempty"`
+	Days  int            `json:"days,omitempty"`
 }
 
 // Matches reports whether a page view (kind "pageview", name = path) or an
-// event (kind "event", name = event name) starts t.
-func (t Trigger) Matches(kind, name string) bool {
+// event (kind "event", name = event name, with props) starts t.
+func (t Trigger) Matches(kind, name string, props json.RawMessage) bool {
 	switch t.Type {
 	case TriggerEvent:
-		return kind == "event" && name == t.Event
+		return kind == "event" && EventFilter{Event: t.Event, Match: t.Match, Props: t.Props}.Matches(name, props)
 	case TriggerPageview:
 		if kind != "pageview" {
 			return false
@@ -187,6 +197,12 @@ func (t Trigger) Matches(kind, name string) bool {
 	return false
 }
 
+// UnlessFilter returns the events that cancel a send, or false when
+// nothing does.
+func (a Automation) UnlessFilter() (EventFilter, bool) {
+	return EventFilter{Event: a.Unless, Match: a.UnlessMatch, Props: a.UnlessProps}, a.Unless != ""
+}
+
 // Automation sends a notification to a user some time after something
 // they did, or did not do.
 type Automation struct {
@@ -197,8 +213,12 @@ type Automation struct {
 	Trigger Trigger `json:"trigger"`
 	// DelayMinutes waits before sending; 0 sends at once.
 	DelayMinutes int `json:"delayMinutes"`
-	// Unless cancels the send when the user does this event meanwhile.
-	Unless string `json:"unless"`
+	// Unless cancels the send when the user does this event meanwhile:
+	// one with this name, or whose name starts with it when UnlessMatch is
+	// "prefix", and with the values of UnlessProps.
+	Unless      string         `json:"unless"`
+	UnlessMatch string         `json:"unlessMatch,omitempty"`
+	UnlessProps map[string]any `json:"unlessProps,omitempty"`
 	// CooldownDays: a user gets this automation at most once in this many
 	// days. 0 allows every time.
 	CooldownDays int `json:"cooldownDays"`
@@ -229,6 +249,8 @@ type AutomationInput struct {
 	Trigger      Trigger           `json:"trigger"`
 	DelayMinutes int               `json:"delayMinutes"`
 	Unless       string            `json:"unless"`
+	UnlessMatch  string            `json:"unlessMatch"`
+	UnlessProps  map[string]any    `json:"unlessProps"`
 	CooldownDays *int              `json:"cooldownDays"`
 	Notification NotificationInput `json:"notification"`
 	Steps        []AutomationStep  `json:"steps"`
@@ -248,11 +270,8 @@ func (in *AutomationInput) Normalize(now time.Time) error {
 	t := &in.Trigger
 	switch t.Type {
 	case TriggerEvent:
-		t.Event = strings.TrimSpace(t.Event)
-		if !EventNameRe.MatchString(t.Event) {
-			ve.add("trigger.event", "must be an event name")
-		}
-		t.Path, t.Match, t.Days = "", "", 0
+		normalizeEventFilter("trigger.event", "trigger.match", "trigger.props", &t.Event, &t.Match, &t.Props, ve)
+		t.Path, t.Days = "", 0
 	case TriggerPageview:
 		t.Path = strings.TrimSpace(t.Path)
 		if !strings.HasPrefix(t.Path, "/") || len(t.Path) > 300 {
@@ -267,12 +286,12 @@ func (in *AutomationInput) Normalize(now time.Time) error {
 		if t.Match != "exact" && t.Match != "prefix" {
 			ve.add("trigger.match", `must be "exact" or "prefix"`)
 		}
-		t.Event, t.Days = "", 0
+		t.Event, t.Days, t.Props = "", 0, nil
 	case TriggerInactive:
 		if t.Days < 1 || t.Days > 365 {
 			ve.add("trigger.days", "must be 1 to 365")
 		}
-		t.Event, t.Path, t.Match = "", "", ""
+		t.Event, t.Path, t.Match, t.Props = "", "", "", nil
 	default:
 		ve.add("trigger.type", `must be "event", "pageview" or "inactive"`)
 	}
@@ -280,8 +299,13 @@ func (in *AutomationInput) Normalize(now time.Time) error {
 		ve.add("delayMinutes", "must be 0 to %d", MaxAutomationDelay)
 	}
 	in.Unless = strings.TrimSpace(in.Unless)
-	if in.Unless != "" && !EventNameRe.MatchString(in.Unless) {
-		ve.add("unless", "must be an event name")
+	if in.Unless != "" {
+		normalizeEventFilter("unless", "unlessMatch", "unlessProps", &in.Unless, &in.UnlessMatch, &in.UnlessProps, ve)
+		if in.UnlessMatch == "exact" {
+			in.UnlessMatch = ""
+		}
+	} else {
+		in.UnlessMatch, in.UnlessProps = "", nil
 	}
 	if in.CooldownDays == nil {
 		d := 7
