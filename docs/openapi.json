@@ -5100,7 +5100,7 @@
     }
    ],
    "post": {
-    "summary": "Register your own browser for every push of the app",
+    "summary": "Register your own browser for the app's pushes",
     "tags": [
      "Push administration"
     ],
@@ -5146,6 +5146,16 @@
          },
          "label": {
           "type": "string"
+         },
+         "receives": {
+          "type": "string",
+          "enum": [
+           "",
+           "all",
+           "everyone",
+           "tests"
+          ],
+          "description": "Instead of the app's delivery.ownerDevices; empty follows the app"
          }
         },
         "required": [
@@ -5155,7 +5165,8 @@
        }
       }
      }
-    }
+    },
+    "description": "It gets what the app's delivery.ownerDevices says, or what receives says."
    }
   },
   "/v1/apps/{id}/push/webhooks": {
@@ -5271,7 +5282,7 @@
     }
    ],
    "post": {
-    "summary": "Connect a Telegram chat, group or channel to every push of the app",
+    "summary": "Connect a Telegram chat, group or channel to the app's pushes",
     "tags": [
      "Push administration"
     ],
@@ -5317,6 +5328,16 @@
          },
          "label": {
           "type": "string"
+         },
+         "receives": {
+          "type": "string",
+          "enum": [
+           "",
+           "all",
+           "everyone",
+           "tests"
+          ],
+          "description": "Instead of the app's delivery.ownerDevices; empty follows the app"
          }
         },
         "required": [
@@ -5326,7 +5347,8 @@
        }
       }
      }
-    }
+    },
+    "description": "It gets what the app's delivery.ownerDevices says, or what receives says."
    }
   },
   "/v1/apps/{id}/push/email": {
@@ -5341,7 +5363,7 @@
     }
    ],
    "post": {
-    "summary": "Add an address of yours that gets every push of the app as email",
+    "summary": "Add an address of yours that gets the app's pushes as email",
     "tags": [
      "Push administration"
     ],
@@ -5391,6 +5413,16 @@
          },
          "locale": {
           "type": "string"
+         },
+         "receives": {
+          "type": "string",
+          "enum": [
+           "",
+           "all",
+           "everyone",
+           "tests"
+          ],
+          "description": "Instead of the app's delivery.ownerDevices; empty follows the app"
          }
         },
         "required": [
@@ -5401,7 +5433,7 @@
       }
      }
     },
-    "description": "A first message is sent; the address is only added when the mail server takes it."
+    "description": "A first message is sent; the address is only added when the mail server takes it. It gets what the app's delivery.ownerDevices says, or what receives says."
    }
   },
   "/v1/apps/{id}/push/subscriptions/{sub}": {
@@ -5423,6 +5455,66 @@
      }
     }
    ],
+   "patch": {
+    "summary": "Choose what one of your own devices or chats gets",
+    "tags": [
+     "Push administration"
+    ],
+    "responses": {
+     "200": {
+      "description": "Subscription",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PushSubscription"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "receives": {
+          "type": "string",
+          "enum": [
+           "",
+           "all",
+           "everyone",
+           "tests"
+          ],
+          "description": "Instead of the app's delivery.ownerDevices; empty follows the app"
+         }
+        },
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "description": "Only for your own browsers, Telegram chats and addresses (409 for users' devices and webhooks)."
+   },
    "delete": {
     "summary": "Remove a subscription",
     "tags": [
@@ -7897,6 +7989,15 @@
       ],
       "default": "fallback",
       "description": "Who gets pushed notifications as email: users without a device or chat for it, every user with an address, or nobody"
+     },
+     "ownerDevices": {
+      "type": "string",
+      "enum": [
+       "all",
+       "everyone",
+       "tests"
+      ],
+      "description": "What your own browsers, Telegram chats and addresses get: every push, only pushes not for particular users or a segment, or nothing but tests. New apps start with everyone, apps made before the setting existed have all; left out of an update, it stays"
      }
     },
     "additionalProperties": false
@@ -8837,6 +8938,15 @@
      },
      "allNotifications": {
       "type": "boolean"
+     },
+     "receives": {
+      "type": "string",
+      "enum": [
+       "all",
+       "everyone",
+       "tests"
+      ],
+      "description": "What one of your own devices or chats gets instead of the app's delivery.ownerDevices; absent when it follows the app"
      }
     },
     "additionalProperties": false

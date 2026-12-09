@@ -165,7 +165,7 @@ Notifications created with `"push": true` are also sent as push notifications wh
 | Webhooks | Discord, Slack, your own services | A webhook URL, added in the panel under Settings → Push. See [Webhooks](#webhooks) |
 | Email | Users without a device or chat, or everyone | A mail server (SMTP) in the settings, and the users' addresses from your server. See [Email](#email) |
 
-Every device is registered with the user ID it belongs to, so one user can have many browsers, phones and chats, and a notification aimed at that user reaches all of them. Subscriptions of the app's owner (your own browser, a Telegram chat, group or channel) get every push of the app, whatever its target. Telegram messages go through their own queue that keeps within Telegram's limits: about 25 messages a second in total, one a second per private chat and one every three seconds per group or channel. When Telegram still answers `429`, all Telegram sending pauses for its `retry_after` and the messages wait without using up attempts, so a push to 10,000 chats takes about seven minutes and shows as `pending` in the delivery report meanwhile. The other channels do not wait for it. Temporary failures are retried with backoff, up to six attempts over about 15 minutes. Subscriptions that the push service reports as gone are deleted, and so are ones it rejects five times.
+Every device is registered with the user ID it belongs to, so one user can have many browsers, phones and chats, and a notification aimed at that user reaches all of them. Subscriptions of the app's owner (your own browser, a Telegram chat, group or channel, an address) get what the app's [`delivery.ownerDevices`](#your-own-devices) says. Telegram messages go through their own queue that keeps within Telegram's limits: about 25 messages a second in total, one a second per private chat and one every three seconds per group or channel. When Telegram still answers `429`, all Telegram sending pauses for its `retry_after` and the messages wait without using up attempts, so a push to 10,000 chats takes about seven minutes and shows as `pending` in the delivery report meanwhile. The other channels do not wait for it. Temporary failures are retried with backoff, up to six attempts over about 15 minutes. Subscriptions that the push service reports as gone are deleted, and so are ones it rejects five times.
 
 These endpoints use the public key, like the client API, and accept `userHash`.
 
@@ -219,7 +219,7 @@ Links in an email go through [the open link](#get-v1pushopentoken), so opens are
 
 Every email to a user has an unsubscribe link and the `List-Unsubscribe` headers that mail programs use for their own button (RFC 8058). The link needs the server's public address, so without one users get no email. An address that unsubscribed is removed and remembered (as a hash, not the address): setting it again answers `{ "subscribed": false, "reason": "unsubscribed" }` and changes nothing, until you send `"resubscribe": true` because the user asked for email again.
 
-A recipient the mail server refuses counts against that address, which is removed after five refusals in a row; a wrong password, a refused sender or refused content fails the delivery without blaming the address. Your own addresses (Settings → Push → Your devices, or `POST /v1/apps/{id}/push/email`) get every push of the app.
+A recipient the mail server refuses counts against that address, which is removed after five refusals in a row; a wrong password, a refused sender or refused content fails the delivery without blaming the address. Your own addresses (Settings → Push → Your devices, or `POST /v1/apps/{id}/push/email`) get what [`delivery.ownerDevices`](#your-own-devices) says, whatever `delivery.email` is.
 
 ### Quiet hours and the daily cap
 
@@ -233,6 +233,22 @@ An app can limit when and how often its users are pushed, with `delivery` on the
 - **Daily cap.** With `maxPerDay`, a user who was already pushed that many notifications in the last 24 hours is not pushed another one (the delivery report says so), and gets at most that many automatic notifications from [automations](#automations) in 24 hours. `0` is no cap.
 
 Neither changes what the inbox shows. Notifications with `"urgent": true`, the owner's own devices and webhooks are never held or capped.
+
+### Your own devices
+
+Your own browsers, Telegram chats and addresses (Settings → Push → Your devices) get what `delivery.ownerDevices` says:
+
+| Value | What they get |
+|---|---|
+| `everyone` | Pushes that are not for particular users or a segment: announcements, not the one an automation sends each user it reminds. **The default for new apps.** |
+| `all` | Every push of the app, whoever it is for. Apps made before this setting keep this. |
+| `tests` | Nothing but the tests from `POST /v1/apps/{id}/push/test` |
+
+```json
+{ "delivery": { "ownerDevices": "all" } }
+```
+
+Left out of an update of `delivery`, it stays as it was. One device or chat can choose for itself with `receives` (same values; empty follows the app) when it is added, or later with `PATCH /v1/apps/{id}/push/subscriptions/{sub}`. Tests always reach every one of them. Webhooks choose with `targeted` and `allNotifications` instead.
 
 ### What a push contains
 
@@ -662,10 +678,11 @@ Admin token or session only.
 | `GET` | `/v1/apps/{id}/push` | `{ "fcm", "smtp", "email": { "configured", "source": "app" or "server", "from", "fromName" }, "counts": { "webpush", "fcm", "telegram", "webhook", "email", "owner", "users", "pending" }, "subscriptions": [...] }` (latest 200) |
 | `PUT` | `/v1/apps/{id}/push/fcm` | `{ "credentials": <service account JSON, as an object or a string> }`. Checked by fetching an access token |
 | `DELETE` | `/v1/apps/{id}/push/fcm` | Removes the Firebase credentials |
-| `POST` | `/v1/apps/{id}/push/owner` | `{ "subscription": <PushSubscription>, "label" }` registers your own browser for every push of the app |
+| `POST` | `/v1/apps/{id}/push/owner` | `{ "subscription": <PushSubscription>, "label", "receives" }` registers your own browser for the app's pushes ([what it gets](#your-own-devices)) |
 | `POST` | `/v1/apps/{id}/push/webhooks` | Adds a [webhook](#webhooks) |
-| `POST` | `/v1/apps/{id}/push/telegram` | `{ "chatId": "-100…" or "@channel", "label" }` connects a chat, group or channel that gets every push of the app. The bot must be in it; a confirmation message is sent first |
-| `POST` | `/v1/apps/{id}/push/email` | `{ "email": "you@example.com", "label", "locale" }` adds an address of yours that gets every push of the app as email. A first message is sent; the address is only added when the mail server takes it |
+| `POST` | `/v1/apps/{id}/push/telegram` | `{ "chatId": "-100…" or "@channel", "label", "receives" }` connects a chat, group or channel that gets the app's pushes ([what it gets](#your-own-devices)). The bot must be in it; a confirmation message is sent first |
+| `POST` | `/v1/apps/{id}/push/email` | `{ "email": "you@example.com", "label", "locale", "receives" }` adds an address of yours that gets the app's pushes as email ([what it gets](#your-own-devices)). A first message is sent; the address is only added when the mail server takes it |
+| `PATCH` | `/v1/apps/{id}/push/subscriptions/{sub}` | `{ "receives": "all" \| "everyone" \| "tests" \| "" }` chooses what one of your own devices or chats gets; `""` follows the app. `409` for users' devices and webhooks |
 | `DELETE` | `/v1/apps/{id}/push/subscriptions/{sub}` | Removes a subscription |
 | `POST` | `/v1/apps/{id}/push/test` | Sends a test right away to the owner subscriptions, or to `{ "subscription": "<id>" }`. Returns `{ "results": [{ "id", "kind", "label", "result", "error" }] }` |
 

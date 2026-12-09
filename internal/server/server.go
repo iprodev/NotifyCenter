@@ -194,6 +194,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/apps/{id}/push/email", s.admin(s.handleOwnerEmail))
 	mux.Handle("POST /v1/apps/{id}/push/owner", s.admin(s.handleOwnerWebPush))
 	mux.Handle("POST /v1/apps/{id}/push/webhooks", s.admin(s.handleCreateWebhook))
+	mux.Handle("PATCH /v1/apps/{id}/push/subscriptions/{sub}", s.admin(s.handleUpdateSubscription))
 	mux.Handle("DELETE /v1/apps/{id}/push/subscriptions/{sub}", s.admin(s.handleDeleteSubscription))
 	mux.Handle("POST /v1/apps/{id}/push/test", s.admin(s.handlePushTest))
 

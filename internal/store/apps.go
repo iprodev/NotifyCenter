@@ -40,6 +40,9 @@ func scanApp(row interface{ Scan(...any) error }) (model.App, error) {
 	if a.Delivery.Email == "" {
 		a.Delivery.Email = model.EmailFallback
 	}
+	if a.Delivery.OwnerDevices == "" {
+		a.Delivery.OwnerDevices = model.OwnerAll // apps from before the setting
+	}
 	if a.Analytics.AttributionHours == 0 {
 		a.Analytics.AttributionHours = model.DefaultAttributionHours
 	}
@@ -78,11 +81,20 @@ func (s *Store) CreateApp(ctx context.Context, in model.AppInput) (model.App, st
 	// New apps require signed user IDs unless asked otherwise: without
 	// them anyone with the public key can read any user's inbox.
 	requireSig := in.RequireSignedUsers == nil || *in.RequireSignedUsers
+	// New apps send the owner's devices only notifications for everyone,
+	// not one for each user an automation reminds.
+	delivery := model.AppDelivery{Email: model.EmailFallback}
+	if in.Delivery != nil {
+		delivery = *in.Delivery
+	}
+	if delivery.OwnerDevices == "" {
+		delivery.OwnerDevices = model.OwnerEveryone
+	}
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO apps(id, name, public_key, secret_hash, secret_hint, allowed_origins, signing_secret, require_signature, created_at, updated_at, appearance, analytics, delivery)
 		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		in.ID, in.Name, newPublicKey(), ids.Hash(secret), hint(secret), string(origins), newSigningSecret(), boolInt(requireSig), now, now,
-		appearanceJSON(in.Appearance), analyticsJSON(in.Analytics), deliveryJSON(in.Delivery))
+		appearanceJSON(in.Appearance), analyticsJSON(in.Analytics), deliveryJSON(&delivery))
 	if err != nil {
 		if isUnique(err) {
 			return model.App{}, "", ErrConflict

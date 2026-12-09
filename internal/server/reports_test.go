@@ -187,6 +187,11 @@ func TestWebhookDelivery(t *testing.T) {
 		t.Fatalf("json: %d %s", r.code, r.body)
 	}
 	secret := r.json(t)["secret"].(string)
+	// Webhooks choose with targeted and allNotifications, not as the owner's devices do.
+	hook := r.json(t)["subscription"].(map[string]any)["id"].(string)
+	if p := e.admin("PATCH", "/v1/apps/shop/push/subscriptions/"+hook, map[string]any{"receives": "tests"}); p.code != http.StatusConflict {
+		t.Fatalf("receives of a webhook: %d %s", p.code, p.body)
+	}
 	pings := take()
 	if len(pings) != 2 || pings[0].body["embeds"] == nil || pings[1].body["event"] != "ping" {
 		t.Fatalf("pings: %v", pings)

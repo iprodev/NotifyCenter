@@ -2986,10 +2986,24 @@ function settingsPush(app) {
     } catch (err) { showError(err); }
   };
 
+  // What one of your own devices or chats gets: what the app says, or its own choice.
+  const receivesSel = (sub) => {
+    const appMode = (app.delivery || {}).ownerDevices || 'all';
+    return h('select', { class: 'select sm', 'aria-label': t('ownerGetsOne'), onchange: async (e) => {
+      try {
+        await api('PATCH', `${appPath}/push/subscriptions/${encodeURIComponent(sub.id)}`, { receives: e.target.value });
+        snack(t('updated'));
+      } catch (err) { showError(err); }
+      load();
+    } }, ['', 'everyone', 'all', 'tests'].map((v) => h('option', { value: v, selected: (sub.receives || '') === v,
+      text: v ? t('ownerShort-' + v) : t('ownerAsApp', { v: t('ownerShort-' + appMode) }) })));
+  };
+
   const subRow = (sub) => h('div', { class: 'list-item static' },
     h('div', { class: 'kind', style: 'background:var(--accent-soft);color:var(--accent)' }, icon(KIND_ICON[sub.kind] || 'bell', 18)),
     h('div', { class: 'grow' },
       h('div', { class: 'ttl', dir: 'auto', text: sub.owner ? (sub.label || t('you')) : t('userN', { u: sub.user || '—' }) }),
+      sub.owner && sub.kind !== 'webhook' ? receivesSel(sub) : null,
       h('div', { class: 'meta' },
         h('span', { class: 'badge plain', text: KIND_NAME[sub.kind] || sub.kind }),
         sub.platform ? h('span', { class: 'm ltr', text: sub.platform }) : null,
@@ -3123,6 +3137,20 @@ function settingsPush(app) {
           hooks.length ? h('details', { class: 'more' }, h('summary', null, icon('chevron', 16), t('addWebhook')), h('div', null, hookForm)) : hookForm)),
     ];
 
+    // What the owner's devices get.
+    const ownerMode = (app.delivery || {}).ownerDevices || 'all';
+    const ownerErr = h('div', { class: 'err-text', hidden: true });
+    const ownerSel = h('select', { class: 'select', onchange: async (e) => {
+      ownerErr.hidden = true;
+      try {
+        const updated = await api('PATCH', appPath, { delivery: { ...(app.delivery || {}), ownerDevices: e.target.value } });
+        app.delivery = updated.delivery;
+        state.apps = null;
+        snack(t('updated'));
+        draw();
+      } catch (ex) { ownerErr.textContent = fieldErrors(ex); ownerErr.hidden = false; }
+    } }, ['everyone', 'all', 'tests'].map((m) => h('option', { value: m, text: t('owner-' + m), selected: m === ownerMode })));
+
     // This browser and the owner's Telegram chat.
     const mine = ownerPushMap()[app.id];
     const current = await browserSubscription().catch(() => null);
@@ -3232,6 +3260,9 @@ function settingsPush(app) {
         h('div', { class: 'card-head' }, h('h2', { text: t('ownerDevices') })),
         h('div', { class: 'card-body' },
           h('div', { class: 'hint', style: 'margin:-4px 0 12px', text: t('ownerDevicesHint') }),
+          h('div', { class: 'field', style: 'margin-bottom:12px' }, h('label', { class: 'label', text: t('ownerGets') }), ownerSel,
+            h('div', { class: 'hint', text: t('ownerGetsHint') })),
+          ownerErr,
           h('div', { class: 'actions-row', style: 'align-items:center' }, browserRow,
             h('button', { type: 'button', class: 'btn sm', onclick: test }, icon('send', 15), t('sendTest'))),
           testOut,

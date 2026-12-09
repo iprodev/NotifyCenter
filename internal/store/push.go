@@ -48,10 +48,13 @@ type Subscription struct {
 	// AllNotifications makes a webhook also get notifications that are not
 	// sent as push.
 	AllNotifications bool `json:"allNotifications,omitempty"`
+	// Receives is what an owner device or chat gets when it is not what
+	// its app says (delivery.ownerDevices): all, everyone or tests.
+	Receives string `json:"receives,omitempty"`
 }
 
 const subCols = `id, app_id, kind, address, keys, user_id, owner, platform, locale, version, tags, label,
-  created_at, updated_at, last_success_at, failures, last_error, all_notifications`
+  created_at, updated_at, last_success_at, failures, last_error, all_notifications, receives`
 
 func scanSub(row interface{ Scan(...any) error }) (Subscription, error) {
 	var s Subscription
@@ -60,7 +63,7 @@ func scanSub(row interface{ Scan(...any) error }) (Subscription, error) {
 	var created, updated int64
 	var success sql.NullInt64
 	err := row.Scan(&s.ID, &s.App, &s.Kind, &s.Address, &s.Keys, &s.User, &owner, &s.Platform, &s.Locale,
-		&s.Version, &tags, &s.Label, &created, &updated, &success, &s.Failures, &s.LastError, &all)
+		&s.Version, &tags, &s.Label, &created, &updated, &success, &s.Failures, &s.LastError, &all, &s.Receives)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, ErrNotFound
 	}
@@ -103,14 +106,15 @@ func (s *Store) UpsertSubscription(ctx context.Context, sub Subscription) (Subsc
 		sub.Tags = []string{}
 	}
 	_, err := s.db.ExecContext(ctx, `
-INSERT INTO push_subscriptions(id, app_id, kind, address, keys, user_id, owner, platform, locale, version, tags, label, created_at, updated_at, all_notifications)
-VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO push_subscriptions(id, app_id, kind, address, keys, user_id, owner, platform, locale, version, tags, label, created_at, updated_at, all_notifications, receives)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(app_id, kind, address) DO UPDATE SET
   keys = excluded.keys, user_id = excluded.user_id, owner = excluded.owner, platform = excluded.platform,
   locale = excluded.locale, version = excluded.version, tags = excluded.tags, label = excluded.label,
-  updated_at = excluded.updated_at, failures = 0, last_error = '', all_notifications = excluded.all_notifications`,
+  updated_at = excluded.updated_at, failures = 0, last_error = '', all_notifications = excluded.all_notifications,
+  receives = CASE WHEN excluded.owner = 0 THEN '' WHEN excluded.receives <> '' THEN excluded.receives ELSE receives END`,
 		"sub_"+ids.New(), sub.App, sub.Kind, sub.Address, sub.Keys, sub.User, boolInt(sub.Owner), sub.Platform,
-		sub.Locale, sub.Version, mustJSON(sub.Tags), sub.Label, now, now, boolInt(sub.AllNotifications))
+		sub.Locale, sub.Version, mustJSON(sub.Tags), sub.Label, now, now, boolInt(sub.AllNotifications), sub.Receives)
 	if err != nil {
 		return Subscription{}, err
 	}
@@ -124,6 +128,18 @@ DELETE FROM push_subscriptions WHERE id IN (
 	}
 	return scanSub(s.db.QueryRowContext(ctx, `SELECT `+subCols+` FROM push_subscriptions WHERE app_id = ? AND kind = ? AND address = ?`,
 		sub.App, sub.Kind, sub.Address))
+}
+
+// SetReceives sets what an owner subscription gets; "" follows its app.
+func (s *Store) SetReceives(ctx context.Context, id, receives string) (Subscription, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE push_subscriptions SET receives = ?, updated_at = ? WHERE id = ? AND owner = 1 AND kind <> 'webhook'`, receives, ms(s.Now()), id)
+	if err != nil {
+		return Subscription{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Subscription{}, ErrNotFound
+	}
+	return s.GetSubscription(ctx, id)
 }
 
 // GetSubscription loads one subscription.

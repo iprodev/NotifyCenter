@@ -97,6 +97,9 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 	if err := in.Normalize(false); writeValidation(w, err) {
 		return
 	}
+	if in.Delivery != nil && in.Delivery.OwnerDevices == "" {
+		in.Delivery.OwnerDevices = existing.Delivery.OwnerDevices
+	}
 	app, err := s.store.UpdateApp(r.Context(), existing.ID, in)
 	if s.appError(w, err) {
 		return

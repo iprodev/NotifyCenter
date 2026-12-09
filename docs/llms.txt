@@ -88,7 +88,7 @@ Add `"variants": [{"title": "…"}, {"title": "…", "body": "…", "url": "…"
 
 ## Quiet hours and daily cap
 
-`PATCH {base}/v1/apps/{id}` (admin) `{"delivery": {"quietStart": "22:00", "quietEnd": "08:00", "timeZone": "Europe/Stockholm", "maxPerDay": 3}}`: pushes due in the quiet hours wait until they end, and a user gets at most `maxPerDay` pushed notifications (and that many automatic ones) in 24 hours. `"urgent": true` on a notification ignores both.
+`PATCH {base}/v1/apps/{id}` (admin) `{"delivery": {"quietStart": "22:00", "quietEnd": "08:00", "timeZone": "Europe/Stockholm", "maxPerDay": 3}}`: pushes due in the quiet hours wait until they end, and a user gets at most `maxPerDay` pushed notifications (and that many automatic ones) in 24 hours. `"urgent": true` on a notification ignores both. `"ownerDevices"` in `delivery` is what your own browsers, chats and addresses get: `everyone` (default for new apps; pushes not for particular users or a segment), `all` or `tests`.
 
 ## User properties and placeholders
 
