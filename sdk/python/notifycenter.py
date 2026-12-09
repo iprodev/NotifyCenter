@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Union
 
-__version__ = "1.8.0"
+__version__ = "1.10.0"
 __all__ = ["NotifyCenter", "NotifyCenterError", "user_hash", "__version__"]
 
 UserID = Union[str, int]
