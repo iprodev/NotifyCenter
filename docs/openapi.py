@@ -29,6 +29,7 @@ schemas = {
                        "conversions": I(), "amount": {"type": "number"}, "conversionRate": {"type": "number"},
                        "events": arr(obj({"name": S(), "count": I(), "amount": {"type": "number"}}))}),
  "Target": obj({"users": arr(S()), "platforms": arr(S(examples=["web", "android", "ios"])), "locales": arr(S()), "tags": arr(S()),
+                "tagsMatch": S(enum=["any", "all"], default="any", description="Any one of tags is enough, or every one is needed. Only returned when all"),
                 "minVersion": S(), "maxVersion": S(), "segment": S(description="Send to a saved segment instead of users"),
                 "segmentUsers": I(description="Read only: how many users the segment had")}, desc="Empty fields do not restrict."),
  "Stats": obj({"seen": I(), "read": I(), "clicked": I(), "dismissed": I(), "pushSent": I(), "pushFailed": I(), "pushOpened": I()}),

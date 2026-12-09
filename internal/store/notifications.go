@@ -24,12 +24,13 @@ const notificationCols = `n.id, n.app_id, n.display, n.level, n.title, n.body, n
 // options is the JSON kept in the extra column: what needs no column of
 // its own.
 type options struct {
-	Variants []model.Variant `json:"variants,omitempty"`
-	Urgent   bool            `json:"urgent,omitempty"`
+	Variants  []model.Variant `json:"variants,omitempty"`
+	Urgent    bool            `json:"urgent,omitempty"`
+	TagsMatch string          `json:"tagsMatch,omitempty"`
 }
 
 func extraOf(in model.NotificationInput) string {
-	return mustJSON(options{Variants: in.Variants, Urgent: in.Urgent})
+	return mustJSON(options{Variants: in.Variants, Urgent: in.Urgent, TagsMatch: in.Target.TagsMatch})
 }
 
 // stored is a notification row plus the columns the model does not expose.
@@ -73,7 +74,7 @@ func scanNotification(row interface{ Scan(...any) error }, extra ...any) (stored
 	_ = json.Unmarshal([]byte(appearance), &n.Appearance)
 	var ex options
 	_ = json.Unmarshal([]byte(more), &ex)
-	n.Variants, n.Urgent = ex.Variants, ex.Urgent
+	n.Variants, n.Urgent, n.Target.TagsMatch = ex.Variants, ex.Urgent, ex.TagsMatch
 	if n.Variants == nil {
 		n.Variants = []model.Variant{}
 	}

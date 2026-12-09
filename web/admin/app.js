@@ -1722,7 +1722,7 @@ function fromNotification(n, duplicate) {
     startsAt: toLocalInput(n.startsAt), keepStartsAt: n.startsAt,
     endMode: n.endsAt && !duplicate ? 'custom' : 'never', endsAt: duplicate ? '' : toLocalInput(n.endsAt),
     audience: n.target.segment ? 'segment' : n.target.users.length ? 'users' : 'all', users: n.target.users.join('\n'), segment: n.target.segment || '',
-    platforms: [...n.target.platforms], locales: n.target.locales.join(', '), tags: n.target.tags.join(', '),
+    platforms: [...n.target.platforms], locales: n.target.locales.join(', '), tags: n.target.tags.join(', '), tagsAll: n.target.tagsMatch === 'all',
     minVersion: n.target.minVersion, maxVersion: n.target.maxVersion, draft: n.draft, look: lookFrom(n.appearance), urgent: !!n.urgent,
     variants: (n.variants || []).map((v) => ({ title: '', body: '', url: '', ...JSON.parse(JSON.stringify(v)) })),
   };
@@ -1733,7 +1733,7 @@ function blankForm(app) {
     app: app || '', display: 'inbox', level: 'info', title: '', body: '', format: 'text', translations: {},
     imageUrl: '', url: '', push: false, actions: [], data: '{}', priority: 0, dismissible: true, inbox: null,
     appMode: 'one', apps: [], startMode: 'now', startsAt: '', endMode: 'never', endsAt: '', audience: 'all', users: '', segment: '',
-    platforms: [], locales: '', tags: '', minVersion: '', maxVersion: '', draft: false, look: blankLook(), variants: [], urgent: false,
+    platforms: [], locales: '', tags: '', tagsAll: false, minVersion: '', maxVersion: '', draft: false, look: blankLook(), variants: [], urgent: false,
   };
 }
 
@@ -1776,7 +1776,7 @@ function buildPayload(f, { forPreview } = {}) {
   p.target = {
     users: f.audience === 'users' ? splitList(f.users) : [],
     segment: f.audience === 'segment' ? f.segment : '',
-    platforms: f.platforms, locales: splitList(f.locales), tags: splitList(f.tags),
+    platforms: f.platforms, locales: splitList(f.locales), tags: splitList(f.tags), tagsMatch: f.tagsAll ? 'all' : 'any',
     minVersion: f.minVersion.trim(), maxVersion: f.maxVersion.trim(),
   };
   p.draft = !!f.draft;
@@ -2080,6 +2080,8 @@ async function viewCompose(parts, query) {
       h('div', { class: 'row stack-sm', style: 'margin-top:14px' },
         field(t('locales'), markInvalid(bind(f, 'locales', { dir: 'ltr', placeholder: t('localesHint'), autocapitalize: 'off' }), 'target.locales'), { error: err('target.locales') }),
         field(t('tags'), markInvalid(bind(f, 'tags', { dir: 'ltr', placeholder: t('tagsHint'), autocapitalize: 'off' }), 'target.tags'), { error: err('target.tags') })),
+      h('label', { class: 'check', style: 'margin-top:10px' },
+        h('input', { type: 'checkbox', checked: !!f.tagsAll, onchange: (e) => { f.tagsAll = e.target.checked; } }), h('span', { text: t('tagsAll') })),
       h('div', { class: 'row', style: 'margin-top:14px' },
         field(t('minVersion'), markInvalid(bind(f, 'minVersion', { dir: 'ltr', placeholder: '1.0.0', inputmode: 'decimal' }), 'target.minVersion'), { error: err('target.minVersion') }),
         field(t('maxVersion'), markInvalid(bind(f, 'maxVersion', { dir: 'ltr', placeholder: '2.9.9', inputmode: 'decimal' }), 'target.maxVersion'), { error: err('target.maxVersion') })),
@@ -2217,7 +2219,7 @@ async function viewDetail(parts) {
   if (tg.users.length) targetBits.push(t('usersCount', { n: num(tg.users.length) }));
   if (tg.platforms.length) targetBits.push(tg.platforms.join(', '));
   if (tg.locales.length) targetBits.push(tg.locales.join(', '));
-  if (tg.tags.length) targetBits.push('#' + tg.tags.join(' #'));
+  if (tg.tags.length) targetBits.push('#' + tg.tags.join(tg.tagsMatch === 'all' ? ' + #' : ' #'));
   if (tg.minVersion || tg.maxVersion) targetBits.push(`${tg.minVersion || '…'} – ${tg.maxVersion || '…'}`);
 
   const preview = previewPanel(() => previewInput(n), Object.keys(n.translations), { variants: (n.variants || []).length });

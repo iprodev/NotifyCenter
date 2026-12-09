@@ -320,6 +320,7 @@ const en = {
   ownerGets: 'What they get', 'owner-everyone': 'Only notifications for everyone', 'owner-all': 'Everything, also notifications for one user', 'owner-tests': 'Only tests',
   ownerGetsHint: 'Automations send each user a notification of their own; with “Everything” you get one for every user.',
   'ownerShort-everyone': 'For everyone', 'ownerShort-all': 'Everything', 'ownerShort-tests': 'Tests only', ownerAsApp: 'As the app: {v}', ownerGetsOne: 'What this one gets',
+  tagsAll: 'Only clients with every one of these tags (otherwise one is enough)',
 };
 
 const fa = {
@@ -623,6 +624,7 @@ const fa = {
   ownerGets: 'چه چیزی دریافت کنند', 'owner-everyone': 'فقط اعلان‌های همگانی', 'owner-all': 'همه‌چیز، حتی اعلان‌های یک کاربر', 'owner-tests': 'فقط پیام‌های آزمایشی',
   ownerGetsHint: 'ارسال خودکار برای هر کاربر اعلانی جدا می‌فرستد؛ با «همه‌چیز» برای هر کاربر یکی هم به شما می‌رسد.',
   'ownerShort-everyone': 'همگانی', 'ownerShort-all': 'همه‌چیز', 'ownerShort-tests': 'فقط آزمایشی', ownerAsApp: 'مثل اپ: {v}', ownerGetsOne: 'این یکی چه دریافت کند',
+  tagsAll: 'فقط کلاینت‌هایی که همه‌ی این برچسب‌ها را دارند (وگرنه یکی کافی است)',
 };
 
 // Central Kurdish (Sorani).
@@ -924,6 +926,7 @@ const ckb = {
   ownerGets: 'چی وەربگرن', 'owner-everyone': 'تەنها ئاگادارکردنەوە گشتییەکان', 'owner-all': 'هەموو شتێک، تەنانەت ئاگادارکردنەوەی یەک بەکارهێنەر', 'owner-tests': 'تەنها نامەی تاقیکردنەوە',
   ownerGetsHint: 'ناردنی خۆکار بۆ هەر بەکارهێنەرێک ئاگادارکردنەوەیەکی جیا دەنێرێت؛ بە «هەموو شتێک» بۆ هەر بەکارهێنەرێک یەکێکیش بە تۆ دەگات.',
   'ownerShort-everyone': 'گشتی', 'ownerShort-all': 'هەموو شتێک', 'ownerShort-tests': 'تەنها تاقیکردنەوە', ownerAsApp: 'وەک ئەپ: {v}', ownerGetsOne: 'ئەمە چی وەربگرێت',
+  tagsAll: 'تەنها ئەو کلایەنتانەی هەموو ئەم تاگانەیان هەیە (ئەگینا یەکێک بەسە)',
 };
 
 const dicts = { en, fa, ckb };

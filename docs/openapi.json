@@ -6930,6 +6930,15 @@
        "type": "string"
       }
      },
+     "tagsMatch": {
+      "type": "string",
+      "enum": [
+       "any",
+       "all"
+      ],
+      "default": "any",
+      "description": "Any one of tags is enough, or every one is needed. Only returned when all"
+     },
      "minVersion": {
       "type": "string"
      },

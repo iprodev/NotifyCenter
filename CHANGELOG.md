@@ -11,6 +11,9 @@
 - An automation's `unless` no longer counts the event that started it, which matters when both are the same event with different properties.
 - Updating a segment's rules or a funnel's steps replaces them as a whole; before, properties of an old condition could stay in a new one at the same place.
 
+### Tags
+- **`target.tagsMatch`**: `any` (the default, as before) reaches a client with one of `target.tags`, `all` only one with every one of them. The panel has it under the tags of a notification, and the targeting docs now say how tags match.
+
 ### Your own devices
 - **What your own devices get**, per app in `delivery.ownerDevices` (Settings → Push → Your devices): `everyone`, only pushes that are not for particular users or a segment; `all`, every push as before; or `tests`. **New apps start with `everyone`**, so an automation that reminds each user no longer sends you one push per user; apps made before keep `all`. One browser, chat or address can choose for itself with `receives`, when it is added or with `PATCH /v1/apps/{id}/push/subscriptions/{sub}`. Tests reach all of them, and webhooks keep their own `targeted` choice.
 

@@ -33,6 +33,12 @@ const (
 	MaxTTL          = 10 * 365 * 24 * 3600
 )
 
+// How target.tags match the tags a client sends.
+const (
+	TagsAny = "any" // one of them (the default)
+	TagsAll = "all" // every one of them
+)
+
 var (
 	appIDRe    = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$`)
 	actionIDRe = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,40}$`)
@@ -380,6 +386,16 @@ func normalizeTarget(t *Target, ve *ValidationError) {
 	}
 	if len(t.Tags) > MaxListItems {
 		ve.add("target.tags", "at most %d tags are allowed", MaxListItems)
+	}
+	switch t.TagsMatch = strings.ToLower(strings.TrimSpace(t.TagsMatch)); t.TagsMatch {
+	case "", TagsAny:
+		t.TagsMatch = ""
+	case TagsAll:
+		if len(t.Tags) < 2 {
+			t.TagsMatch = "" // one tag or none: all and any are the same
+		}
+	default:
+		ve.add("target.tagsMatch", "must be any or all")
 	}
 
 	t.MinVersion = strings.TrimSpace(t.MinVersion)

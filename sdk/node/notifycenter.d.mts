@@ -39,6 +39,8 @@ export interface Target {
   platforms?: string[];
   locales?: string[];
   tags?: string[];
+  /** "any" (the default): one of tags is enough; "all": every one is needed. */
+  tagsMatch?: 'any' | 'all';
   minVersion?: string;
   maxVersion?: string;
   /** Read-only: how many users the segment had when it was sent. */

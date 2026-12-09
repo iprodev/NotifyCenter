@@ -143,12 +143,14 @@ type Translation struct {
 
 // Target narrows who receives a notification. Empty fields do not restrict.
 type Target struct {
-	Users      []string `json:"users,omitempty"`
-	Platforms  []string `json:"platforms,omitempty"`
-	Locales    []string `json:"locales,omitempty"`
-	Tags       []string `json:"tags,omitempty"`
-	MinVersion string   `json:"minVersion,omitempty"`
-	MaxVersion string   `json:"maxVersion,omitempty"`
+	Users     []string `json:"users,omitempty"`
+	Platforms []string `json:"platforms,omitempty"`
+	Locales   []string `json:"locales,omitempty"`
+	Tags      []string `json:"tags,omitempty"`
+	// TagsMatch is "any" (the default: one of Tags is enough) or "all".
+	TagsMatch  string `json:"tagsMatch,omitempty"`
+	MinVersion string `json:"minVersion,omitempty"`
+	MaxVersion string `json:"maxVersion,omitempty"`
 	// Segment sends to the users of a saved segment (its ID), worked out
 	// when the notification is created. Not with Users.
 	Segment string `json:"segment,omitempty"`

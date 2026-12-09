@@ -48,7 +48,7 @@ func Matches(t model.Target, c model.ClientContext) bool {
 	if len(t.Locales) > 0 && !localeMatches(t.Locales, model.NormalizeLocale(c.Locale)) {
 		return false
 	}
-	if len(t.Tags) > 0 && !anyTag(t.Tags, c.Tags) {
+	if len(t.Tags) > 0 && !tagsMatch(t, c.Tags) {
 		return false
 	}
 	return version.InRange(c.Version, t.MinVersion, t.MaxVersion)
@@ -65,6 +65,20 @@ func localeMatches(targets []string, locale string) bool {
 		}
 	}
 	return false
+}
+
+// tagsMatch reports whether a client with the tags have is in the target:
+// with one of its tags, or with every one when TagsMatch is all.
+func tagsMatch(t model.Target, have []string) bool {
+	if t.TagsMatch == model.TagsAll {
+		for _, tag := range t.Tags {
+			if !anyTag([]string{tag}, have) {
+				return false
+			}
+		}
+		return true
+	}
+	return anyTag(t.Tags, have)
 }
 
 func anyTag(targets, have []string) bool {

@@ -287,7 +287,7 @@ A **Web Push** message is encrypted JSON (`aes128gcm`, RFC 8291) for the service
 | `dismissible` | bool | `true` | |
 | `inbox` | bool | `true` for inbox and toast, `false` for banner and modal | Also list the notification in the inbox |
 | `appearance` | object | `{}` | [Display settings](#display-settings) of a toast, banner or modal: `position`, `size`, `duration`, `delay`. Unset fields use the app's defaults |
-| `target` | object | everyone | `{ "users": [], "segment": "", "platforms": [], "locales": [], "tags": [], "minVersion": "", "maxVersion": "" }`. Empty fields don't restrict. Up to 10,000 users, or one [segment](#segments) instead |
+| `target` | object | everyone | `{ "users": [], "segment": "", "platforms": [], "locales": [], "tags": [], "tagsMatch": "any", "minVersion": "", "maxVersion": "" }`. Empty fields don't restrict. Up to 10,000 users, or one [segment](#segments) instead. A client is in `tags` when it sends **any one** of them (`["ios", "browser"]` reaches a client with only `ios`); `"tagsMatch": "all"` needs every one of them. Tags compare without case. `tagsMatch` is only returned when it is `all` |
 | `startsAt` | time | now | Schedule for later |
 | `endsAt` | time or null | null | Must be after `startsAt` |
 | `ttl` | seconds | — | Input only: sets `endsAt = startsAt + ttl` |
