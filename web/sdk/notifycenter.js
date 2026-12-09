@@ -6,7 +6,7 @@
 (function (global) {
   'use strict';
 
-  var VERSION = '1.7.0';
+  var VERSION = '1.10.0';
   var doc = global.document;
 
   // ---------------------------------------------------------------------------

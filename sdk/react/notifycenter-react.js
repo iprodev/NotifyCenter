@@ -13,7 +13,7 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 /** Version of this wrapper. */
-export const VERSION = '1.8.0';
+export const VERSION = '1.10.0';
 
 const Context = createContext(null);
 const EMPTY = Object.freeze({ items: Object.freeze([]), unread: 0, loaded: false });

@@ -1,6 +1,6 @@
 {
   "name": "notifycenter-react",
-  "version": "1.8.0",
+  "version": "1.10.0",
   "description": "React provider, hooks and bell for NotifyCenter, a self-hosted in-app and push notification service",
   "license": "MIT",
   "author": "Hemin Chawroka Yekshava",

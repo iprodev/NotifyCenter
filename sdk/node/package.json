@@ -1,6 +1,6 @@
 {
   "name": "notifycenter-node",
-  "version": "1.8.0",
+  "version": "1.10.0",
   "description": "Node.js client for NotifyCenter, a self-hosted in-app and push notification service",
   "license": "MIT",
   "author": "Hemin Chawroka Yekshava",

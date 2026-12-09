@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.10.0 — 2026-12-09
+
+Events can be counted and targeted by their properties, your own devices no longer get one push per reminded user, and limits per address can be raised for a class on one Wi-Fi. Upgrading migrates both databases by itself. **Go SDK users**: update the SDK together with the server, because user properties now keep numbers and booleans.
 
 ### Events by property
 - **Breakdowns.** `GET /v1/analytics/events/{name}?by=lang` counts an event per value of one of its properties: hits, visitors, amount, and each day. `where=collection:b_colours` (repeatable) looks inside a value, and `GET /v1/analytics/events/{name}/props` lists the properties an event was sent with. In the panel, an event in the statistics opens into its properties and values, by value or by day.

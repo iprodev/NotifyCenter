@@ -1,3 +1,7 @@
+## 1.10.0
+
+- Widget labels in French, Spanish, Russian, Ukrainian and Chinese (simplified).
+
 ## 1.7.0
 
 - `identify({...})` tells the server about the user (name, plan and so on), for `{{placeholders}}` in notifications and for segments.

@@ -11,7 +11,7 @@
  */
 
 /** Version of this client. */
-export const VERSION = '1.8.0';
+export const VERSION = '1.10.0';
 
 /** An error answer of the API. `status` is 0 when the server was not reached. */
 export class NotifyCenterError extends Error {
