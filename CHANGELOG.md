@@ -20,6 +20,9 @@
 ### Languages
 - **Widget labels in French, Spanish, Russian, Ukrainian and Chinese** (simplified), in the browser SDK and the Flutter package, besides English, Persian, Sorani, Kurmanji, Arabic, Swedish, German and Turkish.
 
+### Deleting a user's statistics
+- `DELETE /v1/users/{user}/analytics` now also takes the user's page views, visits, bounces, events, amounts and conversions out of the daily totals, so reports look as if they never came. The daily estimate of unique visitors, conversions per A/B content and days older than `NC_ANALYTICS_DAYS` stay; the docs say so.
+
 ## 1.9.0 — 2026-12-07
 
 Each app gets its own mail server and sender. Upgrading migrates the database by itself, and a mail server that was set for the whole server keeps working as the default.

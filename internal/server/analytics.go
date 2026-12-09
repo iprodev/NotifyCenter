@@ -384,6 +384,7 @@ func (s *Server) handleDeleteUserAnalytics(w http.ResponseWriter, r *http.Reques
 	}
 	// What came in during the last second is still waiting to be written;
 	// write it first so it is removed too, not added back afterwards.
+	s.collector.Forget(app, "u:"+user)
 	if err := s.collector.Flush(r.Context()); err != nil {
 		s.internal(w, err)
 		return
