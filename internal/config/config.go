@@ -31,10 +31,15 @@ type Config struct {
 	SessionTTL    time.Duration
 	PollInterval  time.Duration
 	MaxStreams    int
-	LogLevel      string
-	LogFormat     string
-	TLSCert       string
-	TLSKey        string
+	// Limits per client IP (per /64 for IPv6). A classroom or office
+	// behind one address shares them.
+	StreamsPerIP         int // live streams
+	RegistrationsPerMin  int // device registrations and Telegram links
+	ClientRequestsPerMin int // other client API requests
+	LogLevel             string
+	LogFormat            string
+	TLSCert              string
+	TLSKey               string
 
 	// Push delivery.
 	TelegramBotToken string   // overrides the token set in the admin panel
@@ -108,6 +113,9 @@ func Parse(name string, args []string) (Config, error) {
 	fs.DurationVar(&c.SessionTTL, "session-ttl", envDuration("NC_SESSION_TTL", 7*24*time.Hour), "admin session lifetime (NC_SESSION_TTL)")
 	fs.DurationVar(&c.PollInterval, "poll-interval", envDuration("NC_POLL_INTERVAL", 60*time.Second), "how often clients without a live stream should poll (NC_POLL_INTERVAL)")
 	fs.IntVar(&c.MaxStreams, "max-streams", envInt("NC_MAX_STREAMS", 5000), "maximum open live streams (NC_MAX_STREAMS)")
+	fs.IntVar(&c.StreamsPerIP, "streams-per-ip", envInt("NC_STREAMS_PER_IP", 20), "live streams per client IP; clients beyond it poll (NC_STREAMS_PER_IP)")
+	fs.IntVar(&c.RegistrationsPerMin, "registrations-per-minute", envInt("NC_REGISTRATIONS_PER_MINUTE", 20), "device registrations and Telegram links per client IP and minute (NC_REGISTRATIONS_PER_MINUTE)")
+	fs.IntVar(&c.ClientRequestsPerMin, "client-requests-per-minute", envInt("NC_CLIENT_REQUESTS_PER_MINUTE", 240), "other client API requests per client IP and minute (NC_CLIENT_REQUESTS_PER_MINUTE)")
 	fs.StringVar(&c.LogLevel, "log-level", env("NC_LOG_LEVEL", "info"), "debug, info, warn or error (NC_LOG_LEVEL)")
 	fs.StringVar(&c.LogFormat, "log-format", env("NC_LOG_FORMAT", "text"), "text or json (NC_LOG_FORMAT)")
 	fs.StringVar(&c.TLSCert, "tls-cert", env("NC_TLS_CERT", ""), "TLS certificate file, to serve HTTPS directly (NC_TLS_CERT)")
@@ -204,6 +212,15 @@ func (c *Config) validate() error {
 	}
 	if c.MaxStreams < 1 {
 		errs = append(errs, errors.New("NC_MAX_STREAMS must be at least 1"))
+	}
+	if c.StreamsPerIP < 1 {
+		errs = append(errs, errors.New("NC_STREAMS_PER_IP must be at least 1"))
+	}
+	if c.RegistrationsPerMin < 1 {
+		errs = append(errs, errors.New("NC_REGISTRATIONS_PER_MINUTE must be at least 1"))
+	}
+	if c.ClientRequestsPerMin < 1 {
+		errs = append(errs, errors.New("NC_CLIENT_REQUESTS_PER_MINUTE must be at least 1"))
 	}
 	return errors.Join(errs...)
 }

@@ -20,6 +20,20 @@ type bucket struct {
 	last   time.Time
 }
 
+// perMinute is a limiter for n requests a minute per key, of which a
+// burst of at least minBurst, or half the minute, may come at once.
+func perMinute(n, minBurst int) *limiter {
+	return newLimiter(n, max(minBurst, n/2))
+}
+
+// orDefault is v, or def when v is not set.
+func orDefault(v, def int) int {
+	if v < 1 {
+		return def
+	}
+	return v
+}
+
 func newLimiter(perMinute, burst int) *limiter {
 	return &limiter{
 		rate:    float64(perMinute) / 60,

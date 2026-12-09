@@ -11,6 +11,10 @@
 - An automation's `unless` no longer counts the event that started it, which matters when both are the same event with different properties.
 - Updating a segment's rules or a funnel's steps replaces them as a whole; before, properties of an old condition could stay in a new one at the same place.
 
+### Limits for a class on one Wi-Fi
+- **Settable limits per address**: `NC_STREAMS_PER_IP` (20), `NC_REGISTRATIONS_PER_MINUTE` (20) and `NC_CLIENT_REQUESTS_PER_MINUTE` (240), also as flags. The docs say what happens at them: a refused stream is `503` and the client polls instead.
+- The browser SDK tries a push registration refused with `429` again after `Retry-After`, up to three times, so a class turning push on together gets through.
+
 ### Tags
 - **`target.tagsMatch`**: `any` (the default, as before) reaches a client with one of `target.tags`, `all` only one with every one of them. The panel has it under the tags of a notification, and the targeting docs now say how tags match.
 

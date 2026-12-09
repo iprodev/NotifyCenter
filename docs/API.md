@@ -46,6 +46,8 @@ User IDs that start with `anon-` (the browser SDK's anonymous device IDs) need n
 
 Rate limits are per IP (per /64 for IPv6): 240 requests a minute for the client API (bursts up to 120), 600 a minute for the management API, and 20 device registrations or Telegram links a minute (bursts up to 10). Over the limit, the response is `429` with a `Retry-After` header. Behind a reverse proxy, set `NC_TRUST_PROXY` so the limits apply to the client's address.
 
+Everyone behind one address shares these limits, and the 20 [live streams](#get-v1streamkeypk_user42userhash) per address: a class or an office on one Wi-Fi, or a mobile network that puts many phones behind one address. Raise them on the server with `NC_STREAMS_PER_IP`, `NC_REGISTRATIONS_PER_MINUTE` and `NC_CLIENT_REQUESTS_PER_MINUTE` (bursts are half a minute's worth, and never smaller than the defaults). For a class of 30 on one network, `NC_STREAMS_PER_IP=60` and `NC_REGISTRATIONS_PER_MINUTE=60` leave room for each student's phone and laptop. Nothing breaks at the limits: the browser SDK polls when its stream is refused and tries a refused push registration again after `Retry-After`.
+
 ## Errors
 
 ```json
@@ -149,7 +151,7 @@ A Server-Sent Events stream. It never contains notification content.
 | `changed` | A notification of the app was published, changed, started or ended. Fetch the inbox again |
 | `state` | This user's state changed on another device. Fetch the inbox again |
 
-A comment line is sent every 25 seconds to keep proxies from closing the connection. A server allows 20 streams per IP.
+A comment line is sent every 25 seconds to keep proxies from closing the connection. A server allows 20 streams per IP (`NC_STREAMS_PER_IP`) and 5,000 in all (`NC_MAX_STREAMS`); beyond that the answer is `503 stream_unavailable` with `Retry-After: 30`. A client then polls every `pollAfter` seconds, as without a stream, and tries the stream again later; the browser SDK does this by itself (after 30 seconds), so a refused stream only makes updates slower, up to `NC_POLL_INTERVAL`.
 
 ---
 
