@@ -250,7 +250,10 @@ Every setting is a flag (`notifycenter serve -h`) or an environment variable:
 | `NC_BACKUP_DIR` | `backups` in the data directory | Where backups are written. The schedule and the storage are set in the panel |
 | `NC_POLL_INTERVAL` | `60s` | How often clients without a live stream poll |
 | `NC_SESSION_TTL` | `168h` | Admin session lifetime |
-| `NC_MAX_STREAMS` | `5000` | Maximum open live streams (20 per IP) |
+| `NC_MAX_STREAMS` | `5000` | Maximum open live streams |
+| `NC_STREAMS_PER_IP` | `20` | Live streams per client address; clients beyond it poll. Raise it for a class or office on one Wi-Fi |
+| `NC_REGISTRATIONS_PER_MINUTE` | `20` | Push registrations and Telegram links per client address and minute (bursts of half that, at least 10) |
+| `NC_CLIENT_REQUESTS_PER_MINUTE` | `240` | Other client API requests per client address and minute (bursts of half that, at least 120) |
 | `NC_TLS_CERT`, `NC_TLS_KEY` | — | Serve HTTPS directly |
 | `NC_TELEGRAM_BOT_TOKEN` | — | Telegram bot for push. Can also be set in the panel |
 | `NC_SMTP_HOST`, `NC_SMTP_PORT`, `NC_SMTP_SECURITY` | —, `587`, — | Default mail server for notifications by email, for apps without one of their own (set per app in the panel). Security is `tls`, `starttls` or `none`; empty uses TLS on port 465 and STARTTLS elsewhere. Can also be set in the panel |

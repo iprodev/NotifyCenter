@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -94,5 +95,21 @@ func TestSMTPSettings(t *testing.T) {
 	t.Setenv("NC_SMTP_HOST", "")
 	if _, err := Parse("serve", nil); err == nil {
 		t.Error("NC_SMTP_FROM without NC_SMTP_HOST was accepted")
+	}
+}
+
+func TestLimitsPerAddress(t *testing.T) {
+	t.Setenv("NC_STREAMS_PER_IP", "60")
+	t.Setenv("NC_REGISTRATIONS_PER_MINUTE", "120")
+	c, err := Parse("notifycenter", []string{"-client-requests-per-minute", "600"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.StreamsPerIP != 60 || c.RegistrationsPerMin != 120 || c.ClientRequestsPerMin != 600 {
+		t.Fatalf("limits: %d %d %d", c.StreamsPerIP, c.RegistrationsPerMin, c.ClientRequestsPerMin)
+	}
+	t.Setenv("NC_STREAMS_PER_IP", "0")
+	if _, err := Parse("notifycenter", nil); err == nil || !strings.Contains(err.Error(), "NC_STREAMS_PER_IP") {
+		t.Fatalf("zero streams per IP: %v", err)
 	}
 }

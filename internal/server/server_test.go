@@ -52,6 +52,12 @@ func (c *clock) Add(d time.Duration) {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvWith(t, nil)
+}
+
+// newEnvWith is newEnv with changes to the configuration.
+func newEnvWith(t *testing.T, change func(*config.Config)) *env {
+	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -62,6 +68,9 @@ func newEnv(t *testing.T) *env {
 	cfg := config.Config{
 		AdminToken: adminToken, SessionTTL: time.Hour, PollInterval: time.Minute,
 		MaxStreams: 100, RetentionDays: 30, PersonalDays: 180, DeliveryDays: 30,
+	}
+	if change != nil {
+		change(&cfg)
 	}
 	web := fstest.MapFS{
 		"admin/index.html":    {Data: []byte("<!doctype html><title>admin</title>")},

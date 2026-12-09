@@ -666,6 +666,7 @@
           var err = new Error((b.error && b.error.message) || ('HTTP ' + res.status));
           err.status = res.status;
           err.code = b.error && b.error.code;
+          err.retryAfter = Number(res.headers.get('Retry-After')) || 0;
           throw err;
         }
         return b;
@@ -729,11 +730,19 @@
       .catch(function () { return 'off'; });
   };
 
-  Client.prototype._sendSubscription = function (sub) {
-    var c = this._context();
+  // A class on one Wi-Fi shares an address and its registration limit, so
+  // a 429 is tried again after Retry-After (plus a little, to spread them
+  // out), up to three times.
+  Client.prototype._sendSubscription = function (sub, tries) {
+    var self = this, c = this._context();
+    tries = tries || 0;
     return this._post('/v1/push/subscriptions', {
       user: c.user, userHash: c.userHash || undefined, type: 'webpush', subscription: sub.toJSON(),
       platform: c.platform, locale: c.locale, version: c.version, tags: this.tags
+    }).catch(function (err) {
+      if (err.status !== 429 || tries >= 3) throw err;
+      var wait = Math.min(60, Math.max(1, err.retryAfter || 5)) * 1000 + Math.random() * 3000;
+      return new Promise(function (resolve) { setTimeout(resolve, wait); }).then(function () { return self._sendSubscription(sub, tries + 1); });
     });
   };
 
