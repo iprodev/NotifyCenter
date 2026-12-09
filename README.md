@@ -134,7 +134,7 @@ The widget runs in a Shadow DOM, so your CSS and its CSS never clash. It follows
 | `serviceWorker` | — | Path of your service worker; turns on Web Push |
 | `telegram` | `false` | Show a **Get them on Telegram** button when the server has a bot |
 | `locale` | `<html lang>` / browser | Content language, e.g. `fa`, `ckb`, `sv` |
-| `uiLocale` | `locale` | Language of the widget's own labels (en, fa, ckb, kmr, ar, sv, de, tr) |
+| `uiLocale` | `locale` | Language of the widget's own labels (en, fa, ckb, kmr, ar, sv, de, tr, fr, es, ru, uk, zh); others use English |
 | `platform` | `web` | For platform targeting |
 | `version` | — | Your app version, for version targeting |
 | `tags` | `[]` | For tag targeting, e.g. `['pro']` |

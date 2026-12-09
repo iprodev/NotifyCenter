@@ -86,6 +86,9 @@ void main() {
       expect(NotifyCenterStrings.forLocale('fa-IR').title, 'اعلان‌ها');
       expect(NotifyCenterStrings.forLocale('ckb').rtl, isTrue);
       expect(NotifyCenterStrings.forLocale('sv_SE').title, 'Aviseringar');
+      expect(NotifyCenterStrings.forLocale('fr-CA').markAllRead, 'Tout marquer comme lu');
+      expect(NotifyCenterStrings.forLocale('zh-Hans-CN').title, '通知');
+      expect(NotifyCenterStrings.uk.unread(3), 'Непрочитаних: 3');
       expect(NotifyCenterStrings.forLocale('xx').title, 'Notifications');
     });
 
