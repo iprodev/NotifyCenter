@@ -83,6 +83,9 @@ await nc.track(42, [{ name: 'signup' }, { name: 'purchase', value: 29 }]);
 
 await nc.analytics({ days: 30 });
 await nc.retention({ weeks: 8 });
+// One event per value of one of its properties, e.g. practice by lang.
+await nc.eventBreakdown('practice', { by: 'lang', where: { collection: 'b_colours' }, days: 30 });
+await nc.eventProps('practice');
 const csv = await nc.exportCsv('days', { days: 30 });           // or notifications, page, source, country, event, …
 ```
 

@@ -2458,6 +2458,247 @@
     "description": "Scope: manage. Known users only."
    }
   },
+  "/v1/analytics/events/{name}": {
+   "parameters": [
+    {
+     "name": "name",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "An event in total and per value of one of its properties",
+    "tags": [
+     "Analytics"
+    ],
+    "responses": {
+     "200": {
+      "description": "Breakdown",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EventBreakdown"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "app",
+      "in": "query",
+      "required": false,
+      "description": "App ID, with the admin token",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "by",
+      "in": "query",
+      "required": false,
+      "description": "The property to break down by, like lang",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "where",
+      "in": "query",
+      "required": false,
+      "description": "Only events with this value, like collection:b_colours. Repeat for more",
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     {
+      "name": "match",
+      "in": "query",
+      "required": false,
+      "description": "prefix: every event whose name starts with name",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "description": "Values to list, 1–200, default 20",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "days",
+      "in": "query",
+      "required": false,
+      "description": "So many days ending today, default 30",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "required": false,
+      "description": "First day, like 2026-12-01",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "required": false,
+      "description": "Last day",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "description": "Scope: manage. Reads the raw events, which are kept for keptDays."
+   }
+  },
+  "/v1/analytics/events/{name}/props": {
+   "parameters": [
+    {
+     "name": "name",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "summary": "The properties an event was sent with",
+    "tags": [
+     "Analytics"
+    ],
+    "responses": {
+     "200": {
+      "description": "Properties, the most used first",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "app": {
+           "type": "string"
+          },
+          "event": {
+           "type": "string"
+          },
+          "from": {
+           "type": "string"
+          },
+          "to": {
+           "type": "string"
+          },
+          "props": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/EventPropKey"
+           }
+          },
+          "sampled": {
+           "type": "integer",
+           "description": "How many events were read: the newest, up to 20,000"
+          },
+          "keptDays": {
+           "type": "integer"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "app",
+      "in": "query",
+      "required": false,
+      "description": "App ID, with the admin token",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "days",
+      "in": "query",
+      "required": false,
+      "description": "So many days ending today, default 30",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "required": false,
+      "description": "First day",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "required": false,
+      "description": "Last day",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "description": "Scope: manage."
+   }
+  },
   "/v1/export": {
    "get": {
     "summary": "Download statistics or notifications as CSV",
@@ -2509,6 +2750,33 @@
       "in": "query",
       "required": false,
       "description": "days (default), notifications, or a list: page, entry, source, medium, campaign, device, browser, os, country, event, conversion",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "event",
+      "in": "query",
+      "required": false,
+      "description": "With what=event: one event, per day, or per value of by",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "by",
+      "in": "query",
+      "required": false,
+      "description": "With event: the property",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "where",
+      "in": "query",
+      "required": false,
+      "description": "With event: property:value, repeatable",
       "schema": {
        "type": "string"
       }
@@ -6966,11 +7234,15 @@
       "enum": [
        "exact",
        "prefix"
-      ]
+      ],
+      "description": "For paths and event names"
      },
      "event": {
       "type": "string",
-      "description": "For did and didNot"
+      "description": "For did and didNot; with match prefix, the start of the event names"
+     },
+     "props": {
+      "$ref": "#/components/schemas/EventProps"
      },
      "min": {
       "type": "integer",
@@ -7013,9 +7285,148 @@
      "props": {
       "type": "object",
       "additionalProperties": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "number"
+        },
+        {
+         "type": "boolean"
+        }
+       ]
+      },
+      "description": "Every property of the user, as it was given: text, a number or true/false"
+     }
+    },
+    "additionalProperties": false
+   },
+   "EventProps": {
+    "type": "object",
+    "maxProperties": 5,
+    "additionalProperties": {
+     "oneOf": [
+      {
+       "type": "string",
+       "maxLength": 200
+      },
+      {
+       "type": "number"
+      },
+      {
+       "type": "boolean"
+      }
+     ]
+    },
+    "description": "Only events with these property values. Text forms are compared: \"2\" matches 2, \"true\" matches true."
+   },
+   "PropRow": {
+    "type": "object",
+    "properties": {
+     "value": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "The property's value as text; null for the events without it"
+     },
+     "hits": {
+      "type": "integer"
+     },
+     "visitors": {
+      "type": "integer",
+      "description": "A signed-in user once; an anonymous visitor once a day"
+     },
+     "amount": {
+      "type": "number"
+     },
+     "daily": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "description": "hits on each of days"
+     }
+    },
+    "additionalProperties": false
+   },
+   "EventBreakdown": {
+    "type": "object",
+    "properties": {
+     "app": {
+      "type": "string"
+     },
+     "event": {
+      "type": "string"
+     },
+     "match": {
+      "type": "string",
+      "enum": [
+       "prefix"
+      ]
+     },
+     "by": {
+      "type": "string"
+     },
+     "where": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "from": {
+      "type": "string"
+     },
+     "to": {
+      "type": "string"
+     },
+     "days": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "total": {
+      "$ref": "#/components/schemas/PropRow"
+     },
+     "rows": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/PropRow"
+      },
+      "description": "With by: the most common values first"
+     },
+     "more": {
+      "type": "integer",
+      "description": "Values left out of rows"
+     },
+     "keptDays": {
+      "type": "integer",
+      "description": "Raw events are kept this long"
+     }
+    },
+    "additionalProperties": false
+   },
+   "EventPropKey": {
+    "type": "object",
+    "properties": {
+     "key": {
+      "type": "string"
+     },
+     "events": {
+      "type": "integer"
+     },
+     "values": {
+      "type": "integer",
+      "description": "How many different values; -1 for more than 1,000"
+     },
+     "top": {
+      "type": "array",
+      "items": {
        "type": "string"
       },
-      "description": "Every property of the user, as text"
+      "description": "The most common values, up to 5"
      }
     },
     "additionalProperties": false
@@ -7065,11 +7476,14 @@
        "exact",
        "prefix"
       ],
-      "description": "prefix also counts the pages under the path"
+      "description": "prefix also counts the pages under the path, or the events whose name starts with event"
      },
      "event": {
       "type": "string",
       "description": "For event: its name"
+     },
+     "props": {
+      "$ref": "#/components/schemas/EventProps"
      }
     },
     "required": [
@@ -7279,6 +7693,9 @@
        "prefix"
       ]
      },
+     "props": {
+      "$ref": "#/components/schemas/EventProps"
+     },
      "days": {
       "type": "integer",
       "minimum": 1,
@@ -7333,6 +7750,15 @@
      },
      "unless": {
       "type": "string"
+     },
+     "unlessMatch": {
+      "type": "string",
+      "enum": [
+       "prefix"
+      ]
+     },
+     "unlessProps": {
+      "$ref": "#/components/schemas/EventProps"
      },
      "cooldownDays": {
       "type": "integer"
@@ -7395,6 +7821,17 @@
      "unless": {
       "type": "string",
       "description": "Do not send if the user does this event meanwhile"
+     },
+     "unlessMatch": {
+      "type": "string",
+      "enum": [
+       "exact",
+       "prefix"
+      ],
+      "description": "prefix: any event whose name starts with unless"
+     },
+     "unlessProps": {
+      "$ref": "#/components/schemas/EventProps"
      },
      "cooldownDays": {
       "type": "integer",

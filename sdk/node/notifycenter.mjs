@@ -239,7 +239,7 @@ export class NotifyCenter {
     return (await this.request('DELETE', `/v1/users/${enc(user)}/devices`, { query: { app: this._app(options.app) }, signal: options.signal })).removed;
   }
 
-  /** What is known about the user: `{ name: 'Sara', plan: 'pro' }`. */
+  /** What is known about the user, as it was given: `{ name: 'Sara', seats: 3, trial: true }`. */
   async properties(user, options = {}) {
     return (await this.request('GET', `/v1/users/${enc(user)}/properties`, { query: { app: this._app(options.app) }, signal: options.signal })).props;
   }
@@ -296,6 +296,23 @@ export class NotifyCenter {
     return this.request('GET', '/v1/analytics', { query: { app: this._app(app), ...query }, signal });
   }
 
+  /**
+   * An event in total and per value of one of its properties:
+   * `eventBreakdown('practice', { by: 'lang', where: { collection: 'b_colours' }, days: 30 })`.
+   * `match: 'prefix'` counts every event whose name starts with the one given.
+   */
+  eventBreakdown(event, options = {}) {
+    const { app, signal, where, ...query } = options;
+    const w = Object.entries(where || {}).map(([k, v]) => `${k}:${v}`);
+    return this.request('GET', `/v1/analytics/events/${enc(event)}`, { query: { app: this._app(app), ...query, where: w }, signal });
+  }
+
+  /** The properties an event was sent with, the most used first. */
+  async eventProps(event, options = {}) {
+    const { app, signal, ...query } = options;
+    return (await this.request('GET', `/v1/analytics/events/${enc(event)}/props`, { query: { app: this._app(app), ...query }, signal })).props;
+  }
+
   /** Weekly cohorts: of the users first seen in a week, how many came back in each week after. */
   retention(options = {}) {
     const { app, signal, ...query } = options;
@@ -305,11 +322,13 @@ export class NotifyCenter {
   /**
    * A CSV file as text. `what` is days, notifications, or a list of the
    * report: page, entry, source, medium, campaign, device, browser, os,
-   * country, event, conversion.
+   * country, event, conversion. With what 'event', `{ event: 'practice',
+   * by: 'lang', where: { level: 2 } }` gives one event per day or per value.
    */
   exportCsv(what = 'days', options = {}) {
-    const { app, signal, ...query } = options;
-    return this.request('GET', '/v1/export', { query: { app: this._app(app), what, ...query }, signal, text: true });
+    const { app, signal, where, ...query } = options;
+    const w = Object.entries(where || {}).map(([k, v]) => `${k}:${v}`);
+    return this.request('GET', '/v1/export', { query: { app: this._app(app), what, ...query, where: w }, signal, text: true });
   }
 
   // ---- Any other call ----
@@ -321,7 +340,7 @@ export class NotifyCenter {
    * @param {string} method
    * @param {string} path Starting with /v1/
    * @param {object} [options]
-   * @param {object} [options.query] Query values; undefined, null and '' are left out
+   * @param {object} [options.query] Query values; arrays repeat the name; undefined, null and '' are left out
    * @param {unknown} [options.body] Sent as JSON
    * @param {string} [options.idempotencyKey]
    * @param {AbortSignal} [options.signal]
@@ -333,7 +352,9 @@ export class NotifyCenter {
     let url = this.server + path;
     if (query) {
       const qs = new URLSearchParams();
-      for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+      for (const [k, v] of Object.entries(query)) {
+        for (const x of Array.isArray(v) ? v : [v]) if (x !== undefined && x !== null && x !== '') qs.append(k, String(x));
+      }
       const s = qs.toString();
       if (s) url += (url.includes('?') ? '&' : '?') + s;
     }

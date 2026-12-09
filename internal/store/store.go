@@ -541,6 +541,11 @@ CREATE INDEX idx_funnels_app ON funnels(app_id, name);
 	`
 ALTER TABLE apps ADD COLUMN smtp TEXT NOT NULL DEFAULT '';
 `,
+	// 13: the cancelling event of an automation can match by the start of
+	// its name and by its properties: {"match": …, "props": {…}}.
+	`
+ALTER TABLE automations ADD COLUMN unless_filter TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // ErrOldSchema means the database was made by a development build whose

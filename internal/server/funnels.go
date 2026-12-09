@@ -88,6 +88,9 @@ func (s *Server) funnelInput(w http.ResponseWriter, r *http.Request, in *model.F
 	if !ok {
 		return false
 	}
+	if sent(body, "steps") {
+		in.Steps = nil // replaced as a whole
+	}
 	if err := decodeStrict(body, in); err != nil {
 		badJSON(w, err)
 		return false
@@ -254,8 +257,25 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 
 	var rows [][]string
 	num := strconv.Itoa
-	switch what {
-	case "days":
+	if what == "event" && q.Get("event") != "" {
+		// One event, per value of a property, or per day.
+		f, by, ok := eventQuery(w, r, q.Get("event"))
+		if !ok {
+			return
+		}
+		b, err := s.analytics.EventBreakdown(ctx, app, f, by, from, to, analytics.MaxBreakdownRows)
+		if err != nil {
+			s.reportError(w, err)
+			return
+		}
+		rows, what = breakdownCSV(b), "event-"+f.Event
+		if by != "" {
+			what += "-by-" + by
+		}
+	}
+	switch {
+	case rows != nil:
+	case what == "days":
 		days, err := s.analytics.Days(ctx, app, from, to)
 		if err != nil {
 			s.reportError(w, err)
@@ -265,7 +285,7 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		for _, d := range days {
 			rows = append(rows, []string{d.Day, num(d.Visitors), num(d.Pageviews), num(d.Sessions), num(d.Events)})
 		}
-	case "notifications":
+	case what == "notifications":
 		rows = append(rows, []string{"id", "title", "display", "level", "status", "starts", "ends", "push", "seen", "read", "clicked", "dismissed", "push_delivered", "push_failed", "push_opened"})
 		cursor := ""
 		for len(rows) <= exportRows {

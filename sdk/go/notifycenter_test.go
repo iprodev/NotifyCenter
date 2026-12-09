@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -359,10 +360,10 @@ func TestServerAudience(t *testing.T) {
 	defer nc.Delete(ctx, n.ID)
 
 	// Properties and the address.
-	if p, err := nc.SetProperties(ctx, user, "", map[string]any{"name": "Sara", "seats": 3, "old": "x"}); err != nil || p["seats"] != "3" {
+	if p, err := nc.SetProperties(ctx, user, "", map[string]any{"name": "Sara", "seats": 3, "old": "x", "pro": true}); err != nil || p["seats"] != 3.0 || p["pro"] != true {
 		t.Fatalf("set properties: %v %v", p, err)
 	}
-	if p, err := nc.SetProperties(ctx, user, "", map[string]any{"old": nil}); err != nil || len(p) != 2 {
+	if p, err := nc.SetProperties(ctx, user, "", map[string]any{"old": nil, "pro": nil}); err != nil || len(p) != 2 {
 		t.Fatalf("remove a property: %v %v", p, err)
 	}
 	if p, err := nc.Properties(ctx, user, ""); err != nil || p["name"] != "Sara" {
@@ -402,11 +403,13 @@ func TestServerAudience(t *testing.T) {
 
 	// Automations.
 	auto, err := nc.CreateAutomation(ctx, Automation{
-		Name: "Go welcome " + user, Trigger: Trigger{Type: "event", Event: "signup"}, DelayMinutes: 5, Unless: "purchase", CooldownDays: Int(0),
+		Name: "Go welcome " + user, Trigger: Trigger{Type: "event", Event: "signup", Props: map[string]any{"plan": "pro"}}, DelayMinutes: 5,
+		Unless: "purchase", UnlessMatch: "prefix", UnlessProps: map[string]any{"plan": "pro"}, CooldownDays: Int(0),
 		Notification: Message{Title: "Welcome {{name|}}", Display: DisplayToast, TTL: 3600},
 		Steps:        []Step{{DelayMinutes: 1440, Notification: Message{Title: "A tip"}}},
 	})
-	if err != nil || auto.ID == "" || len(auto.Steps) != 1 || auto.Enabled == nil || !*auto.Enabled || *auto.CooldownDays != 0 {
+	if err != nil || auto.ID == "" || len(auto.Steps) != 1 || auto.Enabled == nil || !*auto.Enabled || *auto.CooldownDays != 0 ||
+		auto.Trigger.Props["plan"] != "pro" || auto.UnlessMatch != "prefix" || auto.UnlessProps["plan"] != "pro" {
 		t.Fatalf("create automation: %+v %v", auto, err)
 	}
 	if a, err := nc.UpdateAutomation(ctx, auto.ID, map[string]any{"enabled": false}); err != nil || *a.Enabled {
@@ -421,6 +424,32 @@ func TestServerAudience(t *testing.T) {
 	if err := nc.DeleteAutomation(ctx, auto.ID); err != nil {
 		t.Fatal(err)
 	}
+
+	// Events by property.
+	if _, err := nc.Track(ctx, "", user, Event{Name: "practice", Props: map[string]any{"lang": "fa", "level": 2}},
+		Event{Name: "practice", Props: map[string]any{"lang": "ar", "level": 1}}, Event{Name: "practice: b_colours"}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond) // the server writes statistics every second
+	b, err := nc.EventBreakdown(ctx, "", "practice", BreakdownOptions{By: "lang", Where: map[string]string{"level": "2"}, Days: 7})
+	if err != nil || b.By != "lang" || b.Total.Hits < 1 || len(b.Rows) == 0 || b.Rows[0].Value == nil || *b.Rows[0].Value != "fa" || len(b.Days) != 7 {
+		t.Fatalf("breakdown: %+v %v", b, err)
+	}
+	if b, err := nc.EventBreakdown(ctx, "", "practice", BreakdownOptions{Prefix: true}); err != nil || b.Total.Hits < 3 || len(b.Rows) != 0 {
+		t.Fatalf("breakdown by prefix: %+v %v", b, err)
+	}
+	if props, err := nc.EventProps(ctx, "", "practice", 7); err != nil || len(props) < 2 {
+		t.Fatalf("event props: %+v %v", props, err)
+	}
+	seg2, err := nc.CreateSegment(ctx, Segment{Name: "Go Persian " + user, Rules: Rules{Match: "all", Conditions: []Condition{
+		{Type: "did", Event: "practice", Props: map[string]any{"lang": "fa"}, Days: 7}}}})
+	if err != nil || seg2.Rules.Conditions[0].Props["lang"] != "fa" {
+		t.Fatalf("segment with props: %+v %v", seg2, err)
+	}
+	if s, users, err := nc.Segment(ctx, seg2.ID, 100); err != nil || *s.Users < 1 || !slices.Contains(users, user) {
+		t.Fatalf("members: %+v %v %v", s, users, err)
+	}
+	nc.DeleteSegment(ctx, seg2.ID)
 
 	// Funnels, retention and export.
 	steps := []FunnelStep{{Type: "page", Path: "/pricing", Match: "prefix"}, {Type: "event", Event: "purchase"}}

@@ -6,6 +6,7 @@ app of its own and removes it at the end.
 
 import os
 import sys
+import time
 import unittest
 import uuid
 
@@ -75,9 +76,9 @@ class E2ETest(unittest.TestCase):
         self.assertEqual(nc.devices(42), [])
         self.assertEqual(nc.delete_devices(42), 0)
 
-        self.assertEqual(nc.set_properties(42, {"name": "Sara", "plan": "pro", "seats": 3}), {"name": "Sara", "plan": "pro", "seats": "3"})
-        self.assertEqual(nc.set_properties(42, {"plan": None}), {"name": "Sara", "seats": "3"})
-        self.assertEqual(nc.properties(42), {"name": "Sara", "seats": "3"})
+        self.assertEqual(nc.set_properties(42, {"name": "Sara", "plan": "pro", "seats": 3, "trial": True}), {"name": "Sara", "plan": "pro", "seats": 3, "trial": True})
+        self.assertEqual(nc.set_properties(42, {"plan": None, "trial": None}), {"name": "Sara", "seats": 3})
+        self.assertEqual(nc.properties(42), {"name": "Sara", "seats": 3})
         self.assertEqual(nc.preview({"title": "Hi {{name|there}}"}, user=42)["title"], "Hi Sara")
 
         got = nc.set_email(42, "Sara@Example.com", locale="fa")
@@ -102,6 +103,18 @@ class E2ETest(unittest.TestCase):
         self.assertTrue(nc.export_csv("days", days=7).lstrip("﻿").lower().startswith("day,"))
         self.assertIn("title", nc.export_csv("notifications").lower())
 
+        # Events by property.
+        nc.track_events(44, [{"name": "practice", "props": {"lang": "fa", "level": 2}}, {"name": "practice", "props": {"lang": "ar", "level": 1}},
+                             {"name": "practice: b_colours"}])
+        time.sleep(1.5)  # statistics are written every second
+        b = nc.event_breakdown("practice", by="lang", where={"level": 2}, days=7)
+        self.assertEqual([(r["value"], r["hits"]) for r in b["rows"]], [("fa", 1)])
+        self.assertEqual(len(b["days"]), 7)
+        self.assertEqual(nc.event_breakdown("practice", prefix=True)["total"]["hits"], 3)
+        self.assertEqual(sorted(k["key"] for k in nc.event_props("practice")), ["lang", "level"])
+        self.assertTrue(nc.export_csv("event", event="practice", by="lang").lstrip("\ufeff").startswith("lang,count,visitors,value"))
+        self.assertEqual(nc.segments.preview({"rules": {"conditions": [{"type": "did", "event": "practice", "props": {"lang": "fa"}, "days": 7}]}})["users"], 1)
+
         rules = {"match": "all", "conditions": [{"type": "did", "event": "purchase", "days": 30}]}
         seg = nc.segments.create({"name": "Buyers", "rules": rules})
         self.assertIsInstance(nc.segments.preview({"rules": rules})["users"], int)
@@ -113,9 +126,11 @@ class E2ETest(unittest.TestCase):
         nc.segments.delete(seg["id"])
         self.assertEqual(nc.segments.list(), [])
 
-        auto = nc.automations.create({"name": "Welcome", "trigger": {"type": "event", "event": "signup"}, "delayMinutes": 5,
+        auto = nc.automations.create({"name": "Welcome", "trigger": {"type": "event", "event": "signup", "props": {"plan": "pro"}}, "delayMinutes": 5,
+                                      "unless": "purchase", "unlessMatch": "prefix", "unlessProps": {"plan": "pro"},
                                       "notification": {"title": "Welcome {{name|}}"}, "steps": [{"delayMinutes": 1440, "notification": {"title": "A tip"}}]})
         self.assertEqual(len(auto["steps"]), 1)
+        self.assertEqual((auto["trigger"]["props"], auto["unlessMatch"], auto["unlessProps"]), ({"plan": "pro"}, "prefix", {"plan": "pro"}))
         self.assertFalse(nc.automations.update(auto["id"], {"enabled": False})["enabled"])
         self.assertEqual(nc.automations.get(auto["id"])["name"], "Welcome")
         self.assertEqual(len(nc.automations.list()), 1)

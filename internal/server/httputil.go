@@ -143,3 +143,13 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 
 // Unwrap lets http.ResponseController reach Flush and deadlines.
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// sent reports whether the JSON object body has the field name.
+func sent(body []byte, name string) bool {
+	var present map[string]json.RawMessage
+	if json.Unmarshal(body, &present) != nil {
+		return false
+	}
+	_, ok := present[name]
+	return ok
+}

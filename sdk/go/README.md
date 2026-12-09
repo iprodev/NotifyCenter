@@ -100,6 +100,9 @@ f, _ := nc.CreateFunnel(ctx, notifycenter.Funnel{Name: "Buying", Steps: []notify
 report, _ := nc.FunnelReport(ctx, f.ID, 30) // report.Result.Visitors: [964 148]
 
 weeks, _ := nc.Retention(ctx, "", 8)
+// One event per value of one of its properties, e.g. practice by lang.
+by, _ := nc.EventBreakdown(ctx, "", "practice", notifycenter.BreakdownOptions{By: "lang", Where: map[string]string{"collection": "b_colours"}, Days: 30})
+keys, _ := nc.EventProps(ctx, "", "practice", 30)
 csv, _ := nc.ExportCSV(ctx, "", "days", 30)
 ```
 

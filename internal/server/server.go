@@ -139,6 +139,8 @@ func (s *Server) Handler() http.Handler {
 	// Site statistics.
 	mux.Handle("GET /v1/analytics", s.manage(model.ScopeManage, s.handleAnalytics))
 	mux.Handle("GET /v1/analytics/retention", s.manage(model.ScopeManage, s.handleRetention))
+	mux.Handle("GET /v1/analytics/events/{name}", s.manage(model.ScopeManage, s.handleEventBreakdown))
+	mux.Handle("GET /v1/analytics/events/{name}/props", s.manage(model.ScopeManage, s.handleEventProps))
 	mux.Handle("GET /v1/export", s.manage(model.ScopeManage, s.handleExport))
 	mux.Handle("GET /v1/funnels", s.manage(model.ScopeManage, s.handleListFunnels))
 	mux.Handle("POST /v1/funnels", s.manage(model.ScopeManage, s.handleCreateFunnel))

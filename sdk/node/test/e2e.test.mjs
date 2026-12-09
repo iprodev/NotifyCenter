@@ -68,9 +68,9 @@ test('one user: notifications, devices, properties and email', { skip }, async (
   assert.deepEqual(await nc.devices(42), []);
   assert.equal(await nc.deleteDevices(42), 0);
 
-  assert.deepEqual(await nc.setProperties(42, { name: 'Sara', plan: 'pro', seats: 3 }), { name: 'Sara', plan: 'pro', seats: '3' });
-  assert.deepEqual(await nc.setProperties(42, { plan: null }), { name: 'Sara', seats: '3' });
-  assert.deepEqual(await nc.properties(42), { name: 'Sara', seats: '3' });
+  assert.deepEqual(await nc.setProperties(42, { name: 'Sara', plan: 'pro', seats: 3, trial: true }), { name: 'Sara', plan: 'pro', seats: 3, trial: true });
+  assert.deepEqual(await nc.setProperties(42, { plan: null, trial: null }), { name: 'Sara', seats: 3 });
+  assert.deepEqual(await nc.properties(42), { name: 'Sara', seats: 3 });
   assert.equal((await nc.preview({ title: 'Hi {{name|there}}' }, { user: '42' })).title, 'Hi Sara');
 
   const set = await nc.setEmail(42, 'Sara@Example.com', { locale: 'fa' });
@@ -98,6 +98,19 @@ test('events, statistics, segments, automations and funnels', { skip }, async ()
   assert.match(await nc.exportCsv('days', { days: 7 }), /^﻿?day,/i);
   assert.match(await nc.exportCsv('notifications'), /title/i);
 
+  // Events by property.
+  await nc.track(44, [{ name: 'practice', props: { lang: 'fa', level: 2 } }, { name: 'practice', props: { lang: 'ar', level: 1 } }, { name: 'practice: b_colours' }]);
+  await new Promise((r) => setTimeout(r, 1500)); // statistics are written every second
+  const b = await nc.eventBreakdown('practice', { by: 'lang', where: { level: 2 }, days: 7 });
+  assert.equal(b.by, 'lang');
+  assert.deepEqual(b.rows.map((r) => [r.value, r.hits]), [['fa', 1]]);
+  assert.equal(b.days.length, 7);
+  assert.equal((await nc.eventBreakdown('practice', { match: 'prefix' })).total.hits, 3);
+  assert.deepEqual((await nc.eventProps('practice')).map((k) => k.key).sort(), ['lang', 'level']);
+  assert.match(await nc.exportCsv('event', { event: 'practice', by: 'lang' }), /^\uFEFF?lang,count,visitors,value/);
+  const learners = await nc.segments.preview({ rules: { match: 'all', conditions: [{ type: 'did', event: 'practice', props: { lang: 'fa' }, days: 7 }] } });
+  assert.equal(learners.users, 1);
+
   const rules = { match: 'all', conditions: [{ type: 'did', event: 'purchase', days: 30 }] };
   const seg = await nc.segments.create({ name: 'Buyers', rules });
   assert.equal(seg.name, 'Buyers');
@@ -110,9 +123,11 @@ test('events, statistics, segments, automations and funnels', { skip }, async ()
   await nc.segments.delete(seg.id);
   assert.deepEqual(await nc.segments.list(), []);
 
-  const auto = await nc.automations.create({ name: 'Welcome', trigger: { type: 'event', event: 'signup' }, delayMinutes: 5,
+  const auto = await nc.automations.create({ name: 'Welcome', trigger: { type: 'event', event: 'signup', props: { plan: 'pro' } }, delayMinutes: 5,
+    unless: 'purchase', unlessMatch: 'prefix', unlessProps: { plan: 'pro' },
     notification: { title: 'Welcome {{name|}}' }, steps: [{ delayMinutes: 1440, notification: { title: 'A tip' } }] });
   assert.equal(auto.steps.length, 1);
+  assert.deepEqual([auto.trigger.props, auto.unlessMatch, auto.unlessProps], [{ plan: 'pro' }, 'prefix', { plan: 'pro' }]);
   assert.equal((await nc.automations.update(auto.id, { enabled: false })).enabled, false);
   assert.equal((await nc.automations.get(auto.id)).name, 'Welcome');
   assert.equal((await nc.automations.list()).length, 1);

@@ -17,7 +17,8 @@ func TestUserPropertiesAndPlaceholders(t *testing.T) {
 
 	// From the server.
 	r := e.do("PUT", "/v1/users/42/properties", map[string]any{"name": "Sara", "plan": "pro", "age": 31, "vip": true}, sk...)
-	if p := r.json(t)["props"].(map[string]any); r.code != http.StatusOK || p["name"] != "Sara" || p["age"] != "31" || p["vip"] != "true" {
+	// Numbers and booleans come back as numbers and booleans.
+	if p := r.json(t)["props"].(map[string]any); r.code != http.StatusOK || p["name"] != "Sara" || p["age"] != 31.0 || p["vip"] != true {
 		t.Fatalf("set: %d %s", r.code, r.body)
 	}
 	for _, bad := range []map[string]any{{"Bad Key": "x"}, {"name": map[string]any{"first": "x"}}, {"name": strings.Repeat("x", 201)}} {

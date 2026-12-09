@@ -421,7 +421,7 @@ Set them from your server with `PUT /v1/users/{user}/properties`, or from the si
 
 `POST /v1/identify` (public key): `{ "user": "42", "userHash": "…", "props": { "name": "Sara", "plan": "pro" } }` → `{ "user": "42", "props": { … } }`. The user ID is proven like for the inbox, so with signed users nobody can change another user's properties.
 
-Names are lowercase letters, digits and `_` (up to 40, starting with a letter); values are text up to 200 characters, numbers or booleans, stored as text. A user can have 50. They live in `analytics.db` and work whether statistics are on or off.
+Names are lowercase letters, digits and `_` (up to 40, starting with a letter); values are text up to 200 characters, numbers or booleans. They come back as they were given: `{ "installed": true, "level": 3, "zip": "01234" }`. Placeholders show them as text (`true`, `3`). A user can have 50. They live in `analytics.db` and work whether statistics are on or off.
 
 ---
 
@@ -448,7 +448,7 @@ Client API: the public key in `X-App-Key` or `?key=`. A plain-text body works to
 | `path` | Instead of `url`, for app screens: `/settings` |
 | `referrer` | Where the visitor came from. Links within the same site are ignored |
 | `name` | Event name, up to 80 letters, digits, spaces and `_ . : -` |
-| `props` | Event details, a JSON object up to 2 KB |
+| `props` | Event details, a JSON object up to 2 KB: `{ "lang": "fa", "collection": "b_colours", "level": 2 }`. Keep the name for the action and put the details here: the report [breaks an event down](#events-by-property) by any of them, and segments, automations and funnels can ask for their values |
 | `value` | An amount, such as revenue; summed per event |
 | `anonymous` | `true` to count a signed-out visitor by their device ID; only with their consent |
 
@@ -472,6 +472,36 @@ Scope: manage. `days` (1–400), or `from` and `to` as `YYYY-MM-DD` (UTC days), 
 
 `previous` is the period of the same length just before. In `lists`, `hits` counts page views (events for `event`) and `sessions` counts visits that started on that page or came that way; an empty `source` means direct. Unique visitors are estimated within about 2%, and over several days a signed-out visitor counts once per day. `current` is visitors in the last five minutes; `users` counts signed-in users seen in the period, first seen in it, and in total.
 
+### Events by property
+
+An event's `props` can be counted one by one. An app that sends `practice` with `{ "lang", "collection", "level", "cards" }` sees how often learners practised in each language, and in each collection of one language.
+
+`GET /v1/analytics/events/{name}?app=shop&by=lang&days=30` (scope manage):
+
+```json
+{ "app": "shop", "event": "practice", "by": "lang", "from": "2026-11-10", "to": "2026-12-09", "keptDays": 90,
+  "days": ["2026-11-10", …, "2026-12-09"],
+  "total": { "value": null, "hits": 1200, "visitors": 85, "amount": 0, "daily": [31, 40, …] },
+  "rows": [ { "value": "fa", "hits": 700, "visitors": 50, "amount": 0, "daily": [18, 22, …] },
+            { "value": "ar", "hits": 410, "visitors": 30, "amount": 0, "daily": […] },
+            { "value": null, "hits": 90, "visitors": 12, "amount": 0, "daily": […] } ],
+  "more": 0 }
+```
+
+| Parameter | |
+|---|---|
+| `by` | The property to count by. Without it there are no `rows`, only `total` |
+| `where` | Only the events with this value, as `property:value`: `&where=lang:fa&where=level:2` (up to 5) |
+| `match` | `prefix` counts every event whose name starts with `name` |
+| `limit` | Values to list, most common first, 1–200 (20 by default); `more` counts the rest |
+| `days`, `from`, `to` | The period, like the report |
+
+Values are shown and compared as text: `2`, `2.0` and `"2"` are one value, and `true` is `"true"`. `null` is the events without the property. `daily` follows `days`. `visitors` counts a signed-in user once and an anonymous visitor once a day. It reads the raw events, so it reaches back `keptDays` (`NC_ANALYTICS_DAYS`).
+
+`GET /v1/analytics/events/{name}/props?app=shop` lists the properties the event was sent with, most used first: `{ "props": [{ "key": "lang", "events": 1110, "values": 4, "top": ["fa", "ar", "ckb", "en"] }, …], "sampled": 1200 }`. It reads the newest 20,000 events of the period; `values` is `-1` above 1,000.
+
+In the panel, open an event in the statistics, pick a property, and tap a value to look inside it.
+
 ### Conversions
 
 An event of a user who clicked a notification shortly before is credited to that notification: "this notification brought 120 purchases". The window is the app's `analytics.attributionHours` (24 by default, 1–720), set in the panel under Settings → Display and statistics. Each event counts for the notification the user clicked last. Clicks in the widget, in browser and app pushes (`/v1/push/opened`) and in Telegram and webhook links all count.
@@ -483,7 +513,7 @@ It works for signed-in users and for anonymous device IDs: the SDK sends the vis
 
 ### Funnels
 
-A funnel counts how many visitors take two to six steps in order, and where they drop out. A step is a page viewed (`{ "type": "page", "path": "/pricing", "match": "prefix" }`; `prefix` also counts the pages under it) or an event done (`{ "type": "event", "event": "signup" }`).
+A funnel counts how many visitors take two to six steps in order, and where they drop out. A step is a page viewed (`{ "type": "page", "path": "/pricing", "match": "prefix" }`; `prefix` also counts the pages under it) or an event done (`{ "type": "event", "event": "signup" }`). An event step can ask for [property values](#event-filters), `"props": { "plan": "pro" }`, and with `"match": "prefix"` counts every event whose name starts with `event`.
 
 | Method | Path | |
 |---|---|---|
@@ -502,7 +532,7 @@ Scope: manage. `visitors[i]` took steps 1 to i+1, each after the one before. A v
 
 ### CSV export
 
-`GET /v1/export?app=shop&what=days&days=30` (scope manage) downloads a CSV file that Excel and Google Sheets open. `what` is `days` (a line per day: visitors, page views, visits, events), `notifications` (every notification of the app with what it reached), or a list of the report: `page`, `entry`, `source`, `medium`, `campaign`, `device`, `browser`, `os`, `country`, `event`, `conversion`. The period is given like for the report. Values that a spreadsheet would read as a formula get a leading `'`.
+`GET /v1/export?app=shop&what=days&days=30` (scope manage) downloads a CSV file that Excel and Google Sheets open. `what` is `days` (a line per day: visitors, page views, visits, events), `notifications` (every notification of the app with what it reached), or a list of the report: `page`, `entry`, `source`, `medium`, `campaign`, `device`, `browser`, `os`, `country`, `event`, `conversion`. The period is given like for the report. With `what=event&event=practice`, the file is that one event: per day, or with `&by=lang` per value of the property, and `&where=property:value` like the [breakdown](#events-by-property). Values that a spreadsheet would read as a formula get a leading `'`.
 
 ### `POST /v1/track`
 
@@ -528,9 +558,11 @@ A segment is a saved group of users described by what they did on the site: "sig
 | `new` | was first seen in the last `days` days | `days` |
 | `visited` | viewed `path` in the last `days` days | `path`, `match`: `exact` (default) or `prefix` for the page and the ones under it |
 | `notVisited` | did not view `path` in the last `days` days | same |
-| `did` | did `event` at least `min` times (1 by default) in the last `days` days | `event`, `min` |
-| `didNot` | did not do `event` in the last `days` days | `event` |
-| `prop` | has a [property](#user-properties-and-placeholders) that compares as asked. No `days` | `key`, `op`: `is` (default), `isNot`, `contains`, `gt`, `lt` (numbers), `exists`, `notExists`; `value` |
+| `did` | did `event` at least `min` times (1 by default) in the last `days` days | `event`, `min`, and the [event filter](#event-filters) fields `match` and `props` |
+| `didNot` | did not do `event` in the last `days` days | `event`, `match`, `props` |
+| `prop` | has a [property](#user-properties-and-placeholders) that compares as asked. No `days` | `key`, `op`: `is` (default), `isNot`, `contains`, `gt`, `lt`, `exists`, `notExists`; `value`. `gt` and `lt` compare numbers, and text that is a number; never `true` or `false` |
+
+For example, the learners who practised Persian at least three times this week: `{ "type": "did", "event": "practice", "props": { "lang": "fa" }, "min": 3, "days": 7 }`.
 
 `match` is `all` (every condition) or `any` (at least one). Up to 10 conditions; `days` is 1 to 400, but page views and events older than `NC_ANALYTICS_DAYS` are no longer there to be found, while `active`, `inactive` and `new` use the user's first and last visit and reach back two years.
 
@@ -545,6 +577,15 @@ A segment is a saved group of users described by what they did on the site: "sig
 
 All with scope manage. To send to a segment, put its ID in `target.segment` of a new notification (`POST /v1/notifications`) instead of `target.users`; the other target fields still narrow it down. The users are worked out at that moment and fixed for that notification, up to 200,000 of them; a segment with none, or with more, is refused with `422`. Changing the notification later keeps them. The notification then shows `segment` and `segmentUsers` (how many) in its target, and is not resent when users join the segment later: for that, use an automation.
 
+### Event filters
+
+Segment conditions (`did`, `didNot`), automation triggers and their `unless`, and funnel steps pick events by name, and can also ask for:
+
+| Field | |
+|---|---|
+| `match` | `exact` (default) or `prefix`: every event whose name starts with the one given, like `practice` for `practice: b_colours` |
+| `props` | Up to 5 property values the event must have: `{ "lang": "fa", "level": 2 }`. Values are text, numbers or `true`/`false`, compared as text, so `"2"` matches `2`. Names are up to 64 letters, digits and `_ . -` |
+
 ### Automations
 
 An automation sends a notification to one user after something they did, or did not do:
@@ -558,9 +599,9 @@ An automation sends a notification to one user after something they did, or did 
 
 | Field | |
 |---|---|
-| `trigger` | `{ "type": "event", "event": "signup" }`: the user does this event (from the SDK or `POST /v1/track`). `{ "type": "pageview", "path": "/pricing", "match": "exact" }`: the user views this page (`prefix` for the pages under it too). `{ "type": "inactive", "days": 14 }`: the user has not come back for this many days (1–365), checked every ten minutes; it is sent once per absence |
+| `trigger` | `{ "type": "event", "event": "signup" }`: the user does this event (from the SDK or `POST /v1/track`); with [`match` and `props`](#event-filters) only some of them, `{ "type": "event", "event": "practice", "props": { "lang": "fa" } }`. `{ "type": "pageview", "path": "/pricing", "match": "exact" }`: the user views this page (`prefix` for the pages under it too). `{ "type": "inactive", "days": 14 }`: the user has not come back for this many days (1–365), checked every ten minutes; it is sent once per absence |
 | `delayMinutes` | Wait this long first, up to 30 days. `0` sends at once |
-| `unless` | An event name. If the user does it after the trigger and before the send, nothing is sent: "unless they bought" |
+| `unless` | An event name. If the user does it after the trigger and before the send, nothing is sent: "unless they bought". `unlessMatch` (`prefix`) and `unlessProps` narrow it down like [`match` and `props`](#event-filters). The event that started the automation never cancels it, even when it matches |
 | `cooldownDays` | A user gets this automation at most once in this many days (7 by default, up to 365). `0` sends every time |
 | `enabled` | `true` by default. Turning it off also drops the sends that are waiting |
 | `notification` | What is sent: a [notification](#the-notification-object) without `app`, `target`, `startsAt`, `endsAt` or `draft`. `ttl` ends each one that long after it is sent. With `"push": true` it also goes to the user's devices |
@@ -576,7 +617,7 @@ A welcome series is one automation: the trigger is `signup`, the notification is
 | `GET` | `/v1/automations?app=shop` | `{ "items": [<automation>] }` |
 | `POST` | `/v1/automations` | Create. Returns `201` |
 | `GET` | `/v1/automations/{id}` | |
-| `PATCH` | `/v1/automations/{id}` | Fields you send change; `notification` fields merge one by one, `steps` are replaced as a whole |
+| `PATCH` | `/v1/automations/{id}` | Fields you send change; `notification` fields merge one by one; `steps`, `trigger.props` and `unlessProps` are replaced as a whole. A new `unless` drops the old one's `unlessMatch` and `unlessProps`, and a trigger with a `type` replaces the whole trigger |
 | `DELETE` | `/v1/automations/{id}` | `204` |
 
 All with scope manage. Like segments, triggers only see known users. Each send is an ordinary notification for those users, with `automation` set to the automation's ID, so it has stats, a delivery report and [conversions](#conversions) like any other. Users whose sends fall due together get one notification between them.

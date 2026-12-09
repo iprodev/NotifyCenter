@@ -312,6 +312,11 @@ const en = {
   emailSentFrom: 'Emails of this app go out from {from}.',
   emailAppRemoveConfirm: 'This app’s emails will go through the server’s default mail server, or stop when there is none. Addresses stay.',
   'act-push.smtp.set': 'Set an app’s mail server', 'act-push.smtp.delete': 'Removed an app’s mail server',
+  withProps: 'Only with property values', addPropFilter: 'Another property', eventPrefix: 'Also events whose name starts with this',
+  eventOverDays: 'Over the days', byProp: 'Break down by property', byPropHint: 'Choose a property to see the event per value.',
+  noEventProps: 'This event was sent without properties.', byValue: 'Values', byDay: 'By day', day: 'Day', totalWord: 'Total',
+  notSet: '(not set)', onlyWhere: 'Only:', openValue: 'Look inside this value', openValueHint: 'Tap a value to look only at those events, and break them down by another property.',
+  moreValues: '{n} more values are not shown.', topFiveByDay: 'The five most common values.',
 };
 
 const fa = {
@@ -607,6 +612,11 @@ const fa = {
   emailSentFrom: 'ایمیل‌های این اپ از {from} فرستاده می‌شود.',
   emailAppRemoveConfirm: 'ایمیل‌های این اپ با سرور ایمیل پیش‌فرض فرستاده می‌شود، یا اگر پیش‌فرضی نباشد متوقف می‌شود. نشانی‌ها می‌مانند.',
   'act-push.smtp.set': 'سرور ایمیل یک اپ را تنظیم کرد', 'act-push.smtp.delete': 'سرور ایمیل یک اپ را حذف کرد',
+  withProps: 'فقط با این مقدارهای ویژگی', addPropFilter: 'ویژگی دیگر', eventPrefix: 'رویدادهایی که نامشان با این شروع می‌شود هم',
+  eventOverDays: 'در طول روزها', byProp: 'تفکیک بر اساس ویژگی', byPropHint: 'یک ویژگی انتخاب کنید تا رویداد را به تفکیک مقدارهایش ببینید.',
+  noEventProps: 'این رویداد بدون ویژگی فرستاده شده است.', byValue: 'مقدارها', byDay: 'روزبه‌روز', day: 'روز', totalWord: 'جمع',
+  notSet: '(بدون مقدار)', onlyWhere: 'فقط:', openValue: 'دیدن جزئیات این مقدار', openValueHint: 'روی یک مقدار بزنید تا فقط همان رویدادها را ببینید و بر اساس ویژگی دیگری تفکیکشان کنید.',
+  moreValues: '{n} مقدار دیگر نشان داده نشده است.', topFiveByDay: 'پنج مقدار پرتکرار.',
 };
 
 // Central Kurdish (Sorani).
@@ -900,6 +910,11 @@ const ckb = {
   emailSentFrom: 'ئیمەیڵەکانی ئەم ئەپە لە {from}ـەوە دەنێردرێن.',
   emailAppRemoveConfirm: 'ئیمەیڵەکانی ئەم ئەپە بە سێرڤەری ئیمەیڵی بنەڕەت دەنێردرێن، یان ئەگەر بنەڕەت نەبێت دەوەستن. ناونیشانەکان دەمێننەوە.',
   'act-push.smtp.set': 'سێرڤەری ئیمەیڵی ئەپێکی دانا', 'act-push.smtp.delete': 'سێرڤەری ئیمەیڵی ئەپێکی لابرد',
+  withProps: 'تەنها بەم نرخانەی تایبەتمەندی', addPropFilter: 'تایبەتمەندییەکی تر', eventPrefix: 'ئەو ڕووداوانەش کە ناویان بەمە دەست پێدەکات',
+  eventOverDays: 'بە درێژایی ڕۆژەکان', byProp: 'جیاکردنەوە بەپێی تایبەتمەندی', byPropHint: 'تایبەتمەندییەک هەڵبژێرە تا ڕووداوەکە بەپێی نرخەکانی ببینیت.',
+  noEventProps: 'ئەم ڕووداوە بەبێ تایبەتمەندی نێردراوە.', byValue: 'نرخەکان', byDay: 'ڕۆژ بە ڕۆژ', day: 'ڕۆژ', totalWord: 'کۆ',
+  notSet: '(بێ نرخ)', onlyWhere: 'تەنها:', openValue: 'بینینی ناوەڕۆکی ئەم نرخە', openValueHint: 'دەست لە نرخێک بدە تا تەنها ئەو ڕووداوانە ببینیت و بەپێی تایبەتمەندییەکی تر جیایان بکەیتەوە.',
+  moreValues: '{n} نرخی تر پیشان نەدراون.', topFiveByDay: 'پێنج نرخە باوەکە.',
 };
 
 const dicts = { en, fa, ckb };

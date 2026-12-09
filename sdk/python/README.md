@@ -88,6 +88,9 @@ nc.track_events(42, [{"name": "signup"}, {"name": "purchase", "value": 29}])
 
 nc.analytics(days=30)
 nc.retention(weeks=8)
+# One event per value of one of its properties, e.g. practice by lang.
+nc.event_breakdown("practice", by="lang", where={"collection": "b_colours"}, days=30)
+nc.event_props("practice")
 csv_text = nc.export_csv("days", days=30)           # or notifications, page, source, country, event, …
 ```
 

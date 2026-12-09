@@ -22,8 +22,15 @@ const (
 type FunnelStep struct {
 	Type  string `json:"type"`
 	Path  string `json:"path,omitempty"`
-	Match string `json:"match,omitempty"` // "exact" (default) or "prefix", for pages
+	Match string `json:"match,omitempty"` // "exact" (default) or "prefix", for pages and event names
 	Event string `json:"event,omitempty"`
+	// Props, for events, counts only the events with these values.
+	Props map[string]any `json:"props,omitempty"`
+}
+
+// EventFilter returns the events an event step counts.
+func (st FunnelStep) EventFilter() EventFilter {
+	return EventFilter{Event: st.Event, Match: st.Match, Props: st.Props}
 }
 
 // Funnel is a saved path through a site: how many visitors take each step,
@@ -72,13 +79,10 @@ func (in *FunnelInput) Normalize(needName bool) error {
 			if st.Match != "exact" && st.Match != "prefix" {
 				ve.add(field+".match", `must be "exact" or "prefix"`)
 			}
-			st.Event = ""
+			st.Event, st.Props = "", nil
 		case StepEvent:
-			st.Event = strings.TrimSpace(st.Event)
-			if !EventNameRe.MatchString(st.Event) {
-				ve.add(field+".event", "must be an event name")
-			}
-			st.Path, st.Match = "", ""
+			normalizeEventFilter(field+".event", field+".match", field+".props", &st.Event, &st.Match, &st.Props, ve)
+			st.Path = ""
 		default:
 			ve.add(field+".type", "must be page or event")
 		}
