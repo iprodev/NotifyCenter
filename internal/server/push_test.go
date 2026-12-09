@@ -14,6 +14,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -603,5 +604,37 @@ func TestSubscriptionShapesOfBrowsers(t *testing.T) {
 	sub["endpoints"] = "typo"
 	if r := e.do("POST", "/v1/push/subscriptions", map[string]any{"user": "x", "type": "webpush", "subscription": sub}, "X-App-Key", a.pk); r.code != http.StatusBadRequest {
 		t.Errorf("an unknown field: %d", r.code)
+	}
+}
+
+// What the browser SDK sends from Chrome Beta, Dev or Canary, Brave or
+// Vivaldi: an endpoint on jmt17.google.com and the expirationTime that
+// toJSON() adds, as text/plain. Both were refused once (an unknown host,
+// and bad_json "unknown field expirationTime").
+func TestChromiumSubscriptionAsTheSDKSendsIt(t *testing.T) {
+	e := newEnv(t)
+	a := e.app("svenska")
+	for i, expiration := range []any{nil, 1790000000000} {
+		sub := newFakeBrowser().subscription(fmt.Sprintf("https://jmt17.google.com/fcm/send/learner%d:APA91b", i))
+		sub["expirationTime"] = expiration
+		body, _ := json.Marshal(map[string]any{"user": fmt.Sprint("learner", i), "type": "webpush", "subscription": sub,
+			"platform": "web", "locale": "sv", "version": "", "tags": []string{}})
+		r := e.do("POST", "/v1/push/subscriptions", string(body), "X-App-Key", a.pk, "Content-Type", "text/plain")
+		if r.code != http.StatusCreated || r.json(t)["type"] != "webpush" {
+			t.Fatalf("user, expirationTime %v: %d %s", expiration, r.code, r.body)
+		}
+		owner := map[string]any{"subscription": newFakeBrowser().subscription(fmt.Sprintf("https://jmt17.google.com/fcm/send/owner%d", i))}
+		owner["subscription"].(map[string]any)["expirationTime"] = expiration
+		if r := e.admin("POST", "/v1/apps/svenska/push/owner", owner); r.code != http.StatusCreated {
+			t.Fatalf("owner, expirationTime %v: %d %s", expiration, r.code, r.body)
+		}
+	}
+	if c := e.admin("GET", "/v1/apps/svenska/push", nil).json(t)["counts"].(map[string]any); c["webpush"] != float64(4) {
+		t.Fatalf("counts: %v", c)
+	}
+	// A look-alike host is still refused.
+	sub := newFakeBrowser().subscription("https://jmt17.google.com.example.net/fcm/send/x")
+	if r := e.do("POST", "/v1/push/subscriptions", map[string]any{"user": "x", "type": "webpush", "subscription": sub}, "X-App-Key", a.pk); r.code != http.StatusBadRequest {
+		t.Fatalf("look-alike host: %d %s", r.code, r.body)
 	}
 }
