@@ -276,6 +276,12 @@ func TestTargeting(t *testing.T) {
 	e.publish(a, map[string]any{"title": "android", "target": map[string]any{"platforms": []string{"Android"}}})
 	e.publish(a, map[string]any{"title": "persian", "target": map[string]any{"locales": []string{"fa"}}})
 	e.publish(a, map[string]any{"title": "beta", "target": map[string]any{"tags": []string{"beta"}}})
+	// Tags match any of them by default, or all of them.
+	e.publish(a, map[string]any{"title": "ios or browser", "target": map[string]any{"tags": []string{"ios", "browser"}}})
+	both := e.publish(a, map[string]any{"title": "ios and pro", "target": map[string]any{"tags": []string{"ios", "pro"}, "tagsMatch": "All"}})
+	if both["target"].(map[string]any)["tagsMatch"] != "all" {
+		t.Fatalf("tagsMatch: %v", both["target"])
+	}
 	e.publish(a, map[string]any{"title": "new", "target": map[string]any{"minVersion": "2.0"}})
 	e.publish(a, map[string]any{"title": "old", "target": map[string]any{"maxVersion": "1.9.9"}})
 
@@ -288,6 +294,8 @@ func TestTargeting(t *testing.T) {
 		{"user=u9&platform=android", []string{"android", "everyone"}},
 		{"user=u9&locale=fa-IR", []string{"persian", "everyone"}},
 		{"user=u9&tags=pro,beta", []string{"beta", "everyone"}},
+		{"user=u9&tags=ios", []string{"ios or browser", "everyone"}},
+		{"user=u9&tags=IOS,pro", []string{"ios or browser", "ios and pro", "everyone"}},
 		{"user=u9&version=2.1.0", []string{"new", "everyone"}},
 		{"user=u9&version=1.4", []string{"old", "everyone"}},
 	}
@@ -297,6 +305,15 @@ func TestTargeting(t *testing.T) {
 		if !sameSet(got, c.want) {
 			t.Errorf("%s: got %v, want %v", c.query, got, c.want)
 		}
+	}
+	// It is kept through an update, and checked.
+	r := e.do("PATCH", "/v1/notifications/"+both["id"].(string), map[string]any{"title": "ios and pro!"}, "Authorization", "Bearer "+a.sk)
+	if r.code != http.StatusOK || r.json(t)["target"].(map[string]any)["tagsMatch"] != "all" {
+		t.Fatalf("after an update: %d %s", r.code, r.body)
+	}
+	r = e.do("POST", "/v1/notifications", map[string]any{"title": "x", "target": map[string]any{"tags": []string{"a", "b"}, "tagsMatch": "most"}}, "Authorization", "Bearer "+a.sk)
+	if r.code != http.StatusUnprocessableEntity || !strings.Contains(string(r.body), "target.tagsMatch") {
+		t.Fatalf("a wrong tagsMatch: %d %s", r.code, r.body)
 	}
 }
 
