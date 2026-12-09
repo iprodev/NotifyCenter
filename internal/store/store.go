@@ -546,6 +546,11 @@ ALTER TABLE apps ADD COLUMN smtp TEXT NOT NULL DEFAULT '';
 	`
 ALTER TABLE automations ADD COLUMN unless_filter TEXT NOT NULL DEFAULT '';
 `,
+	// 14: what an owner device or chat gets, when not what its app says:
+	// all, everyone or tests.
+	`
+ALTER TABLE push_subscriptions ADD COLUMN receives TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // ErrOldSchema means the database was made by a development build whose

@@ -438,7 +438,7 @@ func TestTelegramDelivery(t *testing.T) {
 	}
 
 	// The owner links a group that receives everything.
-	if r := e.admin("POST", "/v1/apps/shop/push/telegram", map[string]any{"chatId": "-100777", "label": "Team"}); r.code != http.StatusCreated {
+	if r := e.admin("POST", "/v1/apps/shop/push/telegram", map[string]any{"chatId": "-100777", "label": "Team", "receives": "all"}); r.code != http.StatusCreated {
 		t.Fatalf("owner link: %d %s", r.code, r.body)
 	}
 	tg.messages()

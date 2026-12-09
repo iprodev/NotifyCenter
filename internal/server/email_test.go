@@ -333,13 +333,17 @@ func TestEmailModes(t *testing.T) {
 		t.Fatalf("off: %v", to)
 	}
 
-	// Your own address gets everything, whatever the mode.
+	// Your own address gets what you choose, whatever the mode: here
+	// everything.
 	if r := e.admin("POST", "/v1/apps/shop/push/email", map[string]any{"email": "nobody"}); r.code != http.StatusUnprocessableEntity {
 		t.Fatalf("bad owner address: %d", r.code)
 	}
+	if r := e.admin("POST", "/v1/apps/shop/push/email", map[string]any{"email": "boss@example.com", "receives": "some"}); r.code != http.StatusUnprocessableEntity {
+		t.Fatalf("bad receives: %d", r.code)
+	}
 	ms.Reset()
-	r := e.admin("POST", "/v1/apps/shop/push/email", map[string]any{"email": "Boss@Example.com", "label": "Me"})
-	if r.code != http.StatusCreated || r.json(t)["owner"] != true || r.json(t)["label"] != "Me" {
+	r := e.admin("POST", "/v1/apps/shop/push/email", map[string]any{"email": "Boss@Example.com", "label": "Me", "receives": "all"})
+	if r.code != http.StatusCreated || r.json(t)["owner"] != true || r.json(t)["label"] != "Me" || r.json(t)["receives"] != "all" {
 		t.Fatalf("owner address: %d %s", r.code, r.body)
 	}
 	if got := ms.Messages(); len(got) != 1 || got[0].To != "boss@example.com" {
@@ -555,7 +559,7 @@ func TestMailServerPerApp(t *testing.T) {
 		t.Fatalf("tests: %d and %d", len(own.Messages()), len(def.Messages()))
 	}
 	// Your own address for an app goes through the app's server too.
-	if r := e.admin("POST", "/v1/apps/shop/push/email", map[string]any{"email": "boss@example.com"}); r.code != http.StatusCreated {
+	if r := e.admin("POST", "/v1/apps/shop/push/email", map[string]any{"email": "boss@example.com", "receives": "all"}); r.code != http.StatusCreated {
 		t.Fatalf("owner address: %d %s", r.code, r.body)
 	}
 	if got := own.Messages(); len(got) != 3 || got[2].To != "boss@example.com" {

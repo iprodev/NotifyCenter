@@ -2,6 +2,7 @@ package model
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,28 @@ const (
 	EmailOff      = "off"      // nobody
 )
 
+// What the app owner's devices and chats get.
+const (
+	OwnerAll      = "all"      // every notification the app pushes, whoever it is for
+	OwnerEveryone = "everyone" // only notifications that are not for particular users
+	OwnerTests    = "tests"    // nothing but test messages
+)
+
+// OwnerModes lists the values of AppDelivery.OwnerDevices.
+var OwnerModes = []string{OwnerAll, OwnerEveryone, OwnerTests}
+
+// OwnerWants reports whether an owner device or chat that gets mode
+// receives a pushed notification.
+func OwnerWants(mode string, n Notification) bool {
+	switch mode {
+	case OwnerAll:
+		return true
+	case OwnerTests:
+		return false
+	}
+	return len(n.Target.Users) == 0 && n.Target.Segment == ""
+}
+
 // AppDelivery limits when and how often an app's users are pushed.
 type AppDelivery struct {
 	// QuietStart and QuietEnd are a daily window, "22:00" to "08:00", in
@@ -31,6 +54,10 @@ type AppDelivery struct {
 	// Email is who gets pushed notifications as email: fallback (the
 	// default), always or off.
 	Email string `json:"email"`
+	// OwnerDevices is what the owner's devices and chats get: all,
+	// everyone or tests. New apps start with everyone; apps from before
+	// the setting have all. Left empty in an update, it stays as it was.
+	OwnerDevices string `json:"ownerDevices"`
 }
 
 var clockRe = regexp.MustCompile(`^([01][0-9]|2[0-3]):([0-5][0-9])$`)
@@ -70,6 +97,9 @@ func (d *AppDelivery) normalize(ve *ValidationError) {
 	}
 	if d.MaxPerDay < 0 || d.MaxPerDay > MaxPerDayLimit {
 		ve.add("delivery.maxPerDay", "must be between 0 and %d", MaxPerDayLimit)
+	}
+	if d.OwnerDevices = strings.ToLower(strings.TrimSpace(d.OwnerDevices)); d.OwnerDevices != "" && !slices.Contains(OwnerModes, d.OwnerDevices) {
+		ve.add("delivery.ownerDevices", "must be all, everyone or tests")
 	}
 	switch d.Email = strings.ToLower(strings.TrimSpace(d.Email)); d.Email {
 	case "":

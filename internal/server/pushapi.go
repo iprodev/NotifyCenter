@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -419,11 +420,15 @@ func (s *Server) handleOwnerTelegram(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		ChatID string `json:"chatId"`
-		Label  string `json:"label"`
+		ChatID   string `json:"chatId"`
+		Label    string `json:"label"`
+		Receives string `json:"receives"`
 	}
 	if err := decodeStrict(body, &req); err != nil {
 		badJSON(w, err)
+		return
+	}
+	if !validReceives(w, &req.Receives) {
 		return
 	}
 	chat := strings.TrimSpace(req.ChatID)
@@ -454,7 +459,7 @@ func (s *Server) handleOwnerTelegram(w http.ResponseWriter, r *http.Request) {
 		label = chat
 	}
 	sub, err := s.store.UpsertSubscription(r.Context(), store.Subscription{
-		App: app.ID, Kind: store.KindTelegram, Address: chat, Owner: true, Label: label,
+		App: app.ID, Kind: store.KindTelegram, Address: chat, Owner: true, Label: label, Receives: req.Receives,
 	})
 	if err != nil {
 		s.internal(w, err)
@@ -476,9 +481,13 @@ func (s *Server) handleOwnerWebPush(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Subscription *push.Subscription `json:"subscription"`
 		Label        string             `json:"label"`
+		Receives     string             `json:"receives"`
 	}
 	if err := decodeStrict(body, &req); err != nil {
 		badJSON(w, err)
+		return
+	}
+	if !validReceives(w, &req.Receives) {
 		return
 	}
 	if req.Subscription == nil {
@@ -492,13 +501,65 @@ func (s *Server) handleOwnerWebPush(w http.ResponseWriter, r *http.Request) {
 	keys, _ := json.Marshal(req.Subscription.Keys)
 	sub, err := s.store.UpsertSubscription(r.Context(), store.Subscription{
 		App: app.ID, Kind: store.KindWebPush, Address: req.Subscription.Endpoint, Keys: string(keys),
-		Owner: true, Platform: "web", Label: trimTo(req.Label, 80),
+		Owner: true, Platform: "web", Label: trimTo(req.Label, 80), Receives: req.Receives,
 	})
 	if err != nil {
 		s.internal(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, sub)
+}
+
+// validReceives checks what an owner subscription asked to get; "" follows
+// its app.
+func validReceives(w http.ResponseWriter, v *string) bool {
+	*v = strings.ToLower(strings.TrimSpace(*v))
+	if *v != "" && !slices.Contains(model.OwnerModes, *v) {
+		writeValidation(w, &model.ValidationError{Fields: []model.FieldError{{Field: "receives", Message: "must be all, everyone or tests, or empty to follow the app"}}})
+		return false
+	}
+	return true
+}
+
+// handleUpdateSubscription changes what one of the owner's devices or
+// chats gets.
+func (s *Server) handleUpdateSubscription(w http.ResponseWriter, r *http.Request) {
+	sub, err := s.store.GetSubscription(r.Context(), r.PathValue("sub"))
+	if errors.Is(err, store.ErrNotFound) || (err == nil && sub.App != r.PathValue("id")) {
+		writeError(w, http.StatusNotFound, "not_found", "This app has no such subscription.")
+		return
+	} else if err != nil {
+		s.internal(w, err)
+		return
+	}
+	body, ok := readBody(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Receives *string `json:"receives"`
+	}
+	if err := decodeStrict(body, &req); err != nil {
+		badJSON(w, err)
+		return
+	}
+	if !sub.Owner || sub.Kind == store.KindWebhook {
+		writeError(w, http.StatusConflict, "not_owner", "Only the owner's devices and chats choose what they get here; users get what is sent to them, and webhooks choose when they are added.")
+		return
+	}
+	if req.Receives == nil {
+		writeJSON(w, http.StatusOK, sub)
+		return
+	}
+	if !validReceives(w, req.Receives) {
+		return
+	}
+	sub, err = s.store.SetReceives(r.Context(), sub.ID, *req.Receives)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sub)
 }
 
 func (s *Server) handleDeleteSubscription(w http.ResponseWriter, r *http.Request) {

@@ -156,7 +156,7 @@ const en = {
   fcmConnected: 'Connected to {p}', fcmChoose: 'Choose JSON file', fcmPaste: 'or paste it here', fcmConnect: 'Connect',
   fcmDisconnect: 'Disconnect', fcmDisconnectConfirm: 'Disconnect Firebase? Android and iOS devices stop getting pushes from this app.',
   fcmSaved: 'Firebase connected',
-  ownerDevices: 'Your devices and chats', ownerDevicesHint: 'They get every push of this app, whatever its audience.',
+  ownerDevices: 'Your devices and chats', ownerDevicesHint: 'Your own browsers, chats and addresses for this app. A test reaches all of them.',
   thisBrowser: 'This browser', enablePush: 'Get pushes here', pushOn: 'Pushes arrive in this browser',
   pushBlocked: 'Notifications are blocked for this site in the browser settings.',
   pushUnsupported: 'This browser cannot receive Web Push. On iPhone, add the panel to the home screen first.',
@@ -317,6 +317,9 @@ const en = {
   noEventProps: 'This event was sent without properties.', byValue: 'Values', byDay: 'By day', day: 'Day', totalWord: 'Total',
   notSet: '(not set)', onlyWhere: 'Only:', openValue: 'Look inside this value', openValueHint: 'Tap a value to look only at those events, and break them down by another property.',
   moreValues: '{n} more values are not shown.', topFiveByDay: 'The five most common values.',
+  ownerGets: 'What they get', 'owner-everyone': 'Only notifications for everyone', 'owner-all': 'Everything, also notifications for one user', 'owner-tests': 'Only tests',
+  ownerGetsHint: 'Automations send each user a notification of their own; with “Everything” you get one for every user.',
+  'ownerShort-everyone': 'For everyone', 'ownerShort-all': 'Everything', 'ownerShort-tests': 'Tests only', ownerAsApp: 'As the app: {v}', ownerGetsOne: 'What this one gets',
 };
 
 const fa = {
@@ -459,7 +462,7 @@ const fa = {
   fcmConnected: 'متصل به {p}', fcmChoose: 'انتخاب فایل JSON', fcmPaste: 'یا اینجا بچسبانید', fcmConnect: 'اتصال',
   fcmDisconnect: 'قطع اتصال', fcmDisconnectConfirm: 'اتصال فایربیس قطع شود؟ گوشی‌های اندروید و iOS دیگر پوش این اپ را دریافت نمی‌کنند.',
   fcmSaved: 'فایربیس متصل شد',
-  ownerDevices: 'دستگاه‌ها و چت‌های شما', ownerDevicesHint: 'همه‌ی پوش‌های این اپ، با هر مخاطبی، به این‌ها هم می‌رسد.',
+  ownerDevices: 'دستگاه‌ها و چت‌های شما', ownerDevicesHint: 'مرورگرها، چت‌ها و آدرس‌های خودتان برای این اپ. پیام آزمایشی به همه‌شان می‌رسد.',
   thisBrowser: 'همین مرورگر', enablePush: 'دریافت پوش در اینجا', pushOn: 'پوش‌ها به این مرورگر می‌رسند',
   pushBlocked: 'اعلان‌های این سایت در تنظیمات مرورگر مسدود شده است.',
   pushUnsupported: 'این مرورگر Web Push را پشتیبانی نمی‌کند. در آیفون اول پنل را به صفحه‌ی اصلی اضافه کنید.',
@@ -617,6 +620,9 @@ const fa = {
   noEventProps: 'این رویداد بدون ویژگی فرستاده شده است.', byValue: 'مقدارها', byDay: 'روزبه‌روز', day: 'روز', totalWord: 'جمع',
   notSet: '(بدون مقدار)', onlyWhere: 'فقط:', openValue: 'دیدن جزئیات این مقدار', openValueHint: 'روی یک مقدار بزنید تا فقط همان رویدادها را ببینید و بر اساس ویژگی دیگری تفکیکشان کنید.',
   moreValues: '{n} مقدار دیگر نشان داده نشده است.', topFiveByDay: 'پنج مقدار پرتکرار.',
+  ownerGets: 'چه چیزی دریافت کنند', 'owner-everyone': 'فقط اعلان‌های همگانی', 'owner-all': 'همه‌چیز، حتی اعلان‌های یک کاربر', 'owner-tests': 'فقط پیام‌های آزمایشی',
+  ownerGetsHint: 'ارسال خودکار برای هر کاربر اعلانی جدا می‌فرستد؛ با «همه‌چیز» برای هر کاربر یکی هم به شما می‌رسد.',
+  'ownerShort-everyone': 'همگانی', 'ownerShort-all': 'همه‌چیز', 'ownerShort-tests': 'فقط آزمایشی', ownerAsApp: 'مثل اپ: {v}', ownerGetsOne: 'این یکی چه دریافت کند',
 };
 
 // Central Kurdish (Sorani).
@@ -750,7 +756,7 @@ const ckb = {
   fcmHint: 'فایلی JSONـی هەژماری خزمەتگوزاریی پڕۆژەی فایەربەیسەکەت لێرە دابنێ: Project settings ← Service accounts ← Generate new private key.',
   fcmConnected: 'بەستراوە بە {p}', fcmChoose: 'هەڵبژاردنی فایلی JSON', fcmPaste: 'یان لێرە پەیستی بکە', fcmConnect: 'بەستن',
   fcmDisconnect: 'پچڕاندن', fcmDisconnectConfirm: 'پەیوەندیی فایەربەیس بپچڕێنرێت؟ ئامێرەکانی ئەندرۆید و iOS چیتر پوشی ئەم ئەپە وەرناگرن.',
-  fcmSaved: 'فایەربەیس بەسترا', ownerDevices: 'ئامێر و چاتەکانی تۆ', ownerDevicesHint: 'هەموو پوشەکانی ئەم ئەپە، بۆ هەر وەرگرێک بن، دەگەنە ئەمانەش.',
+  fcmSaved: 'فایەربەیس بەسترا', ownerDevices: 'ئامێر و چاتەکانی تۆ', ownerDevicesHint: 'وێبگەڕ، چات و ناونیشانەکانی خۆت بۆ ئەم ئەپە. نامەی تاقیکردنەوە بە هەموویان دەگات.',
   thisBrowser: 'ئەم وێبگەڕە', enablePush: 'وەرگرتنی پوش لێرە', pushOn: 'پوشەکان دەگەنە ئەم وێبگەڕە',
   pushBlocked: 'ئاگادارکردنەوەکانی ئەم ماڵپەڕە لە ڕێکخستنەکانی وێبگەڕدا بلۆک کراون.',
   pushUnsupported: 'ئەم وێبگەڕە ناتوانێت Web Push وەربگرێت. لە ئایفۆندا سەرەتا پانێڵەکە زیاد بکە بۆ پەڕەی سەرەکی.', telegramChat: 'چاتی تێلێگرام',
@@ -915,6 +921,9 @@ const ckb = {
   noEventProps: 'ئەم ڕووداوە بەبێ تایبەتمەندی نێردراوە.', byValue: 'نرخەکان', byDay: 'ڕۆژ بە ڕۆژ', day: 'ڕۆژ', totalWord: 'کۆ',
   notSet: '(بێ نرخ)', onlyWhere: 'تەنها:', openValue: 'بینینی ناوەڕۆکی ئەم نرخە', openValueHint: 'دەست لە نرخێک بدە تا تەنها ئەو ڕووداوانە ببینیت و بەپێی تایبەتمەندییەکی تر جیایان بکەیتەوە.',
   moreValues: '{n} نرخی تر پیشان نەدراون.', topFiveByDay: 'پێنج نرخە باوەکە.',
+  ownerGets: 'چی وەربگرن', 'owner-everyone': 'تەنها ئاگادارکردنەوە گشتییەکان', 'owner-all': 'هەموو شتێک، تەنانەت ئاگادارکردنەوەی یەک بەکارهێنەر', 'owner-tests': 'تەنها نامەی تاقیکردنەوە',
+  ownerGetsHint: 'ناردنی خۆکار بۆ هەر بەکارهێنەرێک ئاگادارکردنەوەیەکی جیا دەنێرێت؛ بە «هەموو شتێک» بۆ هەر بەکارهێنەرێک یەکێکیش بە تۆ دەگات.',
+  'ownerShort-everyone': 'گشتی', 'ownerShort-all': 'هەموو شتێک', 'ownerShort-tests': 'تەنها تاقیکردنەوە', ownerAsApp: 'وەک ئەپ: {v}', ownerGetsOne: 'ئەمە چی وەربگرێت',
 };
 
 const dicts = { en, fa, ckb };

@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/iprodev/notifycenter/internal/model"
 )
 
 func TestOpenRefusesOldDevelopmentDatabases(t *testing.T) {
@@ -119,6 +121,10 @@ func TestOpenUpgradesReleasedSchema(t *testing.T) {
 	app, err := s.GetApp(t.Context(), "shop")
 	if err != nil || app.Appearance == nil {
 		t.Fatalf("upgraded app: %+v %v", app, err)
+	}
+	// Apps from before the setting keep sending the owner everything.
+	if app.Delivery.OwnerDevices != model.OwnerAll {
+		t.Fatalf("owner devices of an upgraded app: %q", app.Delivery.OwnerDevices)
 	}
 	if c := app.Counts; c.Total != 3 || c.Active != 1 || c.Draft != 1 || c.Scheduled != 1 {
 		t.Fatalf("counts after the upgrade: %+v", c)

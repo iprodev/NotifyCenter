@@ -392,10 +392,15 @@ func webhookWants(n model.Notification, sub store.Subscription) bool {
 }
 
 // pushTargets reports whether a subscription should receive a notification.
-// Owner subscriptions receive everything the app pushes.
+// The owner's devices and chats receive what they or their app say:
+// everything the app pushes, only notifications for everyone, or nothing
+// but tests. Webhooks chose already (webhookWants).
 func pushTargets(app model.App, n model.Notification, sub store.Subscription) bool {
-	if sub.Owner {
+	if sub.Kind == store.KindWebhook {
 		return true
+	}
+	if sub.Owner {
+		return model.OwnerWants(ownerReceives(app, sub), n)
 	}
 	if len(n.Target.Users) > 0 {
 		if sub.User == "" || !slices.Contains(n.Target.Users, sub.User) {
@@ -408,6 +413,15 @@ func pushTargets(app model.App, n model.Notification, sub store.Subscription) bo
 	return inbox.Matches(n.Target, model.ClientContext{
 		User: sub.User, Platform: sub.Platform, Locale: sub.Locale, Version: sub.Version, Tags: sub.Tags,
 	})
+}
+
+// ownerReceives is what an owner subscription gets: its own choice, or
+// its app's.
+func ownerReceives(app model.App, sub store.Subscription) string {
+	if sub.Receives != "" {
+		return sub.Receives
+	}
+	return app.Delivery.OwnerDevices
 }
 
 // ---------------------------------------------------------------------------

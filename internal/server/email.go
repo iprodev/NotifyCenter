@@ -617,12 +617,16 @@ func (s *Server) handleOwnerEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Email  string `json:"email"`
-		Label  string `json:"label"`
-		Locale string `json:"locale"`
+		Email    string `json:"email"`
+		Label    string `json:"label"`
+		Locale   string `json:"locale"`
+		Receives string `json:"receives"`
 	}
 	if err := decodeStrict(body, &req); err != nil {
 		badJSON(w, err)
+		return
+	}
+	if !validReceives(w, &req.Receives) {
 		return
 	}
 	addr, err := push.CleanEmail(req.Email)
@@ -665,7 +669,7 @@ func (s *Server) handleOwnerEmail(w http.ResponseWriter, r *http.Request) {
 		label = addr
 	}
 	sub, err := s.store.UpsertSubscription(r.Context(), store.Subscription{
-		App: app.ID, Kind: store.KindEmail, Address: addr, Owner: true, Locale: c.Locale, Label: label,
+		App: app.ID, Kind: store.KindEmail, Address: addr, Owner: true, Locale: c.Locale, Label: label, Receives: req.Receives,
 	})
 	if err != nil {
 		s.internal(w, err)
